@@ -17,7 +17,7 @@ The electric motor fills out the middle of the P1 torque curve.
 
 Porsche describes a mid-engine concept in Firn White Metallic with design cues from the 911 GT1.
 Its announcement gives no performance figures.
-All Mission S dimensions, chassis settings, drive layout and performance values here are Nightspan estimates.
+All Mission S dimensions, chassis settings, drive layout and performance values here are estimates for The Racing Project.
 
 Lamborghini's [SVJ launch specifications](https://preview.thenewsmarket.com/Previews/lamb/DocumentAssets/518301.pdf) give the seven ratios, 43% front weight and 1,525 kg dry mass.
 The game estimates 1,740 kg with fluids and driver and uses one final drive with a fixed 26.5% front torque share.

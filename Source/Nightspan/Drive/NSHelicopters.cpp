@@ -565,8 +565,8 @@ void HelicopterBuilder::boom(V3 root,V3 end,float rootRadius,float endRadius) {
         const bool starboard=edge==.5f;
         const float dirSign=starboard ? 1.f : -1.f;
         const int number=skyport::planeIndex(craft);
-        const char mark[]{'N','S','-',char('0'+number/10),char('0'+number%10),char('A'+livery)};
-        script(g,hull,true,{.43f,edge-dirSign*.04f},{-dirSign*.037f,0},{0,-dirSign*.089f},
+        const char mark[]{'T','R','P','-',char('0'+number/10),char('0'+number%10),char('A'+livery)};
+        script(g,hull,true,{.43f,edge-dirSign*.04f},{-dirSign*.032f,0},{0,-dirSign*.089f},
                {mark,sizeof(mark)},livery==2 || paint.color==0xe3e6de ? Dark : China,6,.02f);
     }
 }

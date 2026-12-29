@@ -30,8 +30,8 @@ Note noteOf(Music::Phase phase) {
         case Music::Missing: return {"Spotify is not installed",{}};
         case Music::Closed: return {"Open Spotify",{}};
         case Music::Opening: return {"Opening Spotify",{}};
-        case Music::Asking: return {"Allow Nightspan to control Spotify",{}};
-        case Music::Refused: return {"Turn on Spotify for Nightspan","System Settings > Privacy & Security > Automation"};
+        case Music::Asking: return {"Allow The Racing Project to control Spotify",{}};
+        case Music::Refused: return {"Turn on Spotify for The Racing Project","System Settings > Privacy & Security > Automation"};
         default: return {};
     }
 }

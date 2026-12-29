@@ -1141,7 +1141,15 @@ void shelves(Geo g,RGB light,RGB tube,unsigned seed) {
     }
 }
 
-void kiosk(Geo g,RGB tube,int campaign) {
+void kiosk(Geo g,RGB tube) {
+    // Count three-metre window bays, including when two leases put their
+    // machines right next to each other at the ends of their shopfronts.
+    const bool alongX=std::abs(g.frame.y.x)>.5f;
+    const V3 center=g.frame.origin;
+    const int row=int(std::round((alongX ? center.y : center.x)/64));
+    const int facing=2*int(alongX)+int((alongX ? g.frame.x.y : g.frame.x.x)>0);
+    const int slot=int(std::floor((alongX ? center.x : center.y)/3));
+    const int campaign=campaignAt(mixBits(cellKey(row,facing)),slot);
     g.box({.46f,0,1.11f},{.71f,1.96f,2.22f},anodized);
     g.poster({.83f,.44f,1.15f},read,campaign,.92f,1.84f,1.68f);
     front(g,.83f,-.46f,1.53f,.74f,.86f,shadow);
@@ -1166,7 +1174,7 @@ void displayCase(Geo g,Zone zone,RGB light,RGB tube,unsigned seed,bool machine,i
         return;
     }
     if (machine) {
-        kiosk(g,tube,(seed>>12)%8);
+        kiosk(g,tube);
     } else {
         shopBlock(g,1.02f,0,-.26f,.98f,2.31f,.86f,stone);
         shelves(g,light,tube,seed);

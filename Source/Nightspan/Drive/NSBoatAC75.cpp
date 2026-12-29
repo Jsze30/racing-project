@@ -155,7 +155,7 @@ void rig(Watercraft& out,Geo hullSide,Mat paint,int detail) {
         };
         write("SABLE",-3.75f,3.6f,2.0f,Pale);
         write("RACING",-3.70f,1.85f,.95f,Pale);
-        write("NS 54",-3.1f,14.9f,1.25f,Pale);
+        write("TRP 54",-3.1f,14.9f,1.25f,Pale);
         write("+",-2.35f,23.1f,1.7f,Pale);
     }
     Geo mast{all};
@@ -244,7 +244,7 @@ void fittings(Watercraft& out,Geo half,Geo g,Mat paint,int detail) {
     // Names on the transom and the topsides.
     const bool pale=(paint.color>>8&255)>120;
     const Mat ink=pale ? Mat{0x1b2027,.5f} : Pale;
-    g.text({Stern-.014f,0,.985f},{0,1,0},Up,"NIGHTSPAN",.32f,ink,.72f);
+    g.text({Stern-.014f,0,.985f},{0,1,0},Up,"THE RACING PROJECT",.32f,ink,.54f);
     const auto side=[](float x,float up) {
         const float z=.93f+up;
         float a=0,b=1;
@@ -256,8 +256,8 @@ void fittings(Watercraft& out,Geo half,Geo g,Mat paint,int detail) {
     };
     for (float s:{-1.f,1.f}) {
         lettering(g,"PORT SABLE",4.6f,.44f,ink,s,side);
-        lettering(g,"NIGHTSPAN CUP",-4.6f,.34f,ink,s,side);
-        lettering(g,"NS 54",8.0f,.17f,ink,s,[&](float x,float up) {return side(x,up-.02f);},.010f,.66f);
+        lettering(g,"THE RACING PROJECT CUP",-4.6f,.34f,ink,s,side);
+        lettering(g,"TRP 54",8.0f,.17f,ink,s,[&](float x,float up) {return side(x,up-.02f);},.010f,.66f);
         // Under the flat of the bottom, for those she flies past.
         const auto flat=[](float x,float y) {return V3{x,y,belly(x)+.05f*(std::abs(y)/beam(x)-.30f)/.44f-.030f};};
         constexpr std::string_view word="FATHOMFOLD";

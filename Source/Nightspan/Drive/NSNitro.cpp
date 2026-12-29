@@ -24,6 +24,32 @@ bool canDraft(const Game& game) {
     return !game.race.active || !game.race.tag();
 }
 
+// The bottle fills on clear ground. Ease it back in as the last street car leaves.
+float freeRefill(const Game& game,const Vehicle& car) {
+    const Traffic& traffic=game.traffic;
+    if (traffic.density==Traffic::Density::Off || traffic.cars.empty()) return FreePay;
+    if (stuntParkAt(car.p) || (car.road>=0 && game.city->roads[car.road].kind==Street::Track)) return FreePay;
+
+    constexpr float nearRange=120.f,clearRange=180.f;
+    float clear=1.f;
+    for (const TrafficCar& other:traffic.cars) {
+        const V3 gap=other.p-car.p;
+        const float range2=len2(gap.xy());
+        if (range2>=clearRange*clearRange || other.stranded() || other.damage.exploded()) continue;
+        // Traffic up the same hill counts, but a street on another deck does not.
+        const float height=car.road>=0 && other.road==car.road ? 0.f : std::abs(gap.z);
+        const float distanceFade=smooth(nearRange*nearRange,clearRange*clearRange,range2);
+        clear=std::min(clear,std::max(distanceFade,smooth(3.f,5.f,height)));
+        if (clear==0) break;
+    }
+    // The Skyport's perimeter streets run beside the open runways and apron.
+    if (clear<1 && car.p.y>CityEdge && zoneAt(car.p.xy())==Zone::Skyport) {
+        const Hit road=game.city->sample(car.p,car.road);
+        clear=std::max(clear,smooth(12.f,28.f,road.distance-road.halfWidth));
+    }
+    return FreePay*clear;
+}
+
 // How calm the air is behind the others, from 0 to 1.
 float wake(const Game& game,const Vehicle& car) {
     if (len2(car.velocity.xy())<Quick*Quick) return 0;
@@ -122,7 +148,7 @@ void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt) {
     auto& owed=car.earning;
     const bool touched=car.clean==0;
     car.clean=std::min(60.f,car.clean+dt);
-    if (!game.race.active) car.nitro=std::min(1.f,car.nitro+FreePay*dt);
+    if (!game.race.active && car.nitro<1) car.nitro=std::min(1.f,car.nitro+freeRefill(game,car)*dt);
     if (car.overboard || car.tumbling) {
         owed={};
         return;

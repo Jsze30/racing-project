@@ -1,13 +1,16 @@
-# Nightspan
+# The Racing Project
 
-[![Drive through Port Sable in Nightspan](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
+[![Drive through Port Sable in The Racing Project](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
 
-Nightspan is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
+The Racing Project is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
 Drive 30 cars and 26 motorcycles through [Port Sable, 2096](docs/design/port-sable.md), fly [26 planes, 30 drones and 24 helicopters](#flying) or head out on the water in [26 boats](#boats).
 Explore ten districts and about 168 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
-**[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg)** · Apple silicon · macOS 14 or later.
-Open the disk image and drag Nightspan into Applications.
+**[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/The-Racing-Project-Mac.dmg)** · Apple silicon · macOS 14 or later.
+Open the disk image and drag **The Racing Project** into Applications.
+If you're upgrading from Nightspan, quit the old game and open The Racing Project to check your saves and settings.
+Then move only `Nightspan.app` to the Trash to avoid keeping two copies.
+
 The game is locally signed and has not been notarized by Apple.
 If macOS blocks the first launch, use [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the download.
 See the [release notes](https://github.com/Jsze30/racing-project/releases/latest) for the file checksum and player license.
@@ -26,21 +29,11 @@ On a controller, use **RT** or **R2** for power, the **left stick** to steer and
 Ease left onto Ferry Street and open the [City atlas](#city-atlas) with **M** or **D-pad right**.
 Select **Highbank**, press **F**, **X** or **Square** to set a pin, then close the map to follow directions to the old beacon.
 
-Every car and bike turns about three times as hard as the real one, so you can take a street corner at speed.
-The tires hold more the faster you go, as if every vehicle had the wings of a [Jesko Attack](https://www.koenigsegg.com/model/jesko-attack), which press it down with 1,000 kg at 171 mph.
-A fast car takes nearly 5 g at 100 mph and more than 8 g at 200 mph.
-The bends still get wider with speed: a right-angle turn takes about 75 ft at 60 mph, 160 ft at 100 mph and 350 ft at 200 mph.
-A tap on **A** or **D** only nudges the car, and the turn builds up as you hold it.
-At highway speeds a held key pushes the front tires past their grip limit sooner, so use short presses to hold a line.
-
-At high speed, try about four fifths of the stick for a tight turn.
-Too much steering makes the front tires slide and the car run wide.
-Ease the steering back a little to tighten the turn, or slow down for the corner.
-Holding full lock no longer starts a timed rear slide on cars.
-Use the handbrake to break the rear loose deliberately.
-A bike slides its rear tire and goes down only if you keep pulling into the bend.
-To catch a slide, let go of the key at once, ease off the gas and steer gently against it.
-Accelerating and turning share the tires' grip, so full gas or a sudden lift in the middle of a fast bend starts a slide too.
+Slow down before a tight turn.
+At highway speeds the front tires lose grip sooner and the car runs wide if you steer too hard.
+To hold your line, use short taps on **A / D** or small movements of the stick.
+If the front tires start to slide, ease back on the steering until they grip again.
+Even at full lock, the rear of the car stays in line unless you pull the handbrake.
 
 For a burnout, stop and hold gas and brake together with **W + S**, **RT + LT** or **R2 + L2**.
 Release the brake to shoot forward.
@@ -75,7 +68,7 @@ The difficulty says how hard a route is to drive.
 How hard it is to win depends on the skill of your rivals, on every route alike.
 Set rival skill from Rookie to Elite, or **Off** to drive alone against the clock.
 With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
-Nightspan keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are.
+The game keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are.
 You face eight cars or eight motorcycles to match your vehicle.
 Computer rivals keep their own bodywork but share your vehicle's limits for acceleration, speed, braking and grip.
 Skill decides how well they drive and never adds speed.
@@ -335,12 +328,12 @@ Your road vehicle starts on the smaller yellow pad.
 
 | Class | Planes |
 | --- | --- |
-| Jets | F-22 Raptor, F-35A Lightning II, F-15 Eagle, F-16 Fighting Falcon, Scythe (N), Sundog (N), A-10 Thunderbolt II, Harrow (N), Nacre (N), SR-71 Blackbird, Umbra (N), Solace (N) |
-| Stunt | Extra 330SC, Jester (N), Wisp (N), Corona (N) |
-| Props | P-51D Mustang, F4U Corsair, Shrike (N), DHC-2 Beaver, Petrel (N) |
-| Big | B-2 Spirit, Concorde, 747-400, C-130 Hercules, Cumulus (N) |
+| Jets | F-22 Raptor, F-35A Lightning II, F-15 Eagle, F-16 Fighting Falcon, Scythe (R), Sundog (R), A-10 Thunderbolt II, Harrow (R), Nacre (R), SR-71 Blackbird, Umbra (R), Solace (R) |
+| Stunt | Extra 330SC, Jester (R), Wisp (R), Corona (R) |
+| Props | P-51D Mustang, F4U Corsair, Shrike (R), DHC-2 Beaver, Petrel (R) |
+| Big | B-2 Spirit, Concorde, 747-400, C-130 Hercules, Cumulus (R) |
 
-An **N** marks the 12 Nightspan originals.
+An **R** marks the 12 planes designed for The Racing Project.
 The other 14 are unofficial models of real planes with original geometry.
 The four real fighters use the silhouettes and proportions of the [F-22](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104506/f-22-raptor/), [F-15](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104501/f-15-eagle/), [F-16](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104505/f-16-fighting-falcon/) and [F-35A](https://www.af.mil/About-Us/Fact-Sheets/Display/Article/478441/f-35a-lightning-ii-conventional-takeoff-and-landing-variant/).
 Three of the originals explore other shapes inspired by NASA aircraft.
@@ -400,7 +393,7 @@ Head out of the dock for floating launch ramps and a slalom of ten gates between
 The first gate starts the clock, from either end, and each gate you miss adds five seconds.
 Pass between the two **SPEED** beacons beyond the first ramps to measure your speed.
 A clean jump of about a second or more earns nitro.
-With **Instruments** on, you see your results, and Nightspan keeps the best slalom time, speed and jump for each boat.
+With **Instruments** on, you see your results, and the game keeps the best slalom time, speed and jump for each boat.
 The mini-map marks the ramps, gates and speed trap while you're in a boat, and so does the [City atlas](#city-atlas) when you zoom in.
 Lit marks show the openings under the low bridges, but a tall boat may not fit.
 If you see **TURN BACK**, head for the city within five seconds or the game puts you back in the bay.
@@ -415,12 +408,12 @@ Your road vehicle starts on the yellow pad on the quay.
 
 | Class | Boats |
 | --- | --- |
-| Sport | Sea-Doo RXP-X, Midge (N), Zodiac Milpro 470, MasterCraft X24, Boston Whaler 420, Ember (N), Ion Skimmer (N) |
-| Race | Cigarette 515, Mystic C5000, Unlimited Hydroplane, Selkie (N) |
-| Yacht | Riva Aquarama, Wally 118, Sable Star (N), AC75, Spindrift (N) |
-| Work | Everglades Airboat, Damen ASD 2810, Rimehook Trawler (N), Cormorant (N), Response Boat 45, Constable (N), Elco 80 PT, Griffon 2000TD, Nocturne (N), Lantern Gondola (N) |
+| Sport | Sea-Doo RXP-X, Midge (R), Zodiac Milpro 470, MasterCraft X24, Boston Whaler 420, Ember (R), Ion Skimmer (R) |
+| Race | Cigarette 515, Mystic C5000, Unlimited Hydroplane, Selkie (R) |
+| Yacht | Riva Aquarama, Wally 118, Sable Star (R), AC75, Spindrift (R) |
+| Work | Everglades Airboat, Damen ASD 2810, Rimehook Trawler (R), Cormorant (R), Response Boat 45, Constable (R), Elco 80 PT, Griffon 2000TD, Nocturne (R), Lantern Gondola (R) |
 
-An **N** marks the 11 Nightspan originals.
+An **R** marks the 11 boats designed for The Racing Project.
 The other 15 are unofficial models of real boats with original geometry.
 
 ## Stunt parks
@@ -429,16 +422,19 @@ Orange mountains on the [City atlas](#city-atlas) mark two stunt parks open to e
 Select a park and press **Space** to travel there or **F** for directions to its entrance.
 Drive in through the gate on the east side.
 Glass walls and a glass roof close each park, and you can drive on all of them.
-Hold the gas and drive at the edge: the floor bends up into the wall, the wall bends over into the roof, and you come down on the other side.
+The floor curves up into the wall and the wall curves over into the roof.
 Steering, brakes and [nitro](#nitro) work there as on the floor, and a jump that ends wheels first on a wall or the roof is a landing.
-Gas or speed holds you on, and without both you slide down or drop and turn back onto your wheels.
+To stay on the roof, you need enough speed for downforce to carry the weight of your car or bike.
+With too little downforce you slide down the wall or fall from the roof, even with the gas held down.
 You leave by driving out through the gate.
 Fly into a wall or a box nose, side or roof first and you crash, with real damage that grows with your speed.
 A light touch or a scrape along the side does no harm.
+If a crash throws you off your bike, the glass keeps you inside the park too.
 
 **Breakwater Bowls** off Seawall sends you straight from the gate into a loop.
 A wide deck crosses over Breakwater Avenue and joins the street plaza to the bowls.
-Try the corkscrew, the breaking wave you ride through, container jumps, stepped blocks, a pyramid, rails, a half-pipe and a bowl with three rooms.
+Ride straight at the foot of the **Wave** to climb its curling face.
+Try the corkscrew, container jumps, stepped blocks, a pyramid, rails, a half-pipe and a bowl with three rooms.
 
 **Kiln Jump Yard** off Kiln Coast Road is the bigger park, with longer runs and higher jumps.
 After the loop, clear the long table or take the banked corners to the corkscrew.
@@ -447,15 +443,17 @@ Try the great pyramid, the spiral around the chimney that ends in the air, the t
 Each park has two barrel roll ramps, a yellow one that rolls you to the right and a green or red one that rolls you to the left.
 Drive straight over the tilted lip and the car rolls once around and comes down on its wheels.
 
-Keep your speed up in loops, the corkscrews, the full pipe and on the banked wall, or you fall off.
-In the air you control the car as on [every other jump](#city-atlas), and above a park steering also shifts your landing a little.
+In both parks, take steep ramps head-on and give yourself a run-up before each loop.
+If you lose too much speed on the climb, you fall before you reach the top.
+Keep your speed up in the corkscrews, the full pipe and on the banked wall too.
+In the air you control the car or bike as on [every other jump](#city-atlas), and above a park steering also shifts your landing a little.
 Land straight on your wheels to earn [nitro](#nitro), and jump through a hoop of light on the way for more.
 With **Instruments** on, each clean jump shows its airtime, distance and height.
 If you roll over or get stuck, hold **Backspace** or **D-pad down** for a second to get back on level ground inside the park.
 
 ## Play together
 
-Each of you plays on your own Mac with the same version of Nightspan.
+Each of you plays on your own Mac with the same version of The Racing Project.
 
 To open a room, press **N** on the road and choose **Host a game**.
 You get a code with six characters.
@@ -513,7 +511,7 @@ A solo Chase restarts against the first friend to join, and each extra friend be
 Type a name of up to twelve characters at the top of **Play together**, or in your own line of the list once the room is open.
 Without one, you are Player 1 to Player 8.
 On a controller, turn the last letter with **D-pad up** and **down**, add one with **right** and take it back with **left**.
-Only the friends in your room see it, and Nightspan never sends the name of your Mac.
+Only the friends in your room see it, and the game never sends the name of your Mac.
 Every vehicle keeps its own speed, grip and brakes in a race or Chase with friends.
 The quicker you were last time, the further back you start in the next race.
 When the host leaves, the room closes.
@@ -549,10 +547,12 @@ Cars and bikes come down sooner on unassisted street jumps and in both [stunt pa
 Powered highway jumps keep their usual arcs.
 In free drive and in races you can turn every car and bike in the air.
 **A / D** spin it, and with the handbrake held they roll it.
-Press the gas anew to lift the nose and the brake to lower it, or pull the left stick back and push it forward.
-A pedal that you hold since the takeoff turns nothing, and neither do small hops.
-Let go, and the car levels itself and lines up with its path.
-A full roll fits into about a second and a half, so only the bigger jumps are high enough for one.
+Once in the air, press **W** to pitch forward or **S** to pitch backward.
+If you held either key through takeoff, let go and press it again to start the flip.
+On a controller, push the left stick forward to lower the nose or pull it back to raise it.
+Small hops are too short for tricks.
+A car turns more slowly in the air than a bike, so it needs a longer jump for a full flip or roll.
+Let go to level out and line up with your path.
 Take **Lantern Rise** to merge right onto Outer Quay Rise or **Rivet Drop** to land on Kiln Coast Road.
 After crossing **Tidemark Gap**, brake for the turn onto Tidemark Drive.
 
@@ -580,7 +580,7 @@ Join the same Wi-Fi network with both devices and press **P** from any screen on
 Press **P** again or **Esc** to return to the same screen.
 Scan the QR code on a phone that supports WebTransport, tap **Start** and allow local network and motion access when asked.
 The code expires in two minutes.
-The page loads from the Nightspan site and sends steering and pedal input directly to your Mac.
+The page loads from the game's website and sends steering and pedal input directly to your Mac.
 The controller opens in landscape and starts driving automatically.
 Hold the phone sideways and tilt to steer, or slide along a pedal if motion is unavailable.
 Level landscape stays straight ahead even if the browser rotates during a sharp turn.
@@ -619,13 +619,13 @@ The [RadioMaster Pocket mixing guide](docs/radiomaster.md) covers USB, Bluetooth
 Without a cable, open **ExpressLRS** on the radio, start **BLE Joystick** and connect **ExpressLRS Joystick** or **ELRS Joystick** under Bluetooth in System Settings.
 Hold **RTN** to leave that page with the joystick still running.
 With a cable, choose **USB Joystick (HID)** on the radio.
-Nightspan recognizes it while the game runs.
+The game detects the radio even if you connect it mid-drive.
 
 On a RadioMaster Pocket with the **POCKET** or **FPV DRONE** model, press **SE** for the handbrake and **SD** for nitro.
 Press **SD** again to stop using nitro.
 Press **SE** once to identify the stock switch layout, then flip the top-left **SA** switch either way to repair.
 Rear view stays on channel 7.
-Nightspan reserves channel 8 for **SD** on Pocket and ExpressLRS layouts with a channel 9 button.
+The game reserves channel 8 for **SD** on Pocket and ExpressLRS layouts with a channel 9 button.
 The radio needs to send channel 9 as a joystick button for **SE** to work.
 For the shortest input path, use USB.
 
@@ -673,7 +673,9 @@ Drifts, near misses, the slipstream of a car ahead, clean landings and a perfect
 The bar flashes when you earn nitro.
 In **Chase** and **Escape**, drafting gives neither extra speed nor nitro.
 Touching anything on the way earns nothing.
-Outside races and Chase it also fills slowly by itself.
+In free drive, cars and bikes slowly refill the bottle on their own only when traffic is off or no street cars are nearby.
+Try the track at Sable Speedway or an empty runway at Skyport.
+You can still earn nitro in traffic.
 A [boat](#boats) has its own bottle, which fills by itself and with clean jumps.
 
 ## Time and weather
@@ -706,7 +708,7 @@ In photo mode, press **T**, **Y** or **Triangle** to adjust the scene without lo
 Weather options are **Clear**, **Cloudy**, **Drizzle**, **Rain** and **After rain**.
 For a rainy sunset, freeze the clock at 18:00, then switch to **Weather** and select **Rain**.
 Leave weather on **Changing** to watch the rain clear or freeze it too.
-When you leave the menu, Nightspan saves each **Fixed** setting for your next drive.
+When you leave the menu, the game saves each **Fixed** setting for your next drive.
 
 ## Music
 
@@ -716,14 +718,14 @@ Every other page hides the bar until you leave it, and the keys for the song and
 The bar shows the song with its cover and has buttons for the previous song, play or pause and the next one.
 Point at it or press a volume key, and two sliders appear above it.
 The one with the note sets the volume in Spotify and leaves the volume of the Mac alone.
-The one with the car sets how loud the game itself is, from its engines to its crashes, and Nightspan remembers it.
+The slider with the car sets the game volume, from engines to crashes, and the game remembers your setting.
 The first time you open the bar it starts [The Racing Project](https://open.spotify.com/playlist/6uQ9XSaa95lpEYUzsnCgRK), and after that it follows whatever you play in Spotify.
 The music keys below work while you drive, with the bar open or hidden.
 If Spotify is closed, press the play key or click **Open Spotify** to start it behind the game.
 
-The first time, macOS asks whether Nightspan may control Spotify.
+The first time, macOS asks whether The Racing Project may control Spotify.
 Choose **Allow**, or turn it on later in **System Settings > Privacy & Security > Automation**.
-From macOS 14.4 it also asks whether Nightspan may listen to the sound of Spotify, so that the bars can move with the song.
+On macOS 14.4 or later, it also asks whether The Racing Project may listen to Spotify audio so the bars can move with the song.
 Nothing is recorded or sent, and without this permission the bars move by themselves while a song plays.
 macOS can ask both questions again after an update of the game.
 
@@ -759,7 +761,8 @@ Set **Vibration** on the same page from 0 to 150%.
 | Find a [garage](#garage) | G | D-pad left | D-pad left |
 | [City atlas](#city-atlas) or Routes | M or Tab | X or D-pad right for atlas | Square or D-pad right for atlas |
 | Navigate menus and confirm | WASD or arrows, Space or Enter | D-pad or left stick, A | D-pad or left stick, Cross |
-| Spin, roll and tip in the air | A / D, with handbrake, W / S pressed anew | Left stick, with handbrake | Left stick, with handbrake |
+| Spin or roll in the air | A / D, hold Shift to roll | Left stick left / right, hold LB to roll | Left stick left / right, hold L1 to roll |
+| Pitch forward / backward in the air | Press W / S after takeoff | Left stick forward / back | Left stick forward / back |
 | Repair a car, bike or boat in place | Q | Y | Triangle |
 | Recover on the road and repair | Hold Backspace for one second | Hold D-pad down for one second | Hold D-pad down for one second |
 | [Time and weather](#time-and-weather) | T | Pause menu, or Y in photo mode | Pause menu, or Triangle in photo mode |
@@ -774,10 +777,20 @@ Set **Vibration** on the same page from 0 to 150%.
 | Car sound down / up | [ / ], except in the garage | | |
 | Pause, go back | Esc | Menu or B | Options or Circle |
 
-If your paired **Xbox Nano** doesn't respond on Mac, you can add and enable **Nightspan** in **System Settings > Privacy & Security > Input Monitoring**.
+If your paired **Xbox Nano** doesn't respond on Mac, you can add and enable **The Racing Project** in **System Settings > Privacy & Security > Input Monitoring**.
 This [macOS permission](https://support.apple.com/guide/mac-help/control-access-to-input-monitoring-on-mac-mchl4cedafb6/mac) also allows keyboard, mouse and trackpad monitoring in other apps.
-Nightspan never requests this permission automatically and uses it only for Nano gamepad input while the game has focus.
-Quit and reopen Nightspan if macOS asks.
+The game never requests this permission automatically and uses it only for Nano gamepad input while the game has focus.
+Quit and reopen The Racing Project if macOS asks.
+
+## App icon
+
+Open **Pause > App icon** to change the Dock icon while the game runs.
+Choose **Helix** (`#53`), the default, or `#1`, `#21`, `#29`, `#32`, `#46` or `#54`.
+Click an icon or use the arrow keys and confirm.
+Go back to cancel.
+
+The game saves your choice on this Mac and applies it each time you launch.
+The app in Applications and the website’s browser tab always show Helix.
 
 ## Garage
 
@@ -796,7 +809,7 @@ Switch tabs with **X** on Xbox or **Square** on PlayStation.
 Use **A / D**, the controller bumpers or a click to choose a class.
 Cars and bikes have the classes **C**, **B**, **A** and **S**, [planes](#flying) have **Jets**, **Stunt**, **Props** and **Big**, and [boats](#boats) have **Sport**, **Race**, **Yacht** and **Work**.
 Cars and bikes are each graded based on top speed, acceleration, braking and cornering, with **S** at the top.
-A small **N** marks a Nightspan original.
+A small **R** marks vehicles designed for The Racing Project.
 Use **W / S** or D-pad up / down to browse and **Q / E** or D-pad left / right to preview colors.
 Cars and bikes have seven paint finishes, and aircraft and boats have five liveries.
 Hold the right mouse button and drag, or use the right stick to look around the vehicle.
@@ -805,7 +818,7 @@ On an aircraft or boat tab they select the first nine there.
 A strip below the car or bike shows its top speed, acceleration, braking and cornering, as in the setup of a race.
 Choose **Drive** to take the car or bike in that color or go back to keep your own.
 It stays yours until you change it in a garage again, also after you quit.
-Nightspan also remembers your last plane and boat and their liveries.
+The game also remembers your last plane and boat and their liveries.
 The setup of a race or Chase opens the same menu without taking you to a garage.
 **Choose** takes the car or bike and its color for that event and leads back to the setup, and you return to your own vehicle afterwards.
 
@@ -852,12 +865,12 @@ If you installed Unreal outside `/Users/Shared/Epic Games/UE_5.9`, first run `ex
 Build and open the optimized game with one command.
 
 ```sh
-/bin/bash Tools/Build/mac.sh Shipping && open Artifacts/Shipping/Mac/Nightspan.app
+/bin/bash Tools/Build/mac.sh Shipping && open "Artifacts/Shipping/Mac/The Racing Project.app"
 ```
 
 The build signs and verifies the app locally for this Mac.
-After that, open `Artifacts/Shipping/Mac/Nightspan.app` directly to play.
-For recorded inputs and performance measurements, run `/bin/bash Tools/Build/mac.sh Development` to build `Artifacts/Development/Mac/Nightspan.app`.
+After that, open `Artifacts/Shipping/Mac/The Racing Project.app` directly to play.
+For recorded inputs and performance measurements, run `/bin/bash Tools/Build/mac.sh Development` to build `Artifacts/Development/Mac/The Racing Project.app`.
 
 ## Editing Port Sable
 

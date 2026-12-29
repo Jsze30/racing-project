@@ -1029,12 +1029,18 @@ std::uint8_t Game::teleportTargets() const {
     return seats;
 }
 
+int Game::appIconIndex() const {
+    const auto current=std::ranges::find(AppIconNumbers,appIcon);
+    return current==AppIconNumbers.end() ? 0 : int(current-AppIconNumbers.begin());
+}
+
 std::vector<int> Game::pauseRows() const {
     std::vector<int> rows;
-    rows.reserve(PauseRows+1);
+    rows.reserve(PauseRows+2);
     for (int i=0;i<PauseRows;++i) {
         if (settingsRow(i)) rows.push_back(i);
         if (i==0 && showQuickTP()) rows.push_back(QuickTPRow);
+        if (i==PhoneRow) rows.push_back(AppIconRow);
     }
     return rows;
 }
@@ -1874,7 +1880,8 @@ void Game::select(int index) {
             mapCursor=stop->p.xy();
             if (mapZoom>1) panMap(mapCursor);
         }
-    } else if ((screen == Screen::Pause && index >= 0 && index < PauseRows && settingsRow(index)) ||
+    } else if ((screen == Screen::Pause && settingsRow(index)) ||
+               (screen == Screen::AppIcon && index >= 0 && index < int(AppIconNumbers.size())) ||
                (screen == Screen::Handling && index >= 0 && index < Handling::Count+2) ||
                (screen == Screen::Transmitter && index >= 0 && index < Transmitter::Count+2) ||
                (screen == Screen::Controls && controlsRow(index))) {
@@ -1965,6 +1972,7 @@ void press(Game& game,const Canvas& seen,const Canvas::Button& button,float plac
         if (button.index>=0 && (choice || !game.inMap())) game.select(button.index);
         if (!choice) game.action(command);
         else if (game.screen==Screen::Pause || game.screen==Screen::Room || game.screen==Screen::Transmitter || game.screen==Screen::Controls ||
+                 (game.screen==Screen::AppIcon && game.selection==button.index) ||
                  (game.screen==Screen::Handling && button.index>=Handling::Count)) game.action(Action::Confirm);
     }
 }
@@ -2205,6 +2213,18 @@ void Game::action(Action command) {
                 const int seat=(start+i*step+Room::Seats)%Room::Seats;
                 if (travelBlock(seat).empty()) return select(seat);
             }
+        }
+        return;
+    }
+    if (screen==Screen::AppIcon) {
+        constexpr int count=int(AppIconNumbers.size());
+        if (command==Action::Left || command==Action::Right) {
+            selection=(selection+(command==Action::Right ? 1 : count-1))%count;
+        } else if (command==Action::Prev || command==Action::Next) {
+            selection=selection<AppIconColumns ? std::min(selection+AppIconColumns,count-1) : selection-AppIconColumns;
+        } else if (command==Action::Confirm || command==Action::Back || command==Action::Pause) {
+            if (command==Action::Confirm && selection>=0 && selection<count) appIcon=AppIconNumbers[selection];
+            show(*this,Screen::Pause,AppIconRow);
         }
         return;
     }
@@ -2708,6 +2728,7 @@ void Game::action(Action command) {
             case 7: show(*this, Screen::Handling); break;
             case ControlsRow: show(*this, Screen::Controls); break;
             case PhoneRow: action(Action::PairPhone); break;
+            case AppIconRow: show(*this, Screen::AppIcon, appIconIndex()); break;
             case RaceRow: action(Action::EnterRace); break;
             case ChaseRow: action(Action::EnterChase); break;
             case TogetherRow: action(Action::PlayTogether); break;

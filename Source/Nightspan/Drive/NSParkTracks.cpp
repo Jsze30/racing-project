@@ -63,7 +63,8 @@ void parkTrackGeometry(Geo g,const ParkTrack& track,RGB color,bool marine,int de
     const Mat enamel=lit(color,1.4f);
     constexpr Mat steelwork=steel(0x858f94,.48f);
     constexpr Mat brace=steel(0xb1b8b8,.4f);
-    constexpr float center=.12f,soffit=-.44f;
+    constexpr float center=.12f;
+    const float soffit=-track.thickness;
     const float depth=edge<6 ? 1.5f : 2.2f;
     strip({edge,soffit},{-edge,soffit},concrete,0,count);
     for (int i=0;i<=count;i+=steps) {
@@ -161,7 +162,8 @@ static void waveGeometry(Geo g,const ParkTrack& track,RGB color,int detail) {
     const float full=*std::max_element(track.curl.begin(),track.curl.end()),length=track.length(); // Where it stands highest.
     const float low=(-track.half-track.foot)*full,crest=(track.half-track.foot)*full;
     struct Coat {float from,sway; Mat mat;};
-    const std::vector<Coat> water{{low,0,paint(foam)},{low+.12f,.03f,paint(deep)},{.42f,.07f,paint(blue)},{.92f,.075f,paint(foam)},{1.f,.075f,paint(shallow)},
+    // Keep a row exactly at the foot so no triangle bridges the flat apron and the rising wall.
+    const std::vector<Coat> water{{low,0,paint(foam)},{low+.12f,.03f,paint(deep)},{0,0,paint(deep)},{.42f,.07f,paint(blue)},{.92f,.075f,paint(foam)},{1.f,.075f,paint(shallow)},
                                   {1.94f,.075f,paint(foam)},{2.02f,.075f,paint(blue)},{2.52f,.05f,paint(shallow)},{crest-.40f,0,lit(color,2.4f)},{crest-.35f,0,paint(foam)}};
     struct Row {float angle,sway; int coat;};
     std::vector<Row> rows;
@@ -173,11 +175,11 @@ static void waveGeometry(Geo g,const ParkTrack& track,RGB color,int detail) {
         for (int k=0;k<n;++k) rows.push_back({lerp(water[i].from,to,float(k)/n),lerp(water[i].sway,sway,float(k)/n),int(i)});
     }
     rows.push_back({crest,0,0});
-    const float stride=detail==0 ? 2.6f : detail==1 ? 4.5f : 9.f,lift=detail==0 ? .02f : detail==1 ? .03f : .05f;
+    const float stride=detail==0 ? track.step : detail==1 ? 2.f : 4.f,lift=detail==0 ? .02f : detail==1 ? .03f : .05f;
     const int n=int(std::ceil(length/stride));
     // The streaks run up the wall along the way through.
     const auto side=[&](const Row& row,float s) {return track.foot+(row.angle+row.sway*std::sin(Tau*s/31+1.3f*row.angle))/full;};
-    constexpr float thick=.35f;
+    const float thick=track.thickness;
     for (int i=0;i<n;++i) {
         const float a=length*float(i)/n,b=length*float(i+1)/n;
         for (std::size_t j=1;j<rows.size();++j) {
@@ -193,7 +195,7 @@ static void waveGeometry(Geo g,const ParkTrack& track,RGB color,int detail) {
         // Behind it: dark at its foot, white over the crest.
         const int back=detail==0 ? 14 : detail==1 ? 10 : 8;
         for (int j=0;j<back;++j) {
-            const float u=lerp(-track.half,track.half,float(j)/back),v=lerp(-track.half,track.half,float(j+1)/back);
+            const float u=lerp(track.foot,track.half,float(j)/back),v=lerp(track.foot,track.half,float(j+1)/back);
             const Mat m=paint(j*10<back*5 ? deep : j*10<back*8 ? blue : foam);
             const auto at=[&](float s,float y) {const Frame f=track.at(s,y); return std::pair{f.origin-f.z*thick,-f.z};};
             const auto [pa,na]=at(a,u);
@@ -309,7 +311,8 @@ void parkPipeGeometry(Geo g,const StuntPark& park,const ParkTrack& track,RGB col
             g.face(p,q,r);
             g.face(p,r,t);
             if (hidden) continue;
-            const auto w=put(a,u,.16f,back),x=put(b,u,.16f,back),y=put(b,v,.16f,back),z=put(a,v,.16f,back);
+            const float depth=track.thickness;
+            const auto w=put(a,u,depth,back),x=put(b,u,depth,back),y=put(b,v,depth,back),z=put(a,v,depth,back);
             g.face(w,y,x);
             g.face(w,z,y);
         }

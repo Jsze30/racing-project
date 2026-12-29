@@ -4,6 +4,7 @@
 #include "Host/NSRoomBridge.h"
 #include "Host/NSJoystick.h"
 #include "Host/NSSpotify.h"
+#include "Host/NSAppIcons.h"
 #include "Async/Async.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -68,6 +69,12 @@ FString keySetting(int device, int row) {
 }
 
 void loadPreferences(Game& game) {
+#if PLATFORM_MAC && !WITH_EDITOR
+    if (FString icon; GConfig->GetString(TEXT("Nightspan"), TEXT("AppIcon"), icon, GGameUserSettingsIni)) {
+        for (const int number : AppIconNumbers)
+            if (icon==FString::FromInt(number)) game.appIcon=number;
+    }
+#endif
     int32 version=0;
     GConfig->GetInt(TEXT("Nightspan"), TEXT("HandlingScale"), version, GGameUserSettingsIni);
     for (int i=0; i<Handling::Count; ++i) {
@@ -297,7 +304,11 @@ Controls readControls(APlayerController& pc, V2 look, const Game& game, const Ke
     input.pressed = held(EKeys::Gamepad_LeftThumbstick);
     input.handbrake = map.any(Action::Handbrake, Keys::Road, held);
     input.nitro = map.any(Action::Nitro, Keys::Road, held);
-    if (game.player.freeMotion() && !game.skipper.active) input.pitch = -stick(axis(EKeys::Gamepad_LeftY), .2f, .96f); // Back lifts the nose of a car in the air.
+    if (game.player.freeMotion() && game.mode()==Mode::Road) {
+        // Only a fresh press pitches the nose. W pushes it down, S pulls it up.
+        const bool push=forward && !game.heldGas, pull=backward && !game.heldBrake;
+        input.pitch=push || pull ? float(pull)-float(push) : -stick(axis(EKeys::Gamepad_LeftY), .2f, .96f);
+    }
     if (game.skipper.active && screen==Screen::Drive) {
         const auto trim = [&](const FKey& key) { return map.trims(key) && held(key); };
         const bool raise = trim(EKeys::E), lower = trim(EKeys::X);
@@ -444,6 +455,7 @@ struct FNightspanRuntime {
     night::host::PhoneController phone;
     night::host::TransmitterReader transmitter;
     night::host::SpotifyPlayer spotify;
+    night::host::AppIcons appIcons;
     std::array<FDynamicForceFeedbackHandle,4> motorHandles{};
     float vibrating = 0; // Seconds without a break.
     night::host::RoomBridge room;
@@ -1067,7 +1079,7 @@ struct FNightspanRuntime {
             FPlatformProcess::ExploreFolder(*FPaths::ConvertRelativePathToFull(lastPhoto));
         }
         if (game.requestPhoto && !FScreenshotRequest::IsScreenshotRequested()) {
-            FScreenshotRequest::RequestScreenshot(TEXT("Nightspan"), false, true, false, FIntRect(), true);
+            FScreenshotRequest::RequestScreenshot(TEXT("The Racing Project"), false, true, false, FIntRect(), true);
             pendingPhoto = FScreenshotRequest::GetFilename();
             if (pendingPhoto.IsEmpty()) game.notify("Could not save photo");
             game.requestPhoto = false;
@@ -1313,6 +1325,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     auto& Game = State.game;
     const auto OldCamera = Game.camera();
     const auto OldQuality = Game.quality;
+    const int OldAppIcon = Game.appIcon;
     const auto OldHandling = Game.handling;
     const auto OldTraffic = Game.traffic.density;
     const int OldConvergence = Game.convergence;
@@ -1416,7 +1429,11 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 }
                 Input = {};
             } else if (!Game.paused() && OldScreen == Game.screen && WasMode==Game.mode()) {
+                const float BeforeKeys = Step;
                 Step = State.advanceToLastKey(*Driver, Look, Step, PreviousInput, Events, Input.gasTrigger);
+                // A release earlier in this frame can turn the final W or S into a fresh press.
+                if (Step < BeforeKeys && Game.player.freeMotion() && Game.mode()==night::Mode::Road)
+                    Input.pitch = readControls(*Driver, Look, Game, State.keyMap, State.menuKeys).pitch;
             }
         }
         const auto ModeBeforePhone = Game.mode();
@@ -1467,7 +1484,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         Game.paste(TCHAR_TO_UTF8(*Text.Left(64)));
     }
     if (Game.requestUpdate) {
-        FPlatformProcess::LaunchURL(*(Releases + TEXT("/latest/download/Nightspan-Mac.dmg")), nullptr, nullptr);
+        FPlatformProcess::LaunchURL(*(Releases + TEXT("/latest/download/The-Racing-Project-Mac.dmg")), nullptr, nullptr);
         Game.requestUpdate = false;
     }
     if (OldScreen != Game.screen) {
@@ -1475,6 +1492,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
         Game.pointer = {-1,-1};
         State.syncPointer(Driver, GetWorld()->GetGameViewport());
     }
+    if (State.liveMac) State.appIcons.updateDock(Game.appIcon);
+    const bool iconChanged = State.liveMac && OldAppIcon != Game.appIcon;
     const bool clockSet = OldScreen == night::Screen::Time && Game.screen != OldScreen;
     if (OldHandling!=Game.handling && !State.isAutomated()) State.tuningChanged=true;
     const bool saveTuning=State.tuningChanged && (!State.pointerDown || OldScreen!=Game.screen);
@@ -1490,7 +1509,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     const bool ownChanged=OldOwn!=Game.ownModel && !State.isAutomated();
     const bool craftChanged=(OldLiveries!=Game.liveries || OldCraft!=Game.craftIndex) && !State.isAutomated();
     const bool keysChanged=OldKeys!=Game.keys && !State.isAutomated();
-    if ((OldQuality != Game.quality || OldFinishes != Game.finishes || craftChanged || clockSet || saveTuning || saveCars || volumeChanged || convergenceChanged || arrowsChanged || barricadesChanged || musicChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
+    if ((iconChanged || OldQuality != Game.quality || OldFinishes != Game.finishes || craftChanged || clockSet || saveTuning || saveCars || volumeChanged || convergenceChanged || arrowsChanged || barricadesChanged || musicChanged || vibrationChanged || nameChanged || ownChanged || keysChanged) &&
         GConfig && !State.isDrivingReplay()) {
         if (saveTuning) {
             GConfig->SetInt(TEXT("Nightspan"),TEXT("HandlingScale"),HandlingScale,GGameUserSettingsIni);
@@ -1533,6 +1552,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             GConfig->SetDouble(TEXT("Nightspan"), TEXT("FixedWeatherPhase"),
                                Game.weather.fixed ? Game.weather.phase : -1., GGameUserSettingsIni);
         }
+        if (iconChanged)
+            GConfig->SetInt(TEXT("Nightspan"), TEXT("AppIcon"), Game.appIcon, GGameUserSettingsIni);
         if (OldQuality != Game.quality)
             GConfig->SetBool(TEXT("Nightspan"), TEXT("High"), Game.quality == night::Quality::High, GGameUserSettingsIni);
         for (int i = 0; i < night::ModelCount; ++i)
@@ -1576,8 +1597,9 @@ void ANightspanPawn::DrawInstruments(UCanvas* Target) const {
         // A short wait is a cut to black. Words would only flash up.
         if (!Runtime->started || Runtime->loading > .4f) {
             const auto district = night::zoneName(night::zoneAt(Runtime->game.player.p.xy()));
-            Welcome.text({.5f*W, .44f*H}, Runtime->started ? district : std::string_view("NIGHTSPAN"),
-                         .067f*H, 0xf1eddf, night::Align::Center);
+            const float titleHeight = std::min(.067f*H, .10f*W);
+            Welcome.text({.5f*W, .507f*H-titleHeight}, Runtime->started ? district : std::string_view("THE RACING PROJECT"),
+                         titleHeight, 0xf1eddf, night::Align::Center);
             const int minute = Runtime->game.minuteOfDay();
             const FString location = FString::Printf(TEXT("PORT SABLE     %02d:%02d"), minute / 60, minute % 60);
             Welcome.text({.5f*W, .55f*H}, TCHAR_TO_UTF8(*location), .022f*H, 0xe9a85a, night::Align::Center);
@@ -1585,10 +1607,12 @@ void ANightspanPawn::DrawInstruments(UCanvas* Target) const {
         night::host::drawCanvas(Target, Welcome, DisplayFont);
         return;
     }
+    TConstArrayView<UTexture2D*> Icons;
+    if (Runtime->game.screen == night::Screen::AppIcon) Icons = Runtime->appIcons.previews();
     if (Runtime->overlay.width == W && Runtime->overlay.height == H)
-        night::host::drawCanvas(Target, Runtime->overlay, DisplayFont, Runtime->spotify.covers());
+        night::host::drawCanvas(Target, Runtime->overlay, DisplayFont, Runtime->spotify.covers(), Icons);
     else
-        night::host::drawCanvas(Target, night::drawInterface(Runtime->game, W, H), DisplayFont, Runtime->spotify.covers());
+        night::host::drawCanvas(Target, night::drawInterface(Runtime->game, W, H), DisplayFont, Runtime->spotify.covers(), Icons);
 }
 
 void ANightspanHUD::DrawHUD() {

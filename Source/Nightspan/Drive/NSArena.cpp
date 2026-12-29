@@ -1556,20 +1556,30 @@ void leaderboard(Screen screen,double time) {
     }
 }
 
-// A crop of one of the city's campaigns beside its name on a plain field.
+// The original sponsors have dedicated headlines. Other posters carry their own copy.
 void campaignPicture(Screen screen,int which) {
+    if (which<0 || which>=CampaignCount) return;
     struct Crop {float middle; RGB field; std::string_view name,line;};
     constexpr std::array<Crop,8> crops{{
-        {.155f,0x7a2a78,"SALTGLASS","DRY ROOMS"},{.235f,0x0a6f78,"WAKEBELL","EVERY TIDE"},{.150f,0x24206e,"HELIX","READ THE SEA"},
-        {.360f,0x9c1a16,"THREE LADLES","OPEN ALL NIGHT"},{.655f,0x1b3fa0,"RIMEHOOK","COLD CHAIN"},{.770f,0x3b1a5c,"VESPER","AFTER DARK"},
-        {.730f,0xc25a12,"FATHOMFOLD","MADE FOR WIND"},{.625f,0xa3121c,"KITE","RIDE HOME"}
+        {.307f,0x7a2a78,"SALTGLASS","DRY ROOMS"},{.470f,0x0a6f78,"WAKEBELL","EVERY TIDE"},{.297f,0x24206e,"HELIX","READ THE SEA"},
+        {.724f,0x9c1a16,"THREE LADLES","OPEN ALL NIGHT"},{.307f,0x1b3fa0,"RIMEHOOK","COLD CHAIN"},{.541f,0x3b1a5c,"VESPER","AFTER DARK"},
+        {.459f,0xc25a12,"FATHOMFOLD","MADE FOR WIND"},{.246f,0xa3121c,"KITE","RIDE HOME"}
     }};
-    const Crop& crop=crops[std::size_t(which)%crops.size()];
+    if (which>=int(crops.size())) {
+        // Center five 1:2 portraits without stretching the lettering to fill the wall.
+        screen.field(0,0,1,1,black,.01f);
+        const float width=std::min(screen.w/5,.5f*screen.h);
+        for (int i=0;i<5;++i)
+            screen.g.poster({float(2-i)*width,-.03f,0},Inward,(which+11*i)%CampaignCount,width,2*width,1.9f);
+        return;
+    }
+    const Crop& crop=crops[std::size_t(which)];
     screen.field(0,0,1,1,lit(crop.field,.42f),.01f);
     constexpr float share=.54f;
-    const float u=float(which%4)*.25f+.0025f,span=.245f*screen.h/(screen.w*share),v=crop.middle-.5f*span;
+    const float span=std::min(1.f,.5f*screen.h/(screen.w*share)),top=clamp(crop.middle-.5f*span,0,1-span);
+    const V2 uv=campaignUV(which,{0,top}),end=campaignUV(which,{1,top+span});
     const float a=.5f*screen.w,b=(.5f-share)*screen.w,c=.5f*screen.h;
-    screen.g.quad({a,-.03f,c},{b,-.03f,c},{b,-.03f,-c},{a,-.03f,-c},{0xffffff,.34f,0,1.9f,Surface::Display},{.245f,span},{u,v});
+    screen.g.quad({a,-.03f,c},{b,-.03f,c},{b,-.03f,-c},{a,-.03f,-c},{0xffffff,.34f,0,1.9f,Surface::Display},end-uv,uv);
     const float room=(1-share-.06f)*screen.w,size=std::min(.24f,room/(.58f*float(crop.name.size())*screen.h));
     screen.words(crop.name,share+.03f,.56f,size,lit(0xffffff,2));
     screen.words(crop.line,share+.03f,.34f,std::min(.10f,room/(.58f*float(crop.line.size())*screen.h)),lit(0xffffff,1.1f));
@@ -1622,7 +1632,7 @@ void picture(Screen screen,double time,int offset) {
     cycle(time,9,0,&page);
     switch ((page+unsigned(offset))%6) {
         case 0: case 3: leaderboard(screen,time); break;
-        case 1: case 4: campaignPicture(screen,int((page+unsigned(offset)*3)%8)); break;
+        case 1: case 4: campaignPicture(screen,int((page+unsigned(offset)*5)%CampaignCount)); break;
         case 2: trackPicture(screen,time); break;
         default: titlePicture(screen,time);
     }

@@ -17,6 +17,7 @@ constexpr Mat Coping=steel(0xd3d9db,.26f),White{0xece9da,.46f,0,.24f,Surface::Ma
 // The Breakwater is painted like the sea, the Kiln like a fire.
 constexpr RGB Foam=0xf0efe4,Sand=0xdfb873,Shallow=0x24b3a8,Blue=0x1b79ad,Deep=0x134a7a;
 constexpr RGB Cream=0xf0dcae,Ochre=0xe39a22,Ember=0xd24a1a,Brick=0x93301d,Charcoal=0x2d2a29;
+constexpr std::string_view ParkTitle="THE RACING PROJECT";
 
 // Its glow stands for the lamps that are too far away to be real ones, as on the floor.
 Mat poured(RGB color,float rough) {return {color,rough,Bays,.10f,Surface::Concrete};}
@@ -339,8 +340,9 @@ void upright(Geo w,std::span<const Span> top,float foot,const ParkPiece& piece,c
             }
             if (high-low>1) {
                 const unsigned number=mixBits(unsigned(i*37+int(piece.at.x)+(w.frame.y.y>0 ? 500 : 0)));
-                const std::string code="NSPU "+std::to_string(100000+number%900000)+" "+std::to_string(number/7%10);
-                w.text({a+1.35f,.02f,high-.17f},{1,0,0},Up,code,.22f,{inkOn(paint.color),.6f});
+                const std::string code="TRPU "+std::to_string(100000+number%900000)+" "+std::to_string(number/7%10);
+                const float height=std::min(.22f,(b-a-.12f)/(.58f*float(code.size())));
+                w.text({a+std::min(1.35f,.5f*(b-a)),.02f,high-.17f},{1,0,0},Up,code,height,{inkOn(paint.color),.6f});
             }
             const int waves=std::max(1,int(std::lround((b-a)/.56f)));
             const float pitch=(b-a)/waves;
@@ -707,10 +709,11 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
         }
     }
     // Big words on the slopes, for whoever drives toward them.
-    constexpr std::array<std::string_view,6> sea{"NIGHTSPAN","RIPTIDE","DEEP END","TIDAL","UNDERTOW","SURGE"},fire{"NIGHTSPAN","FURNACE","KILN","HOT LINE","BURN","EMBER"};
+    constexpr std::array<std::string_view,6> sea{ParkTitle,"RIPTIDE","DEEP END","TIDAL","UNDERTOW","SURGE"},fire{ParkTitle,"FURNACE","KILN","HOT LINE","BURN","EMBER"};
     const auto sign=[&](V2 at,V2 rise,float high,float room,unsigned pick) {
         std::string_view name=(marine ? sea : fire)[pick%sea.size()];
-        if (.66f*high*float(name.size())>room) name=marine ? "TIDE" : "KILN";
+        if (name==ParkTitle && room>0) high=std::min(high,room/(.66f*float(name.size())+.14f)); // Include the offset shadow.
+        else if (.66f*high*float(name.size())>room) name=marine ? "TIDE" : "KILN";
         if (.66f*high*float(name.size())>room) return;
         const auto z=[&](V2 p) { // On the facets, which its letters would cut into otherwise.
             std::size_t i=1;
@@ -750,7 +753,7 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
     }
 
     // Upright faces at both ends and wherever the profile steps.
-    constexpr std::string_view words[]{"NIGHTSPAN","SEND IT","FULL SEND","NO BRAKES","BIG AIR","FLAT OUT","HANG TIME"};
+    constexpr std::string_view words[]{ParkTitle,"SEND IT","FULL SEND","NO BRAKES","BIG AIR","FLAT OUT","HANG TIME"};
     const unsigned seed=mixBits(unsigned(std::int32_t(piece.at.x*3))*31u+unsigned(std::int32_t(piece.at.y*5)));
     const auto written=[&](Geo w,std::span<const Span> top,float low,unsigned side) {
         const V2 middle{.5f*(top.front().a+top.back().b),0};
@@ -760,8 +763,12 @@ void runGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float y0,flo
         if (!piece.label.empty() && side%2==0) return word(w,top,low,piece.label,skin.side.color,6);
         if (piece.skin!=Skin::Concrete && piece.skin!=Skin::Painted && piece.skin!=Skin::Container) return;
         const unsigned pick=mixBits(seed+side*97);
-        const std::string_view name=words[pick%std::size(words)];
-        const V3 room=roomFor(top,low,.80f*float(name.size()),9);
+        std::string_view name=words[pick%std::size(words)];
+        V3 room=roomFor(top,low,.80f*float(name.size()),9);
+        if (name==ParkTitle && room.z<.95f) {
+            name="TRP";
+            room=roomFor(top,low,.74f*float(name.size())+1.2f,9); // Leave room for the clouds at both ends.
+        }
         if (room.z>=.95f) graffiti(w,room,name,pick>>4,detail);
     };
     const auto wall=[&](float x,float low,float high,bool behind,unsigned side) {
@@ -966,7 +973,7 @@ void ringGeometry(Geo g,const StuntPark& park,const ParkPiece& piece,float from,
     if (!marine && piece.sweep<Pi && piece.fade>0) {
         const V2 gate=piece.local(park.entrance-park.center);
         const float facing=clamp(heading(gate),-piece.sweep+.7f,piece.sweep-.7f),half=.5f*(crown.d+piece.line.back().d),high=crown.z>9 ? 6.2f : 4.4f;
-        const std::string_view name=crown.z>9 ? piece.at.x>0 ? "NIGHTSPAN" : "FURNACE" : "KILN";
+        const std::string_view name=crown.z>9 ? piece.at.x>0 ? ParkTitle : "FURNACE" : "KILN";
         const float round=radius({},dir(facing),half,reach+.1f);
         const auto on=[&](V2 p) { // The reader looks at its middle, so his right is against the turn.
             const float flat=high/std::hypot(high,.7f*high);

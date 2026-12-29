@@ -1,4 +1,4 @@
-# Nightspan Phone notices
+# Phone controller notices for The Racing Project
 
 The Mac app includes [third-party notices](../../../Content/Notices/Phone.txt), the Rust standard library copyright index and its linked licenses.
 They are loose files so a player can read them without an Unreal archive tool.

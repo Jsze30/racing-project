@@ -164,9 +164,54 @@ std::array<Frame,Rider::Parts> riderFrames(const Pose& x) {
     return out;
 }
 
+static const StuntPark* riderPark(V3 at) {
+    const StuntPark* park=stuntParkAt(at);
+    if (!park) return nullptr;
+    // As for the bike, don't pull somebody on the street under the deck or outside the wall into the park.
+    const V3 p=at-V3{park->center,Shelf};
+    V3 in;
+    return park->net(p,in)<-1.5f ? nullptr : park;
+}
+
+static float glassDepth(const StuntPark& park,V3 p,float radius,V3& in) {
+    if (!park.bends(p)) return 0; // The floor already carries the joints.
+    if (p.x>park.half.x-park.foot) {
+        // Under the arch the nearest way clear can be sideways into the gate or down under its beam.
+        // Measure the bend beside the opening so a joint meets the jamb before its centre crosses it.
+        const float y=p.y-(park.entrance.y-park.center.y),open=StuntPark::EntranceHalfWidth-radius;
+        const V3 through{0,clamp(y,-open,open)-y,std::min(0.f,StuntPark::GateHeight-radius-p.z)};
+        if (len2(through)==0) return 0;
+        if (park.gate(p)) p.y=park.entrance.y-park.center.y+StuntPark::EntranceHalfWidth;
+        const float depth=radius-park.net(p,in);
+        if (depth>0 && len2(through)<depth*depth) {
+            const float distance=len(through);
+            in=through/distance;
+            return distance;
+        }
+        return depth;
+    }
+    return radius-park.net(p,in);
+}
+
 static void throwRider(Vehicle& v) {
     Rider& r=v.rider;
     r.at=saddlePose(v);
+    // A bike can be leaned into the glass at the instant of the throw. Move the whole pose clear before
+    // deriving joint velocities, so correcting an initial overlap never launches the rider.
+    if (const StuntPark* park=riderPark(v.body().origin)) {
+        const V3 floor{park->center,Shelf};
+        V3 shift{};
+        // Clearing the gate beam can bring a different limb against the bend.
+        for (int pass=0;pass<3;++pass) {
+            const V3 before=shift;
+            for (int i=0;i<Joints;++i) {
+                V3 in;
+                if (const float depth=glassDepth(*park,r.at[i]-floor+shift,Radius[i],in);depth>0) shift+=in*depth;
+            }
+            if (len2(shift-before)<1.e-8f) break;
+        }
+        for (V3& joint:r.at) joint+=shift;
+    }
     const float hard=len(r.blow);
     const V3 way=unit(r.blow,v.body().x),hip=(r.at[HipL]+r.at[HipR])*.5f;
     // The tank lifts them off, and the hands hold on a moment longer than the seat does.
@@ -192,6 +237,9 @@ static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<F
     for (int i=0;i<Joints;++i) {center+=x[i]*Mass[i]; velocity+=r.velocity[i]*Mass[i]; mass+=Mass[i];}
     center*=1/mass;
     velocity*=1/mass;
+    // After separation the rider and the motorcycle can be on opposite sides of the park.
+    const StuntPark* park=riderPark(center+origin);
+    const V3 local=park ? origin-V3{park->center,Shelf} : V3{};
 
     // The deck below each joint, with its curbs.
     const auto floorAt=[&](V3 p,V2* slope,int& road) {
@@ -316,6 +364,10 @@ static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<F
                     if (!above) x[i].z=std::min(x[i].z,lift);
                     touch=touch || above;
                 }
+                if (park) {
+                    V3 in;
+                    if (const float depth=glassDepth(*park,x[i]+local,Radius[i],in);depth>0) {stop(i,in,depth,{}); touch=true;}
+                }
             }
         }
         // Caught between two things they sink in a little sooner than they come apart.
@@ -324,6 +376,11 @@ static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<F
             if (const float now=len(d),most=1.08f*len(sit[b]-sit[a]); now>most) pull(x,a,b,d*(most/now-1));
         }
         for (int i=0;i<Joints;++i) {
+            // Bone limits can move an extremity back through the glass after its last contact.
+            if (park) {
+                V3 in;
+                if (const float depth=glassDepth(*park,x[i]+local,Radius[i],in);depth>0) x[i]+=in*depth;
+            }
             r.velocity[i]=(x[i]-from[i])/h;
             if (const float speed=len(hit[i]); speed>1.5f) r.velocity[i]+=hit[i]*std::min(.12f,2.f/speed);
         }

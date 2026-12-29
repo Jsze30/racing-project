@@ -202,7 +202,10 @@ bool trick(Vehicle& v,const Spec& s,const Controls& controls,V2 travel,V2 slope,
         return true;
     }
     if (!v.turned && b.z.z>.35f && std::abs(b.y.z)<.5f) return false;
-    V3 want=b.z*(2.3f*spin)-b.y*(4.f*lift)-b.x*(6.6f*roll),level{};
+    // A rider can throw a bike around. Cars need a sustained input and a much longer jump to turn all the way over.
+    V3 want=s.bike ? b.z*(2.3f*spin)-b.y*(4.f*lift)-b.x*(6.6f*roll)
+                   : b.z*(1.25f*spin)-b.y*(2.05f*lift)-b.x*(2.65f*roll);
+    V3 level{};
     if (!asked) {
         // The near end goes first, so a car that turned round lands on its wheels backwards.
         V2 way=len2(travel)>9 ? unit(travel) : unit(b.x.xy(),dir(v.yaw));
@@ -215,19 +218,25 @@ bool trick(Vehicle& v,const Spec& s,const Controls& controls,V2 travel,V2 slope,
     level*=3.2f;
     want+=level*std::min(1.f,lerp(3.6f,7.f,smooth(.9f,.3f,remaining))/std::max(.01f,len(level)));
     V3 omega=spinOf(v);
-    omega+=(want-omega)*(1-std::exp(-9.f*dt));
+    const float response=asked && !s.bike ? 5.f : 9.f;
+    omega+=(want-omega)*(1-std::exp(-response*dt));
     turnTo(v,s,b,omega,dt);
     return true;
+}
+
+// The two bumpers, the shoulders and the roof. Use the same shape for a landing and for a hit from below.
+void bodyPoints(const Spec& s,const auto& visit) {
+    for (float end:{-1.f,1.f}) for (float side:{-1.f,1.f})
+        for (const V3& at:{V3{.46f*end*s.length,(s.bike ? .2f : .43f)*side*s.width,.12f},V3{.40f*end*s.length,.48f*side*s.width,.46f*s.height},
+                           V3{(s.bike ? .1f : .2f)*end*s.length,(s.bike ? .1f : .36f)*side*s.width,s.height-.04f}})
+            visit(at);
 }
 
 // How far a body reaches down to a surface from its origin.
 float underside(const Vehicle& v,const Spec& s,V3 normal) {
     const Frame b=v.body();
     float most=0;
-    for (float end:{-1.f,1.f}) for (float side:{-1.f,1.f})
-        for (const V3& at:{V3{.46f*end*s.length,(s.bike ? .2f : .43f)*side*s.width,.12f},V3{.40f*end*s.length,.48f*side*s.width,.46f*s.height},
-                           V3{(s.bike ? .1f : .2f)*end*s.length,(s.bike ? .1f : .36f)*side*s.width,s.height-.04f}})
-            most=std::max(most,-dot(b.vector(at),normal));
+    bodyPoints(s,[&](V3 at) {most=std::max(most,-dot(b.vector(at),normal));});
     return most;
 }
 
@@ -237,7 +246,8 @@ void sail(Vehicle& v,const City& city,const Spec& s,const Controls& controls,flo
     const float drag=.6125f*s.drag*speed/s.mass;
     const StuntPark* park=stuntParkAt(v.p+Up*v.heave);
     // In a park the wheel shifts the car a little to the side. It bends no arc, but it saves a landing.
-    const V2 travel=v.velocity.xy()*(1.f-drag*dt)+(park ? right(dir(v.yaw))*(2.4f*controls.steer*dt) : V2{});
+    const float correction=s.bike ? 2.4f : 1.f;
+    const V2 travel=v.velocity.xy()*(1.f-drag*dt)+(park ? right(dir(v.yaw))*(correction*controls.steer*dt) : V2{});
     const float gravity=v.aimedJump ? Gravity : JumpGravity;
     const float fall=gravity+wingLoad(s)*speed*speed;
     const float vz=vertical-(fall+drag*vertical)*dt;
@@ -289,8 +299,8 @@ void sail(Vehicle& v,const City& city,const Spec& s,const Controls& controls,flo
     const float path=std::atan2(vz,std::max(10.f,speed));
     const float attitude=s.bike ? clamp(.64f*path,-.053f,.14f)-1.2f*v.rider.sway.x
                                 : clamp(.80f*path,-.39f,.58f);
-    // Gas lifts the nose and the brake drops it, as spinning and stopping wheels do. A pad has its own axis.
-    const float lean=park ? clamp((s.bike ? .5f : .28f)*controls.pitch+.13f*(controls.throttle-controls.brake),-.5f,.5f) : 0.f;
+    // Pitch already accounts for fresh pedal presses. Holding the throttle over the lip should leave the arc alone.
+    const float lean=park ? (s.bike ? .5f : .28f)*controls.pitch : 0.f;
     const float target=lerp(attitude+lean,slopePitch,landing);
     if (!trick(v,s,controls,travel,slope,clamp(.80f*path,-.39f,.58f),landing,remaining,dt)) {
         // The spin of the takeoff runs on before the nose settles into the arc.
@@ -532,13 +542,14 @@ static void settle(Vehicle& v,int track,float at,float side,const Frame& on,V3 f
     v.trackGap=clamp(dot(body.origin-floor-on.origin,on.z),0.f,1.f);
     const V3 velocity=v.velocity+Up*v.heaveRate;
     const float closing=-dot(velocity,on.z);
-    v.velocity=velocity+on.z*closing;
+    if (!v.freeMotion() && track!=Vehicle::Cage) {
+        // Rolling over a bank's foot turns ground speed uphill. Only an airborne landing loses its closing speed.
+        const V3 travel{velocity.xy(),0};
+        v.velocity=travel-(Up+on.z)*(dot(travel,on.z)/(1+on.z.z));
+    } else v.velocity=velocity+on.z*closing;
     v.p=on.origin+floor;
     v.heave=v.heaveRate=0;
-    if (v.freeMotion()) {
-        v.cling=std::max(v.accelDemand,.7f);
-        v.impact=std::max(v.impact,smooth(3,15,closing)*.26f);
-    }
+    if (v.freeMotion()) v.impact=std::max(v.impact,smooth(3,15,closing)*.26f);
     v.freeTime=-1;
     v.barrel=0;
     v.netted=v.turned=v.aimedJump=false;
@@ -557,27 +568,34 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city) {
             return;
         }
         const auto& tracks=parkLayout(*park).tracks;
+        const float step=len(v.p.xy()-previous.p.xy());
         for (int i=0;i<int(tracks.size());++i) {
             const ParkTrack& track=tracks[i];
             float along=-1,side=0;
-            if (track.walls || track.foot!=0 || !track.find(v.p-floor,along,side,.6f) || track.curlAt(along)!=0 || along<2 || along>track.length()-2) continue;
+            if (track.walls || !track.find(v.p-floor,along,side,.6f+step) || along<=0 || along>=track.length()) continue;
             const Frame on=track.at(along,side);
-            if (on.origin.z>.5f || dot(v.velocity,on.y)*side>=0) continue;
+            const float edge=track.foot!=0 ? -track.half : std::copysign(track.half,side);
+            if (on.z.z<=0 || dot(v.velocity,on.y)*edge>=0) continue;
+            // At speed the first point projected onto a steep bank can be well below its surface.
+            // Accept that extra reach only when this step actually crossed its low edge from outside.
+            if (on.origin.z>.5f || std::abs(dot(v.p-floor-on.origin,on.z))>.6f) {
+                const Frame lip=track.at(along,edge);
+                const V2 out=lip.y.xy()*edge;
+                if (lip.origin.z>.3f || dot((previous.p-floor-lip.origin).xy(),out)<0 ||
+                    dot((v.p-floor-lip.origin).xy(),out)>0) continue;
+            }
             settle(v,i,along,side,on,floor);
             return;
         }
         for (int i=0;i<int(tracks.size());++i) for (bool far:{false,true}) {
             const ParkTrack& track=tracks[i];
-            const float end=far ? track.length() : 0.f,curl=track.curlAt(end),into=far ? -1.f : 1.f;
-            Frame foot=track.middle(end);
-            float side=dot(v.p-floor-foot.origin,foot.y);
-            if (track.foot!=0) { // On a curled end the place across decides how high and how steep it is.
-                side=track.foot+std::atan2(side*curl,1-dot(v.p-floor-foot.origin,foot.z)*curl)/curl;
-                foot=track.at(end,side);
-            }
+            const float end=far ? track.length() : 0.f,into=far ? -1.f : 1.f;
+            const Frame foot=track.middle(end);
+            const float side=track.foot+dot(v.p-floor-foot.origin,foot.y);
             const V3 now=v.p-floor-foot.origin,last=previous.p-floor-foot.origin;
             const float x=dot(now,foot.x)*into;
-            if (x<0 || dot(last,foot.x)*into>0 || std::abs(side)>track.half-.5f*s.width || std::abs(dot(now,foot.z))>.4f ||
+            const float room=track.walls ? track.half-.5f*s.width : track.half;
+            if (x<0 || dot(last,foot.x)*into>0 || std::abs(side)>room || std::abs(dot(now,foot.z))>.4f ||
                 dot(v.velocity,foot.x)*into<1) continue;
             v.track=i;
             v.trackAt=far ? track.length()-x : x;
@@ -724,6 +742,78 @@ static void slam(Vehicle& v,V3 inward,float closing) {
     v.angularMomentum+=applyInertia(b,radiiSquared(s),cross(V3{arm,0}-b.z*(.5f*s.height),inward)*std::min(2.f,.05f*closing));
 }
 
+// A thin track can pass right through the car in one physics step. Sweep each extremity from the side
+// it came from, including the part of the Wave that hangs over its floor and the backs of the banks.
+static bool hitTrack(Vehicle& v,const ParkTrack& track,V3 last,V3 local) {
+    const Spec& s=spec(v.model);
+    const float travel=len(local-last);
+    if (!track.near(local,.5f*s.length+s.height+travel+track.thickness)) return false;
+    Frame body=v.body();
+    body.origin=local;
+    Frame before=body;
+    before.origin=last;
+    if (!v.freeMotion()) before.origin.z+=v.heave;
+    turnBody(before,-spinOf(v)*FixedDt);
+    float first=1,depth=0;
+    V3 normal{};
+    bodyPoints(s,[&](V3 point) {
+        const V3 from=before.point(point),to=body.point(point);
+        const float reach=track.thickness+len(to-from)+.1f;
+        float at=-1,side=0;
+        // A point that crossed the underside can already be beyond the edge.
+        if (!track.find(to,at,side,reach) && !track.find(from,at,side,reach)) return;
+        const Frame on=track.at(at,side);
+        // At a flare the surface slopes lengthwise, but the mesh thickness still runs along on.z.
+        const V3 along=track.at(at+.1f,side).origin-track.at(at-.1f,side).origin;
+        const V3 up=unit(cross(along,on.y),on.z),edge=unit(cross(on.z,along),on.y);
+        // Clip the sweep to the ribbon. An end or a high edge can take the blow even on a level flight.
+        float enter=-1,leave=1,over=0;
+        bool rideable=false;
+        V3 n{};
+        const auto clip=[&](V3 out,float limit,bool ridingFace=false) {
+            const float a=dot(from-on.origin,out)-limit,b=dot(to-on.origin,out)-limit;
+            if (a>0 && b>=0) return false;
+            if (b>0) leave=std::min(leave,a/(a-b));
+            else if (a>=-.04f && b<a) {
+                const float t=std::max(0.f,a/(a-b));
+                if (t>enter) {enter=t; n=out; over=-b; rideable=ridingFace;}
+            }
+            return enter<leave && enter<first;
+        };
+        const bool low=on.origin.z<=.4f;
+        if (!clip(up,0,true) || !clip(-up,track.thickness*dot(up,on.z)) ||
+            !clip(-on.x,at,low) || !clip(on.x,track.length()-at,low)) return;
+        // A closed pipe has no side edges at the seam.
+        if (track.curlAt(at)*track.half<Pi/1.01f &&
+            (!clip(-edge,(track.half+side)*dot(edge,on.y),low) || !clip(edge,(track.half-side)*dot(edge,on.y),low))) return;
+        if (enter<0) return;
+        // Leave the riding face and its ground-level entrances to the wheels.
+        if (rideable && !v.tumbling && (dot(body.z,on.z)>=.5f || (!v.freeMotion() && !track.walls && on.z.z>0))) return;
+        if (!v.freeMotion() && len(n.xy())<.05f) return;
+        first=enter;
+        depth=over;
+        normal=n;
+    });
+    if (first>=1) return false;
+    // With wheels on the floor a sloping underside stops the car horizontally. In the air keep all three axes.
+    if (!v.freeMotion()) {
+        const float across=len(normal.xy());
+        depth=std::min(travel+.05f,depth/across);
+        normal={normal.xy()/across,0};
+    }
+    const V3 push=normal*(depth+.003f);
+    v.p+=V3{push.xy(),0};
+    v.heave+=push.z;
+    const float closing=-dot(v.velocity+Up*v.heaveRate,normal);
+    if (closing>0) {
+        const V3 impulse=normal*(1.12f*closing);
+        v.velocity+=V3{impulse.xy(),0};
+        v.heaveRate+=impulse.z;
+        slam(v,normal,closing);
+    }
+    return true;
+}
+
 // The nets around and over a park. They give a little, take the speed that points outward and let a car slide on
 // along them and back down. Behind them nothing holds, so a car can only be on the inside or come in by the gate.
 void catchNet(Vehicle& v,V3 previous) {
@@ -748,12 +838,22 @@ void catchNet(Vehicle& v,V3 previous) {
             return true;
         };
         const auto& tracks=parkLayout(park).tracks;
-        if (v.freeMotion() && !v.tumbling) for (int i=0;i<int(tracks.size());++i) {
+        for (int i=0;i<int(tracks.size());++i) {
+            const ParkTrack& track=tracks[i];
+            if (hitTrack(v,track,last,local)) return;
+            if (!v.freeMotion() || v.tumbling) continue;
             // Wheels first through its upper side, a car comes down on a track.
+            const float reach=std::max(1.6f,len(local-last)+.1f);
             float s=-1,side=0;
-            if (!tracks[i].find(local,s,side,1.6f)) continue;
-            const Frame on=tracks[i].at(s,side);
-            if (dot(v.body().z,on.z)<.5f || dot(local-on.origin,on.z)>0 || dot(last-on.origin,on.z)<=0) continue;
+            if (!track.find(local,s,side,reach)) continue;
+            const Frame on=track.at(s,side);
+            // find clamps to the end station. Once past the lip, stay in flight.
+            const float along=s+dot(local-on.origin,on.x);
+            if (along<0 || along>track.length() || dot(v.body().z,on.z)<.5f || dot(local-on.origin,on.z)>0) continue;
+            // Compare each height to its own section, especially where the pipe opens out.
+            float prior=s,across=side;
+            const Frame before=track.find(last,prior,across,reach) ? track.at(prior,across) : on;
+            if (dot(last-before.origin,before.z)<=0) continue;
             settle(v,i,s,side,on,{park.center,Shelf});
             return;
         }

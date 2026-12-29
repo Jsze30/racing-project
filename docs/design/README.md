@@ -1,4 +1,4 @@
-# Nightspan
+# The Racing Project
 
 These are the design plans for Port Sable.
 The [player guide](../../README.md) covers the current build, controls and Mac setup.
@@ -68,7 +68,8 @@ All dimensions below are in meters.
 
 ## How it runs
 
-The primary host is an Unreal Engine 5 C++ game named Nightspan, with a minimal startup level, a game mode, a possessed pawn, a camera, a scene component and a canvas HUD.
+The Racing Project uses the `Nightspan` C++ module in Unreal Engine 5.
+The host has a minimal startup level, a game mode, a possessed pawn, a camera, a scene component and a canvas HUD.
 Use a single C++20 simulation and scene library in the game module.
 The road graph, vehicle parameters, district definitions, rigid body state, camera, traffic, geometry and HUD have one owner each.
 The same library can run without the editor for scenario playback, mesh inspection and driver input checks while assets are being authored.

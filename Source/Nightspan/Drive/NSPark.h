@@ -78,7 +78,8 @@ struct ParkTrack {
     std::vector<float> curl; // Curvature across, 1/m. Positive bends both edges up, until the ribbon is a pipe.
     float half=8.5f;         // Along the surface, from the middle to each edge.
     float step=1;
-    float foot=0;            // The station across where a curled ribbon touches the ground. A wave stands on one of its sides.
+    float foot=0;            // Side coordinate of the centreline. A wave has a flat apron to its left.
+    float thickness=.44f;    // Metres from the riding surface to the underside.
     Skin skin=Skin::Asphalt;
     std::uint32_t accent=0;
     bool walls=false;        // Curbs hold a car on it instead of letting it off at the sides.
@@ -87,6 +88,7 @@ struct ParkTrack {
     Frame middle(float s) const;
     Frame at(float s,float side) const; // On the surface.
     float curlAt(float s) const;
+    bool near(V3 p,float reach) const;
     // The nearest point of the surface, if it lies within reach. Pass a guess of the station, or a negative one for none.
     bool find(V3 p,float& s,float& side,float reach=1.5f) const;
     V3 low{},high{}; // Bounds, set by the maker.

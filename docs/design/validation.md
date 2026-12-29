@@ -1,4 +1,4 @@
-# Validate a Nightspan drive
+# Validate a drive in The Racing Project
 
 Use the same [Port Sable roads and nine vehicles](README.md) for simulation, footage and hands-on review.
 Treat these limits as provisional until measured.

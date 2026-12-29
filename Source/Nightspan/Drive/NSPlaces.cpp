@@ -1976,14 +1976,26 @@ void carPark(const Plot& whole,Zone zone,const Look& k,Rng rng) {
 // ---- The islands of the race track and the airport ----
 
 // Two campaigns side by side on a steel frame, for the traffic of both ways. Read from +X and -X.
-void billboard(Geo g,int ad,int detail) {
+void billboard(Geo g,Rng ads,int detail) {
     constexpr float w=6.6f,h=6.4f,foot=3.4f;
     for (float s:{-1.f,1.f}) g.local({0,s*2.4f,0}).fixture({.4f,.4f},foot+h);
     if (g.mesh.fixturesOnly()) return;
     g.box({0,0,foot+.5f*h},{.5f,w+.3f,h+.3f},dark);
+    // The narrowest site is 18 m. Advance five slots per site so adjacent
+    // frames never overlap and the same four prints don't cycle every 16 sites.
+    const bool alongX=std::abs(g.frame.y.x)>.5f;
+    const V3 center=g.frame.origin;
+    const int row=int(std::floor((alongX ? center.y : center.x)/18));
+    const int station=int(std::floor((alongX ? center.x : center.y)/18));
+    const unsigned seed=mixBits(cellKey(row,int(alongX)));
+    int panels[4];
+    for (int i=0;i<4;++i) {
+        panels[i]=campaignAt(seed,5*station+i);
+        std::swap(panels[i],panels[ads.index(i+1)]);
+    }
     for (float s:{-1.f,1.f}) {
         Geo face=g.local({0,0,foot+.5f*h},s>0 ? 0 : Pi);
-        for (int i=0;i<2;++i) face.poster({.27f,(float(i)-.5f)*w*.5f,0},{0,-1,0},(ad+3*i+(s>0 ? 0 : 5))%8,w*.5f-.06f,h,4.2f);
+        for (int i=0;i<2;++i) face.poster({.27f,(float(i)-.5f)*w*.5f,0},{0,-1,0},panels[2*int(s>0)+i],w*.5f-.06f,h,4.2f);
         if (detail>=2) continue;
         g.beam({0,s*2.4f,0},{0,s*2.4f,foot},.34f,.34f,frameMetal);
         facePanel(face,{.28f,0,-.5f*h-.1f},w,.08f,lit(0xffe6c0,2.4f));
@@ -2286,7 +2298,7 @@ void karts(const Plot& whole,const Look& k,Rng rng) {
 // A strip of lawn beside the road, closed by a hedge, with a billboard in it. The street is at +X.
 void hoarding(const Plot& p,const Look& k,Rng rng) {
     ground(p,k,{0x4c6139,.88f,0,.02f,Surface::Rock},false);
-    billboard(p.at({p.h.x-3.f,0}),rng.index(8),p.detail);
+    billboard(p.at({p.h.x-3.f,0}),Rng{rng.next()},p.detail);
     for (float s:{-1.f,1.f}) {
         const float tall=rng.range(5.8f,8.4f);
         const Rng leaves{rng.next()};

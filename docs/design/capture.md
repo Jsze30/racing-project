@@ -13,7 +13,7 @@ mkdir -p Saved/Captures
 swiftc Tools/Build/footprint.swift -o Saved/Captures/footprint
 ```
 
-For a running game, copy Nightspan's PID from Activity Monitor.
+For a running game, copy the PID for The Racing Project from Activity Monitor.
 For a compilation, choose the specific build tool or compiler PID you want to measure.
 Replace `12345` with that PID and return focus to the game during a drive.
 
@@ -46,7 +46,7 @@ To show [FPS and thread timing](https://dev.epicgames.com/documentation/en-us/un
 Adjust the app path to the package location.
 
 ```sh
-"/Applications/Nightspan.app/Contents/MacOS/Nightspan" -ExecCmds="stat FPS,stat unit"
+open "Artifacts/Development/Mac/The Racing Project.app" --args -ExecCmds="stat FPS,stat unit"
 ```
 
 In a running game, open the Unreal console with the backtick key and enter `stat FPS` and `stat unit` separately.

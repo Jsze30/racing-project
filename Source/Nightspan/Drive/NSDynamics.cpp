@@ -361,7 +361,7 @@ static constexpr float TreadGrip = 1.08f;
 // Sideways bite of the car tires, set so that every car holds as many g as the real one.
 static constexpr float TireBite = 1.11f;
 
-// Every vehicle turns this much harder than a real one, and the faster it goes the more so.
+// The rider's cornering and lean assistance rise together.
 static float keen(float speed) {return lerp(2.8f, 3.4f, smooth(20.f, 80.f, speed));}
 
 // A bike can only lean so far, so it is held by this much more than its weight in a turn.
@@ -372,9 +372,15 @@ static float pressed(const Spec& s, float speed) {
     return 1.f + .61f * speed * speed * s.downforce / (s.mass * Gravity);
 }
 
-// Sideways, every vehicle also has the wings of a Jesko Attack, or most could only change lanes at 200 mph.
-// Those press 1,480 kg on the road with 1,000 kg at 275 km/h and never more than 1,400 kg.
+// Shared by the tires and the driver's estimate of corner speed.
 static float fastBite(const Spec& s, float speed) {
+    if (!s.bike) {
+        // Keep tight city turns. Fade the help with inverse speed, like the yaw rate
+        // a given tire force can sustain. Above 200 mph only the car's own aero adds load.
+        const float help = smooth(1.f / 90.f, 1.f / 20.f, 1.f / std::max(20.f, speed));
+        return lerp(1.f, 2.8f, help);
+    }
+    // Bikes still need extra side force to support the rider's assisted lean.
     const float own = pressed(s, speed) - 1.f, wings = std::min(1400.f, 1000.f * speed * speed / (76.4f * 76.4f)) / 1480.f;
     return keen(speed) * (1.f + std::hypot(own, wings)) / (1.f + own);
 }
@@ -560,7 +566,7 @@ static float crossFall(const Vehicle& v, const Spec& s, const std::array<TirePat
 
 // Turn that a full key or tilt asks for on a bank, given what holds on the level and there. Tires pressed into
 // a steep bank would take several times as much, which nobody could steer with. Flat out it takes more to stay on it.
-static float bankedLock(float level, float banked, float slope, float speed) {
+float bankedLock(float level, float banked, float slope, float speed) {
     return std::min(banked, level * (1.f + lerp(1.35f, 4.f, smooth(85.f, 115.f, speed)) * std::max(0.f, slope)));
 }
 
@@ -606,12 +612,15 @@ float rackShare(const Spec& s, const Handling& handling, float speed, float wet,
 
 static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 velocity,
                          const std::array<TirePatch, 4>& patches, float mu, float steering,
-                         float slide, float hook, float& overlean, float dt) {
+                         float slide, float hook, float poweredTurn, float& overlean, float dt) {
     const float speed = std::abs(velocity.x);
     const float speed2 = speed * speed;
     // Even at minimum sensitivity the wheel has to move fast enough to catch the tail.
     const float angle = std::atan2(-velocity.y, std::max(2.f, speed));
-    const float drift = std::max(slide, smooth(.055f, .19f, std::abs(angle))) * (1.f - hook);
+    // Holding the wheel into a powered bend keeps the fronts scrubbing.
+    // Let caster catch a slide on release, without countersteering against the driver.
+    const float held = poweredTurn * smooth(0.f, .08f, c.steer * std::copysign(1.f, angle));
+    const float drift = std::max(slide, (1.f - held) * smooth(.055f, .19f, std::abs(angle))) * (1.f - hook);
     const float authority = lerp(steering, std::max(1.f, steering), drift);
     const float rate = authority * radians(lerp(310.f, 106.f, sat((speed - 10.f) / 30.f)));
     const float trim = steeringTrim(v, s, velocity, patches);
@@ -644,7 +653,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         // Past the limit, extra lock builds front slip on the falling side of the tire curve.
         // Unwinding toward the peak restores bite. A handbrake slide has its own steering below.
         const float excess = std::max(0.f, std::abs(asked) / most - 1.f);
-        const float scrub = excess * (1.f + 2.8f * excess * smooth(18.f, 48.f, pace)) * (1.f - drift);
+        const float scrub = excess * (1.f + 1.4f * smooth(18.f, 48.f, pace)) * (1.f - drift);
         const float slip = s.frontSlip * (1.f - std::sqrt(1.f - utilization) + scrub);
         const float follow = trim + std::copysign(slip, yaw) + yawDamping * (yaw - v.yawRate);
         // Releasing a key unwinds the front wheels to center. Only reverse
@@ -754,13 +763,17 @@ static V2 shear(V2 demand) {
     return demand * ((.88f + .12f * std::exp(-beyond * beyond)) / q);
 }
 
+// A stiffer rear axle develops cornering force before the tail swings out,
+// most of all at speed.
+static float rearPeak(const Spec& s, float speed) {
+    return s.rearSlip * (s.bike ? 1.f : lerp(.62f, .33f, smooth(10.f, 30.f, speed)));
+}
+
 static V2 wheelForce(Wheel& w, const Spec& s, const TirePatch& patch, int i,
                      V2 velocity, float torque, float brake, bool rearBrake,
                      float aspect, float reserveY, float slide, float rotor, float play, bool pushing, float spinLimit, float dt) {
     const float radius = patch.radius;
-    // A stiffer rear axle develops cornering force before the tail swings out,
-    // most of all at speed.
-    float peak = i < 2 ? s.frontSlip : s.rearSlip * (s.bike ? 1.f : lerp(.62f, .33f, smooth(10.f, 30.f, std::abs(velocity.x))));
+    float peak = i < 2 ? s.frontSlip : rearPeak(s, std::abs(velocity.x));
     if (rearBrake) peak = s.slipRatio / aspect; // A locked tire drags straight back along its slide.
     else if (i >= 2 && slide > 0.f) {
         // A spinning rear tire needs more slip angle to take up the side
@@ -1414,8 +1427,7 @@ static void catchCurbs(Vehicle& v, const Spec& s, const City& city, float dt) {
 }
 
 // A track over the floor has two heights at one map point, and so do the walls and the roof of a park. Resolve tire load
-// and motion in the tangent plane of the surface. Its bend presses a car on, and so do gas and speed. Too slow, or
-// too long without gas, it falls.
+// and motion in the tangent plane of the surface. On a flat ceiling only the vehicle's downforce can carry its weight.
 static void rideTrack(Vehicle& v,const StuntPark& park,const ParkTrack* track,const Spec& s,const Handling& handling,
                       const Controls& controls,float wet,float dt) {
     const V3 floor{park.center,Shelf};
@@ -1434,10 +1446,13 @@ static void rideTrack(Vehicle& v,const StuntPark& park,const ParkTrack* track,co
                            : park.shell(before.origin+before.x*step.x+before.y*step.y,before.x);
     float bend=speed>.01f ? -dot(next.z-before.z,travel)/(speed*ahead) : 0.f;
     if (!track) bend=std::max(bend,0.f); // Where the wall climbs over a deck nobody is thrown off.
-    const float q=.61f*speed*speed/s.mass;
-    const float firm=std::max(v.gear<0 ? controls.throttle : v.accelDemand,.6f*smooth(11.f,24.f,speed));
-    v.cling=approach(v.cling,firm,dt/(firm>v.cling ? .15f : 1.4f));
-    float load=Gravity*before.z.z+speed*speed*bend+q*s.downforce+2.4f*Gravity*v.cling*smooth(2.f,9.f,speed+5.f*v.cling);
+    // At the top of a loop the curve contributes v²/r. A flat roof contributes nothing.
+    // Use the same wings as the road, including air brakes. Sliding down glass cannot load them.
+    v.brakeDemand=controls.handbrake ? 1.f : controls.brake;
+    V3 aero{},moment{};
+    const float drag=aeroLoads(v,s,std::abs(along),dt,aero,moment)/s.mass;
+    const float downforce=-aero.z/s.mass;
+    const float normal=Gravity*before.z.z+speed*speed*bend+downforce;
     const auto leave=[&](bool falling) {
         v.track=-1;
         v.road=v.road<0 ? park.road : v.road;
@@ -1458,28 +1473,36 @@ static void rideTrack(Vehicle& v,const StuntPark& park,const ParkTrack* track,co
         }
     };
     // Over a crest it stays on for as long as a car in the air would fall faster than the surface drops away.
-    if (load+std::max(0.f,before.z.z)*(JumpGravity-Gravity)<=0) return leave(true);
-    load=std::max(load,.1f*Gravity);
+    if (normal+std::max(0.f,before.z.z)*(JumpGravity-Gravity)<=0) return leave(true);
+    const float load=std::max(0.f,normal);
 
     const float gain=handling.gain(Handling::AccelerationRow);
     v.accelDemand=approach(v.accelDemand,controls.throttle,gain*dt/s.rise);
-    v.brakeDemand=controls.handbrake ? 1.f : controls.brake;
     v.braking=v.brakeDemand>.05f;
     const float torque=axleTorque(v,s,std::abs(along),dt);
     const float drive=gain*torque/s.mass*lerp(1.f/s.rearRadius,1.f/s.frontRadius,s.driveFront);
-    const float grip=load*s.mu*lerp(1.f,.86f,wet)*handling.gain(Handling::GripRow);
-    const float brake=std::min(grip,brakeLimit(s,handling,speed,wet)-q*s.drag);
+    const bool onWave=track && track->foot!=0;
+    const float mu=s.mu*lerp(1.f,.86f,wet)*handling.gain(Handling::GripRow);
+    const float grip=load*mu;
+    // A bend can hold the wheels on, but must not multiply the launch grip every time speed rises.
+    // Scale the driven tires' level-road traction by the load left under them, including the active wing.
+    const float driven=std::min(mu,traction(s,handling,0,wet)/Gravity);
+    const float driveGrip=onWave ? grip : driven*std::min(load,Gravity+downforce);
+    const float thrust=clamp(drive,-driveGrip,driveGrip);
+    const float brake=std::min(grip,brakeLimit(s,handling,speed,wet)-.61f*speed*speed*s.drag/s.mass);
     const float nitro=burnNitro(v,s,controls.nitro && v.gear>0,dt);
-    const float rolling=q*s.drag+.012f*Gravity+(1.f-v.accelDemand)*s.lift;
-    const float push=clamp(drive,-grip,grip)+nitro-Gravity*nose.z*lerp(1.f,.5f,v.cling);
+    const float rolling=drag+std::min(grip,.012f*(onWave ? Gravity : load)+(1.f-v.accelDemand)*s.lift);
+    // Climbing costs the same speed as a jump of the same height. The wave carries a car across its curl.
+    const float pull=onWave ? Gravity : JumpGravity;
+    const float push=std::min(grip,thrust+nitro)-pull*nose.z;
     const float forward=approach(along+push*dt,0.f,dt*(rolling+brake*v.brakeDemand));
     // The nose follows the wheel as fast as the tires hold a turn. They pull the path along behind it.
-    const float hold=(controls.handbrake ? .45f : 1.35f)*std::max(grip,.6f*Gravity);
+    const float hold=(controls.handbrake ? .45f : 1.35f)*grip;
     const float turn=controls.steer*std::min(1.9f,(controls.handbrake ? 3.f : 1.f)*hold/std::max(4.f,std::abs(along)))*smooth(.5f,6.f,std::abs(along))*(along<0 ? -1.f : 1.f);
     v.steerAngle=damp(v.steerAngle,controls.steer*.35f/(1+speed*.05f),14,dt);
     const float yaw=v.track>=0 ? turn*dt : 0.f;
     // Gravity drags it down a bank until the tires bite.
-    const float slip=approach(across-Gravity*side.z*lerp(1.f,.5f,v.cling)*dt,0.f,dt*(hold+8.f*std::abs(across)));
+    const float slip=approach(across-pull*side.z*dt,0.f,dt*hold);
     V3 velocity=nose*forward+side*slip;
     nose=nose*std::cos(yaw)+side*std::sin(yaw);
 
@@ -1500,7 +1523,7 @@ static void rideTrack(Vehicle& v,const StuntPark& park,const ParkTrack* track,co
     const Frame after=track ? track->at(v.trackAt,v.trackSide) : park.shell(before.origin+velocity*dt,velocity);
     // Turn everything along with the surface.
     const auto carry=[&](V3 x) {
-        if (track && track->foot==0) return after.x*dot(x,before.x)+after.y*dot(x,before.y);
+        if (track && !onWave) return after.x*dot(x,before.x)+after.y*dot(x,before.y);
         // The wave bends away below a car that goes straight on, and so takes it up the wall.
         const V3 axis=cross(before.z,after.z),turned=cross(axis,x);
         return x+turned+cross(axis,turned)/(1+dot(before.z,after.z));
@@ -1638,7 +1661,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     }
 
     // The aspect ratio keeps the longitudinal limit independent of the sideways bite.
-    const float steering = (s.bike ? 1.f : TireBite) * fastBite(s, speed);
+    // Turning broadside at speed must not bring back the low-speed help.
+    const float steering = s.bike ? fastBite(s, speed) : TireBite * fastBite(s, slidingSpeed);
     const float aspect = tread * longitudinal / steering;
     const float rollGain = s.bike ? 1.f / cling(s, speed) : handling.gain(Handling::RollRow) / std::max(1.f, steering);
     float totalLoad = 0.f, mu = s.mu;
@@ -1658,13 +1682,19 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     // change how hard the front can pull without swinging the tail out.
     const float frontGrip = patches[0].grip + patches[1].grip;
     const float rearGrip = patches[2].grip + patches[3].grip;
-    const float balance = .975f * s.frontWeight * rearGrip / std::max(1.f, (1.f - s.frontWeight) * frontGrip);
-    const float reserveRear = s.bike ? 0.f : clamp(1.f - balance, 0.f, .28f)
-        * smooth(19.f, 42.f, speed) * (1.f - std::max(slide, hook));
+    const float support = s.bike ? 0.f : smooth(19.f, 42.f, speed) * (1.f - std::max(slide, hook));
+    const float poweredTurn = support * smooth(0.f, .15f, v.accelDemand) * (1.f - smooth(0.f, .15f, v.brakeDemand));
+    // The nose can rotate faster than the path bends. Look a little ahead so
+    // the rear tires have time to shed drive torque before passing peak slip.
+    const float rotation = v.yawRate - v.ay / std::max(1.f, speed);
+    const float rearSlip = -.5f * (v.wheels[2].slide + v.wheels[3].slide);
+    const float oversteer = poweredTurn * smooth(.5f, 1.f, std::abs(rearSlip + .08f * rotation) / rearPeak(s, speed));
+    const float balance = lerp(.975f, .76f, oversteer) * s.frontWeight * rearGrip / std::max(1.f, (1.f - s.frontWeight) * frontGrip);
+    const float reserveRear = clamp(1.f - balance, 0.f, .28f) * support;
     // Downforce lets the driver ask for more as speed builds.
     if (!s.bike) mu *= pressed(s, speed);
     float overlean = 0.f;
-    float lean = steerWheels(v, s, controls, velocity, patches, mu * steering, rackGain, slide, hook, overlean, dt);
+    float lean = steerWheels(v, s, controls, velocity, patches, mu * steering, rackGain, slide, hook, poweredTurn, overlean, dt);
     // A rider who keeps pulling into the bend with the rear already gone goes down with the bike.
     const bool down = s.bike && moving && overlean > .5f && std::abs(tail) > .7f && slidingSpeed > 22.f;
     if (down) {
@@ -1705,7 +1735,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     // With a flat tire the brakes hold the car instead of letting it spin its wheels.
     // Tires that are busy turning leave little for the engine, or the car runs wide as it gains speed.
     const float busy = (1.f - slide) * smooth(.55f, .95f, std::abs(velocity.x * v.yawRate) / (mu * steering * Gravity));
-    const float torque = (1.f - .8f * busy) * (flat && controls.burnout ? 0.f : (1.f-unload) * acceleration) * axleTorque(v, s, driveSpeed, dt);
+    const float torque = (1.f - .8f * busy) * (1.f - oversteer)
+                       * (flat && controls.burnout ? 0.f : (1.f-unload) * acceleration) * axleTorque(v, s, driveSpeed, dt);
     const bool firing = !s.electric && v.gear > 0 && !v.damage.exploded() && v.damage.heat < .5f && v.crashAge > .4f;
     // Only the competition exhausts sustain a plume at high engine load.
     // Ordinary exhausts show brief overrun or hard-shift flashes.

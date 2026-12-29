@@ -1,4 +1,4 @@
-# RadioMaster Pocket ELRS in Nightspan
+# RadioMaster Pocket ELRS in The Racing Project
 
 Keep all aircraft and receivers powered off.
 Use a simulator-only model and never bind it to an aircraft.
@@ -7,7 +7,7 @@ Use a simulator-only model and never bind it to an aircraft.
 
 1. On the [Pocket](https://cdn.shopify.com/s/files/1/0701/8066/7584/files/Pocket_A1.8.pdf?v=1770617495), press **MDL**, highlight **POCKET** or **FPV DRONE**, press the wheel and choose [Copy Model](https://manual.edgetx.org/bw-radios/model-select).
 2. Confirm an empty slot and choose **Select Model** on the copy.
-3. Press **PAGE>** for **Setup**, name it **Nightspan** and disable **External RF**.
+3. Press **PAGE>** for **Setup**, name the copy **TRP** and disable **External RF**.
 
 ### USB
 
@@ -28,7 +28,7 @@ USB and Bluetooth can appear as different products, each with its own calibratio
 If the dots lag too, use [USB](#usb) for the least delay.
 Try **High** with **F6** if your Mac can sustain 60 FPS.
 
-On a 2.4 GHz Pocket with ELRS 3.3 or later, use only the **Nightspan** model with its own receiver number and all receivers off.
+On a 2.4 GHz Pocket with ELRS 3.3 or later, use only the **TRP** model with its own receiver number and all receivers off.
 Check **SYS > Tools > ExpressLRS >** [Packet Rate](https://www.expresslrs.org/quick-start/transmitters/lua-howto/#packet-rate-and-telemetry-ratio).
 If it's below 250 Hz, try **250Hz** (skip **D250**) and save before starting **BLE Joystick**.
 Keep a stable 250 or 500 Hz setting.
@@ -36,7 +36,7 @@ The [radio's update rate](https://github.com/ExpressLRS/ExpressLRS/pull/2050) an
 
 ## Stock switches
 
-Press and release **SE** once after connecting so Nightspan recognizes the stock layout.
+Press and release **SE** once after connecting so the game recognizes the stock layout.
 Hold **SE** (CH9) for the handbrake.
 Flip the top-left **SA** (CH5) either way to repair a car or bike.
 Press **SD** (CH6 or CH8) to toggle nitro.
@@ -60,7 +60,7 @@ Check **AETR** order on the radio’s channel monitor.
 
 On the road and in a boat, center CH3 by hand before driving and after each pause.
 On fast models, moving CH3 quickly from center to full gas at a stop can make the tires chirp.
-Leave CH2 free of other assignments in Nightspan so it can control bike lean and a boat's bow.
+Leave CH2 free of other assignments in the game so it can control bike lean and a boat's bow.
 
 ## Drones and helicopters
 
@@ -75,7 +75,7 @@ Left or right rolls the drone, forward or back flips it.
 Center the right stick between tricks and switch **SD** off to fly normally.
 
 For a matching response across devices, start with linear outputs and 100% weight in [EdgeTX Inputs](https://manual.edgetx.org/bw-radios/model-select/inputs-mixes-and-outputs/inputs).
-Nightspan applies one [Actual Rates](https://github.com/betaflight/betaflight/blob/4.5.2/src/main/fc/rc.c#L192-L201) curve to each axis after the device dead zone.
+The game applies one [Actual Rates](https://github.com/betaflight/betaflight/blob/4.5.2/src/main/fc/rc.c#L192-L201) curve to each axis after the device dead zone.
 Pitch and roll use 30% center sensitivity and 12% expo, yaw uses 19% and 26%, and climb uses 50% and 15%.
 These are game settings for self-leveling flight.
 Adding expo on the radio softens the center a second time.
@@ -83,7 +83,7 @@ Adding expo on the radio softens the center a second time.
 ## Take off and brake
 
 Choose a plane at [Hangar 3](../README.md#flying).
-Nightspan reserves CH1 through CH4 for flight without changing your road assignments.
+The game reserves CH1 through CH4 for flight without changing your road assignments.
 You start inside the hangar, facing its south door.
 Lower the left stick fully to take control, then raise it a little to roll out like a car, steering with the right stick.
 On the ground, the position of CH3 sets the taxi speed.
@@ -111,7 +111,7 @@ Hold **SE** to let the stern slide and press **SD** for nitro.
 
 ## Optional dedicated mixes
 
-1. On **Nightspan**, press **MDL**, then **PAGE>** to [Mixes](https://manual.edgetx.org/bw-radios/model-select/inputs-mixes-and-outputs/mixes).
+1. With **TRP** selected, press **MDL**, then **PAGE>** to [Mixes](https://manual.edgetx.org/bw-radios/model-select/inputs-mixes-and-outputs/mixes).
 2. Press the wheel on an empty channel or hold it for **Edit**.
 3. Use the stick sources above for CH1 through CH4.
    Set CH5 to **SE**, CH6 to **SD**, CH7 to **SA** and CH8 to **SB**.

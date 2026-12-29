@@ -1596,13 +1596,14 @@ void adjustmentHints(Canvas& c, const Game& game, V2 at, float width) {
     c.text(at+V2{width,0}, (game.gamepad ? "D-pad left/right" : pairOf(game,Action::Left,Action::Right))+"   Adjust", 15, Silver, Align::Right);
 }
 
-// The N from the Nightspan wordmark. Leave the space clear on real vehicles.
-void nightspanMark(Canvas& c,V2 center,RGB color) {
-    const auto pt=[&](float x,float y) {return center+V2{x-55.f-.18f*(y-40.f),y-40.f}*.16f;};
-    quad(c,pt(0,0),pt(20,0),pt(20,80),pt(0,80),color);
-    quad(c,pt(20,0),pt(23,0),pt(90,55),pt(90,80),color);
-    quad(c,pt(20,0),pt(90,80),pt(87,80),pt(20,25),color);
-    quad(c,pt(90,0),pt(110,0),pt(110,80),pt(90,80),color);
+// A forward-leaning R with an open bowl. Leave the space clear on real vehicles.
+void racingMark(Canvas& c,V2 center,RGB color) {
+    const auto pt=[&](float x,float y) {return center+V2{x-8.5f-.3f*(y-8),y-8}*.85f;};
+    quad(c,pt(0,0),pt(14,0),pt(17,3),pt(0,3),color);
+    quad(c,pt(13,3),pt(17,3),pt(17,7),pt(13,7),color);
+    quad(c,pt(0,7),pt(17,7),pt(14,10),pt(0,10),color);
+    quad(c,pt(0,10),pt(4,10),pt(4,16),pt(0,16),color);
+    quad(c,pt(7,10),pt(13,10),pt(19,16),pt(13,16),color);
 }
 
 // To the class before and the one after, at both ends of their row.
@@ -1749,9 +1750,9 @@ void garage(Canvas& c, const Game& game) {
             const V2 at=list+V2{0,(row-first)*step};
             const float span=count>rows ? width-9 : width;
             menuRow(c,at,{span,step-2},name,i==selected,{},active,i);
-            if (original) nightspanMark(c,at+V2{span-22,step*.5f-1},i==selected ? Ink : Cyan);
+            if (original) racingMark(c,at+V2{span-22,step*.5f-1},i==selected ? Ink : Cyan);
         }
-        if (original) c.buttons.back().value="N";
+        if (original) c.buttons.back().value="R";
     }
     if (count>rows) {
         const float track=rows*step-2;
@@ -1912,6 +1913,47 @@ void quickTPMenu(Canvas& c,const Game& game) {
     if (game.noticeTime>0) menuNotice(c,game,origin,size);
 }
 
+constexpr std::string_view AppIconLabel="App icon";
+constexpr std::string_view AppIconNames[]{"Helix","Crown Gallery","Bay Lights","Bridge Gold",
+                                          "Starting Grid","Sounding Bridge","Skyport"};
+static_assert(std::size(AppIconNames)==AppIconNumbers.size());
+
+std::string appIconTitle(int index) {
+    return std::to_string(AppIconNumbers[index])+"  "+std::string(AppIconNames[index]);
+}
+
+void appIconMenu(Canvas& c,const Game& game) {
+    constexpr float inset=20, header=52, gap=10;
+    constexpr int count=int(AppIconNumbers.size()), rows=(count+AppIconColumns-1)/AppIconColumns;
+    const float width=std::min(c.width-32,808.f)-2*inset;
+    const float side=(width-gap*(AppIconColumns-1))/AppIconColumns;
+    const V2 tile{side,side+46};
+    const float footer=header+rows*tile.y+(rows-1)*gap+16;
+    const V2 size{width+2*inset,footer+38+2*inset};
+    const V2 origin=(V2{c.width,c.height}-size)*.5f, p=origin+V2{inset,inset};
+    c.glass(origin,size,21,.68f);
+    menuTitle(c,p,AppIconLabel);
+    c.text(p+V2{width,12},(game.gamepad ? "D-pad" : directions(game))+"   Browse",16,Silver,Align::Right);
+    for (int i=0;i<count;++i) {
+        const int row=i/AppIconColumns, columns=std::min(AppIconColumns,count-row*AppIconColumns);
+        const float column=i%AppIconColumns+.5f*(AppIconColumns-columns);
+        const V2 at=p+V2{column*(side+gap),header+row*(tile.y+gap)};
+        const int number=AppIconNumbers[i];
+        const bool focus=i==game.selection, current=number==game.appIcon;
+        const auto status=current ? "Current" : i==0 ? "Default" : "";
+        c.button(at,tile,Action::Select,i,focus);
+        c.describe(appIconTitle(i),status);
+        if (focus) c.rect(at,tile,Paper,.92f,11);
+        c.text(at+V2{12,8},std::to_string(number),18,focus ? Ink : Silver,Align::Left,1,Typeface::Display);
+        c.text(at+V2{side-12,9},status,16,focus ? Ink : current ? Cyan : Silver,Align::Right,1,Typeface::Emphasis);
+        c.items.push_back({Glyph::AppIcon,at+V2{0,20},{side,side},{},RGB(number),1,0,{}});
+        c.text(at+V2{side*.5f,tile.y-31},AppIconNames[i],18,focus ? Ink : Paper,Align::Center,1,Typeface::Emphasis);
+    }
+    menuFooter(c,game,p+V2{0,footer},width,"Select");
+    c.buttons[c.buttons.size()-2].label.clear(); // On the phone a tap selects the icon directly.
+    menuNotice(c,game,origin,size);
+}
+
 void pauseMenu(Canvas& c, const Game& game) {
     constexpr std::string_view options[]{"Resume", "Garage", "City atlas", "Graphics", "Instruments",
                                          "Time & weather", "Repair vehicle", "Handling", "Controls", "Phone controller", "Traffic", "Race", "Chase", "Play together", "Update available", "Quit"};
@@ -1943,6 +1985,11 @@ void pauseMenu(Canvas& c, const Game& game) {
     for (int i:visible) {
         if (i==QuickTPRow) {
             quickTPRow(c,game,{p.x,y},{width,row},targets);
+            y+=row;
+            continue;
+        }
+        if (i==AppIconRow) {
+            menuRow(c,{p.x,y},{width,row},AppIconLabel,game.selection==i,appIconTitle(game.appIconIndex()),false,i);
             y+=row;
             continue;
         }
@@ -3093,6 +3140,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
             c.offer(Action::Camera,-1,"View");
             break;
         case Screen::Pause: pauseMenu(c,game); break;
+        case Screen::AppIcon: appIconMenu(c,game); break;
         case Screen::QuickTP: quickTPMenu(c,game); break;
         case Screen::Phone: phoneMenu(c,game); break;
         case Screen::Handling: handlingMenu(c,game); break;

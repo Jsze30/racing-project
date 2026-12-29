@@ -7,7 +7,53 @@ constexpr V3 Read{0,-1,0};
 constexpr Mat Housing=steel(0x384152);
 constexpr Mat Chrome=steel(0xb7bbc4);
 constexpr Mat Enamel{0x201c29,.29f,.26f};
-constexpr RGB Edges[]={0xff389b,0x12e5ff,0xb04eff,0xff4924,0x62a8ff,0x12ffe7,0xff962f,0xff223b};
+
+// Each row follows one sheet in print order. The last word also fits the
+// narrow folded return on the street cabinets.
+constexpr std::string_view Taglines[]={
+    "DRY ROOMS","SLIP 1","TIDAL LAB","HOT BROTH","FLAKE ICE","VESPER 12","ALL NIGHT","KITE 900",
+    "SODA POP","SOFT SERVE","BOX LUNCH","ICED BREW","DEEP ICE","STEAM","BAKERY","LIME FIZZ",
+    "FAST LAP","BOOST","SLICKS","HILL RUN","RED LINE","RACE KIT","OCTANE","OFF ROAD",
+    "SKY TRAM","POOL BAR","PALM ROOM","SET SAIL","POLAR SKY","OLD TOWN","LAVA RUN","HIGH TIDE",
+    "STYLE","ON TIME","INK MIST","SUN LENS","FINE GOLD","FOLDS","LOW CUT","ROSE MIST",
+    "SUB BASS","REEF DIVE","LIVE JAZZ","FILM CLUB","VINYL","ON STAGE","SUN FEST","LION DANCE",
+    "JET SHOW","ZOOM","FAST RAIL","FPV RACE","AIR LIFT","STEREO","WAKE","IN ORBIT",
+    "HOOPS","HIKE","CLIMB","SURF","SKATE","MATCH DAY","SNOW FOX","DIRT TOUR"
+};
+constexpr RGB Edges[]={
+    0xff389b,0x12e5ff,0xb04eff,0xff4924,0x62a8ff,0x12ffe7,0xff962f,0xff223b,
+    0xff8c22,0xff429b,0x1ae8a2,0xffbe6e,0x38dfff,0xff5336,0x467dff,0x92ff37,
+    0xff2438,0xb8ff25,0x9dcfff,0xffa322,0xff349b,0xff7331,0xffda29,0xffad68,
+    0xffd235,0x32cfff,0x36edab,0x4c85ff,0xae68ff,0xff4131,0xff6827,0x12dfdb,
+    0xff2343,0xff9262,0xb8d5ff,0x23baff,0xffbf37,0x69ffd5,0xff394f,0xff369a,
+    0xb5ff23,0xff7a32,0xffab21,0xff313d,0x20edff,0xff319d,0xffdb31,0x11ebcf,
+    0x529cff,0x20ffa5,0xff4d31,0xe3ff21,0x21e8ff,0xae61ff,0xff3596,0xff7466,
+    0xff8132,0x91ff36,0xffdb32,0x39c6ff,0x11ecff,0xdcff32,0x71acff,0xff7a23
+};
+static_assert(std::size(Taglines)==CampaignCount && std::size(Edges)==CampaignCount);
+
+// Stagger neighboring rows by seven places in one citywide rotation. A
+// second wing runs half a cycle away, drifting by one place between rows
+// so the same two prints don't always travel together. Only the market
+// needs a finer pitch for its six-meter stalls.
+std::array<int,2> streetCampaigns(const Lot& lot) {
+    const float pitch=lot.zone==Zone::Lantern ? 5.f : 16.f;
+    const int x=int(std::floor(lot.base.x/pitch)),y=int(std::floor(lot.base.y/pitch));
+    const int slot=x+7*y;
+    const int offset=CampaignCount/2+int(mixBits(unsigned(y))%3)-1;
+    constexpr unsigned rotation=mixBits(0x28d17feu);
+    int a=campaignAt(rotation,slot),b=campaignAt(rotation,slot+offset);
+    if (lot.seed&1u) std::swap(a,b);
+    return {a,b};
+}
+
+// Favor local sponsors and related sheets when available, keeping both
+// choices on the same rotation as the buildings across the district line.
+int streetCampaign(const Lot& lot,int sponsor,int sheet) {
+    const auto [a,b]=streetCampaigns(lot);
+    if (lot.zone==Zone::Lantern && (a==3 || b==3)) return a==3 ? b : a; // Three Ladles owns the shelter.
+    return a!=sponsor && (b==sponsor || b/8==sheet) ? b : a;
+}
 
 // Count in the same direction on both curbs. Crown splits even and odd entries
 // between curbs. Lantern shares the full rotation, starting half a cycle apart.
@@ -220,7 +266,7 @@ float bladeSign(Geo wall,float h,std::string_view copy,RGB ink,RGB trim,float re
             for (float s : {-1.f,1.f}) {
                 // Cool artwork gets full-height tubes, warm prints get
                 // staggered lights along the roof and sill.
-                if (ad==1 || ad==4 || ad==5)
+                if ((trim&255)>(trim>>16))
                     strip(face,.155f,s*(w*.5f-.04f),0,.041f,h-.23f,lit(trim,6.f));
                 else
                     strip(face,.155f,s*w*.1f,s*(h*.5f-.04f),w*.72f,.045f,lit(trim,6.f));
@@ -345,9 +391,7 @@ void deckRail(Geo street,float y,float height,int detail) {
 
 // Leave the middle of the podium open for the rooftop gallery. The transfer
 // beam sits above its roof, with both feet outboard of the landing recess.
-void crownDisplay(Tile& out,Geo street,float span,float side,float ceiling,int ad,int detail) {
-    constexpr std::string_view lines[]={"DRY ROOMS","SLIP 1","TIDAL LAB","HOT BROTH","FLAKE ICE",
-                                        "VESPER 12","ALL NIGHT","KITE 900"};
+void crownDisplay(Tile& out,Geo street,float span,float side,float ceiling,std::array<int,2> ads,int detail) {
     constexpr float base=20.f,back=5.48f,maxDepth=7.96f,beamSetback=3.67f;
     constexpr float apronRatio=.19f,finRatio=1.053f;
     const float maxRun=span*.5f-1.4f;
@@ -358,13 +402,14 @@ void crownDisplay(Tile& out,Geo street,float span,float side,float ceiling,int a
     const float run=std::sqrt(w*w-depth*depth);
     const float center=side*(maxRun-run)*.64f;
     Geo g=street.local({-back,center,base});
-    const Mat line=lit(Edges[ad],6.7f);
     const float apron=w*apronRatio;
     const float top=height+apron;
     Geo support=street.local({-beamSetback,0,base});
     if (!detail) support.box({0,0,-.23f},{.65f,span-.38f,.5f},Housing);
     else strip(support,.32f,0,-.23f,span-.38f,.5f,Housing);
     for (float s : {-1.f,1.f}) {
+        const int ad=ads[s>0];
+        const Mat line=lit(Edges[ad],6.7f);
         Geo wing=g.local({depth*.5f,s*(.5f+run*.5f),0},s*std::atan2(depth,run));
         wing.poster({0,0,apron+height*.5f},Read,ad,w,height,5.8f);
         strip(wing,.018f,0,top-.13f,w-.28f,.12f,line);
@@ -374,7 +419,7 @@ void crownDisplay(Tile& out,Geo street,float span,float side,float ceiling,int a
             strip(support,.25f,y,(15.f-base)*.5f,.52f,base-15.f,Housing);
             continue;
         }
-        wing.text({.061f,0,apron*.51f},Read,Up,lines[ad],apron*.85f,lit(0xffe4c2,4.2f),.59f);
+        wing.text({.061f,0,apron*.51f},Read,Up,Taglines[ad],apron*.85f,lit(0xffe4c2,4.2f),.59f);
         strip(wing,.025f,s*(w*.5f-.055f),top*.5f,.11f,top-.42f,line);
         if (detail==1) {
             strip(wing.local({-.34f,0,0},Pi),0,0,top*.5f,w,top,Housing);
@@ -403,6 +448,7 @@ void crownDisplay(Tile& out,Geo street,float span,float side,float ceiling,int a
         g.beam(rear,{depth-.28f,s*.47f,top*.44f},.29f,.29f,Housing);
     }
     // A triple stepped fin closes the arris between the two faces.
+    const Mat line=lit(mixColor(Edges[ads[0]],Edges[ads[1]],.5f),6.7f);
     if (detail) {
         strip(g,depth,0,top*.5f,1.02f,top,Housing);
         if (detail==1) strip(g,depth+.03f,0,top*.52f,.23f,top*.92f,line);
@@ -442,13 +488,13 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         span-=1.f;
         high=(lot.height>=26 ? 15.f : lot.height>=15 ? 11.6f : lot.height)-.55f;
         if (pick<54 && high-low>=4.9f) {
-            constexpr int campaigns[]={2,6,3,5,1,7,0,4};
-            ad=campaigns[streetSlot(lot,32.f,std::size(campaigns))];
+            const auto ads=streetCampaigns(lot);
             float ceiling=std::min(lot.height,rng.range(47.f,59.f));
             if (lot.height>=33.f) {
-                crownDisplay(out,g.local({front,0,0}),span,side,ceiling,ad,detail);
+                crownDisplay(out,g.local({front,0,0}),span,side,ceiling,ads,detail);
                 return;
             }
+            ad=ads[0];
         } else if (pick<65 && high-low>=4.9f) {
             constexpr std::string_view signs[]={"DESK","LOBBY","HOTEL","ROOMS"};
             blade=true;
@@ -472,13 +518,10 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         blade=true;
         gap=1.87f;
         if (pick<13) {
-            // Six-meter stalls have at least a meter of side yard. Reserve
-            // Three Ladles for the shelter and rotate cold and warm artwork.
-            constexpr int campaigns[]={4,7,1,6,2,5};
-            ad=campaigns[streetSlot(lot,7.f,std::size(campaigns))];
+            ad=streetCampaign(lot,4,1);
             trim=rng.index(3) ? Edges[ad] : mixColor(Edges[ad],0xffe8bf,.32f);
         } else {
-            // Offset the opposite stalls by half a cycle, as with the posters.
+            // Offset the opposite stalls by half a cycle.
             constexpr std::string_view signs[]={
                 "BAR","DINER","CINEMA","TEA","MARKET","SHOP","FISH",
                 "BROTH","FIX","RICE","ICE","SOUP","SEW","OPEN"};
@@ -502,7 +545,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         if (!parking) high=(hotel ? lot.height-3.2f : lot.height-2.1f)-.15f;
         trim=0x19deff;
         ink=0xc2f4ff;
-        if (pick<34 && high-low>4.15f) ad=rng.index(3) ? 1 : 5;
+        if (pick<34 && high-low>4.15f) ad=streetCampaign(lot,rng.index(3) ? 1 : 5,3);
         else if (pick<52 && high-low>4) {
             blade=true;
             copy=parking ? "PARK" : hotel ? "HOTEL" : "FERRY";
@@ -519,7 +562,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         high=lot.height-2.85f;
         trim=cold ? 0x3997ff : 0xff7534;
         ink=cold ? 0xc9eeff : 0xffd285;
-        if (cold && pick<16 && high-low>4.5f) ad=4;
+        if (cold && pick<16 && high-low>4.5f) ad=streetCampaign(lot,4,1);
         else if (cold) copy=pick%2 ? "RIMEHOOK ICE" : "COLD STORE";
         else copy=pick%2 ? "WINCHWICK MARINE" : "NET LOFT";
         break;
@@ -531,7 +574,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         span-=1.f;
         high=lot.height-8.8f;
         gap=1.17f;
-        if (pick<32 && high-low>4.5f) ad=rng.index(3) ? 2 : 5;
+        if (pick<32 && high-low>4.5f) ad=streetCampaign(lot,rng.index(3) ? 2 : 5,6);
         else {
             copy=pick%2 ? "TIDAL LAB" : "HELIX";
             ink=0x62ffea;
@@ -548,7 +591,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
         gap=1.61f;
         trim=0xac53ff;
         ink=0xffd3eb;
-        if (pick<11 && high-low>4.6f) ad=rng.index(2) ? 6 : 7;
+        if (pick<11 && high-low>4.6f) ad=streetCampaign(lot,rng.index(2) ? 6 : 7,4);
         else if (pick<37 && high-low>5) {
             copy=pick%2 ? "WASH" : "LAUNDRY";
             blade=true;
@@ -575,7 +618,7 @@ void campaignGeometry(Tile& out,const Lot& lot,int detail) {
     bool screen=ad>=0;
     if (screen) {
         constexpr std::string_view words[]={"HOTEL","FERRY","HELIX","BROTH","ICE","VESPER","WASH","KITE"};
-        reverse=words[ad];
+        reverse=ad<int(std::size(words)) ? words[ad] : Taglines[ad].substr(Taglines[ad].rfind(' ')+1);
         trim=Edges[ad];
     }
     float width=screen ? (h-.28f)*.5f+.28f : std::min({span-1.6f,8.5f,h*(copy.size()*.53f+.36f)});

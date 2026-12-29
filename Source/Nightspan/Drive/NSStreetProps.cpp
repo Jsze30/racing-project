@@ -116,14 +116,14 @@ void marketPower(Geo g,float run) {
     }
 }
 
-void shelter(Tile& out,Geo g,Zone zone,int campaign,bool ferry,int detail) {
+void shelter(Tile& out,Geo g,Zone zone,int front,int back,bool ferry,int detail) {
     if (g.fixture({4.78f,1.36f},2.52f,{0,1.35f,0})) return;
     const RGB color=transitColor(zone);
     const Mat neon=lit(color,7.5f);
     // The end lightbox and rear windbreak bear the cantilevered roof.
     Geo end=g.local({-2.29f,1.34f,1.27f});
     end.box({0,0,-.025f},{detail ? .18f : .064f,1.24f,2.51f},iron);
-    end.poster({detail ? -.097f : -.038f,0,0},approaching,campaign,1.09f,2.18f,4.3f);
+    end.poster({detail ? -.097f : -.038f,0,0},approaching,front,1.09f,2.18f,4.3f);
     g.box({0,1.985f,1.245f},{4.62f,.106f,2.51f},glass(0x315367));
     g.box({0,1.29f,2.58f},{5.34f,1.6f,.17f},iron);
     plate(g,{0,.48f,2.59f},5.21f,.076f,neon);
@@ -134,7 +134,7 @@ void shelter(Tile& out,Geo g,Zone zone,int campaign,bool ferry,int detail) {
 
     boardingStrip(g);
     // Deep returns around both poster faces catch the canopy light.
-    end.poster({.038f,0,0},-approaching,campaign,1.09f,2.18f,3.2f);
+    end.poster({.038f,0,0},-approaching,back,1.09f,2.18f,3.2f);
     for (float side:{-1.f,1.f}) {
         end.box({0,side*.591f,-.025f},{.18f,.09f,2.51f},iron);
         end.box({0,0,side*1.162f},{.18f,1.092f,.143f},alloy);
@@ -954,15 +954,7 @@ void curbside(Geo g,const Road& road,Zone zone,Rng rng,int detail) {
     }
 }
 
-void furnish(Tile& out,const City& city,const Road& road,Geo g,Zone zone,bool stop,bool raised,Rng rng,int detail) {
-    if (stop) {
-        constexpr int localAd[]={0,3,1,4,4,2,6,7,1,4};
-        int campaign=rng.index(3) ? localAd[static_cast<int>(zone)] : rng.index(8);
-        const bool ferry=road.name=="Ferry Street" ||
-                         (road.name=="Quay Boulevard" && std::abs(g.frame.origin.y-1100)<160);
-        shelter(out,g,zone,campaign,ferry,detail);
-        return;
-    }
+void furnish(const City& city,const Road& road,Geo g,Zone zone,bool raised,Rng rng,int detail) {
     const bool freight=zone==Zone::Kiln || zone==Zone::Breakwater || zone==Zone::WestQuay;
     const int pick=rng.index(100);
     auto fillGap=[&] {
@@ -1094,7 +1086,27 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
                 continue;
             }
         }
-        furnish(out,city,road,g,zone,stop,raised,rng,detail);
+        if (stop) {
+            // Roads split at junctions. Count along the whole street instead,
+            // reserving two faces per curb every four lamp intervals.
+            const bool alongX=std::abs(g.frame.x.x)>.5f;
+            const int row=int(std::round((alongX ? center.y : center.x)/pitch));
+            const unsigned ads=mixBits(cellKey(row,int(alongX))^0x9b84175u);
+            const int curb=int((alongX ? g.frame.x.x : g.frame.x.y)>0);
+            const int slot=4*int(std::floor((alongX ? center.x : center.y)/(4*pitch)))+2*curb;
+            int front=campaignAt(ads,slot),back=campaignAt(ads,slot+1);
+            if (block&1) std::swap(front,back);
+            // Keep Three Ladles at the fish market's crew stop.
+            if (zone==Zone::Lantern && road.name=="Lantern Road") {
+                for (const StorySite& site:stories()) if (site.zone==zone && len2((site.p-base).xy())<32*32) {
+                    if (back==3) back=front;
+                    front=3;
+                }
+            }
+            const bool ferry=road.name=="Ferry Street" ||
+                             (road.name=="Quay Boulevard" && std::abs(g.frame.origin.y-1100)<160);
+            shelter(out,g,zone,front,back,ferry,detail);
+        } else furnish(city,road,g,zone,raised,rng,detail);
         seatBay(g,city,span.road,s,side,firstVertex);
     }
 }

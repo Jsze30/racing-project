@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME = ROOT / "Artifacts/Development/Mac/Nightspan.app/Contents/MacOS/Nightspan"
+GAME = ROOT / "Artifacts/Development/Mac/The Racing Project.app/Contents/MacOS/Nightspan"
 
 
 def stop(process):

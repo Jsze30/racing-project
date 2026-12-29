@@ -48,10 +48,10 @@ video.ready {
 
 h1 {
   margin: 0;
-  width: clamp(12rem, 34vw - var(--left), 40rem);
-  max-width: 100%;
+  width: clamp(13.5rem, 34vw - var(--left), 40rem);
+  max-width: min(100%, 100dvh);
   color: #fff;
-  filter: drop-shadow(0 2px 7px rgb(0 0 0 / 55%));
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 48%)) drop-shadow(0 2px 7px rgb(0 0 0 / 55%));
 }
 
 h1 svg {
@@ -108,16 +108,35 @@ a:active {
   transform: translateY(1px);
 }
 
+/* Keep the taller wordmark above the vehicle when there is little room beside it. */
+@media (orientation: portrait), (max-width: 48rem) {
+  main {
+    align-content: space-between;
+    padding-top: calc(var(--edge) + env(safe-area-inset-top));
+  }
+}
+
+@media (orientation: landscape) and (max-width: 38rem) and (max-height: 22rem) {
+  main {
+    align-content: start;
+    gap: 4dvh;
+  }
+}
+
 @media (orientation: landscape) and (max-width: 35rem) {
   picture img, video {
     object-position: 20% 76%;
   }
 
   h1 {
-    width: 10rem;
+    width: clamp(10rem, 36vw, 12rem);
   }
+}
 
+@media (orientation: landscape) and (max-width: 35rem),
+       (orientation: portrait) and (max-height: 42rem) {
   a {
+    padding-block: .7rem;
     padding-inline: 1em;
     min-height: 2.75rem;
     font-size: .875rem;
@@ -130,7 +149,7 @@ a:active {
   }
 
   h1 {
-    width: min(78vw, 50vh, 32rem);
+    width: min(78vw, 50dvh, 32rem);
   }
 }
 

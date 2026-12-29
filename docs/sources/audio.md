@@ -1,6 +1,6 @@
 # Port Sable sound effects
 
-The 49 files in [DriveAudio](../../Content/DriveAudio/) are game effects made for Nightspan with OpenAI Sound.
+The 49 files in [DriveAudio](../../Content/DriveAudio/) are game effects made for The Racing Project with OpenAI Sound.
 The mix contains no music.
 Each file is mono, 48 kHz, signed 16-bit PCM.
 The original stereo takes and continuation data are private production files.

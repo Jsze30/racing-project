@@ -84,11 +84,15 @@ void drawText(FCanvas& screen, const Draw& item, UFont* font, const FSlateFontMe
     }
 }
 
+bool picture(Glyph kind) {
+    return kind == Glyph::Cover || kind == Glyph::AppIcon;
+}
+
 void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item, const FTexture* texture) {
-    const bool cover = item.kind == Glyph::Cover;
-    const FLinearColor color = cover ? FLinearColor(1,1,1,sat(item.alpha)) : ink(item);
+    const bool textured = picture(item.kind);
+    const FLinearColor color = textured ? FLinearColor(1,1,1,sat(item.alpha)) : ink(item);
     auto tintedVertex = [&](V2 p, const FLinearColor& tint) {
-        const FVector2f at = cover ? FVector2f((p.x-item.a.x)/item.b.x, (p.y-item.a.y)/item.b.y) : FVector2f::ZeroVector;
+        const FVector2f at = textured ? FVector2f((p.x-item.a.x)/item.b.x, (p.y-item.a.y)/item.b.y) : FVector2f::ZeroVector;
         return batch.AddVertexf(FVector4f(p.x, p.y, 0, 1), at, tint, hit);
     };
     auto vertex = [&](V2 p, float coverage = 1.f) {
@@ -105,7 +109,7 @@ void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item, const
     };
     if (item.kind == Glyph::Triangle) {
         triangle(vertex(item.a), vertex(item.b), vertex(item.c));
-    } else if (item.kind == Glyph::Rect || item.kind == Glyph::Glass || cover) {
+    } else if (item.kind == Glyph::Rect || item.kind == Glyph::Glass || textured) {
         const bool glass = item.kind == Glyph::Glass;
         if ((!glass && item.size <= 0) || item.b.x <= 1 || item.b.y <= 1) {
             // Snap shared edges together so adjacent water strips stay seamless.
@@ -173,7 +177,8 @@ void drawShape(FBatchedElements& batch, FHitProxyId hit, const Draw& item, const
 }
 } // namespace
 
-void drawCanvas(UCanvas* target, const Canvas& canvas, UFont* font, const std::array<UTexture2D*,2>& covers) {
+void drawCanvas(UCanvas* target, const Canvas& canvas, UFont* font, const std::array<UTexture2D*,2>& covers,
+                TConstArrayView<UTexture2D*> appIcons) {
     if (!target || !target->Canvas || canvas.items.empty()) return;
     FCanvas& screen = *target->Canvas;
     if (!font) font = UEngine::GetMediumFont();
@@ -203,9 +208,22 @@ void drawCanvas(UCanvas* target, const Canvas& canvas, UFont* font, const std::a
             batch = nullptr;
             continue;
         }
-        if (item.kind == Glyph::Cover) {
-            const FTexture* texture = covers[item.color] ? covers[item.color]->GetResource() : nullptr;
-            if (texture) drawShape(*screen.GetBatchedElements(FCanvas::ET_Triangle, nullptr, texture, SE_BLEND_Translucent, FDepthFieldGlowInfo(), false), hit, item, texture);
+        if (picture(item.kind)) {
+            if (item.b.x <= 0 || item.b.y <= 0) continue;
+            UTexture2D* image = nullptr;
+            if (item.kind == Glyph::Cover) {
+                if (item.color < covers.size()) image = covers[item.color];
+            } else {
+                const auto found = std::ranges::find(AppIconNumbers, int(item.color));
+                if (found == AppIconNumbers.end()) continue;
+                const int index = int(found - AppIconNumbers.begin());
+                if (appIcons.IsValidIndex(index)) image = appIcons[index];
+            }
+            const FTexture* texture = image ? image->GetResource() : nullptr;
+            if (!texture) continue;
+            auto* elements = screen.GetBatchedElements(FCanvas::ET_Triangle, nullptr, texture,
+                                                       SE_BLEND_Translucent, FDepthFieldGlowInfo(), false);
+            drawShape(*elements, hit, item, texture);
             batch = nullptr;
             continue;
         }

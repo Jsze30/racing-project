@@ -1,4 +1,4 @@
-# Nightspan surface textures
+# Surface textures for The Racing Project
 
 [ambientCG](https://docs.ambientcg.com/license/) releases these maps under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
 [Poly Haven](https://polyhaven.com/license) releases Crags under the same license.

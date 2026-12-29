@@ -15,7 +15,7 @@ Use **Tab** or **X** on an Xbox controller to switch between **Time of day** and
 On the keyboard or D-pad, left and right change the hour or weather, and up and down adjust time in five-minute steps.
 Weather options are **Clear**, **Cloudy**, **Drizzle**, **Rain** and **After rain**.
 Press **Return** or **A** to freeze or resume only the selected setting.
-Nightspan saves each **Fixed** setting for the next drive.
+The game saves each **Fixed** setting for the next drive.
 
 For a matched pair of shots, enter [photo mode](driving.md#photo-mode) with **O** or D-pad down.
 Press **T** or controller **Y** to set the time to 18:00 and choose **Rain**.

@@ -25,7 +25,7 @@ from pathlib import Path
 MANIFEST = Path("Source/Phone/Cargo.toml")
 TARGET = "aarch64-apple-darwin"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
-LOCK_HASH = "93d24efef4bf6c4446ef8587768d485b41fd8c52a2b40fd7c8c86d68948b54c4"
+LOCK_HASH = "746bd5a1f97e757ff62ea37e60d869240b88f1750b95571edac5a34c32533152"
 INVENTORY_HASH = "bb311bb409a8ce56cb022b013ea82bc7fd0a797c3ecfd710c75bf6593b0203f0"
 RUST_COMMIT = "58cf8f9c35b355199727627d07ae34a4e2846d67"
 RUST_DOCS_HASH = "086590fb484d41b2bdc89294ddd06a9be920422ac469c48368293dea166cc90a"
@@ -245,7 +245,7 @@ def collect(folder):
     extra, missing = supplements(folder)
     documents = rust_documents()
     index = [
-        "Nightspan Phone | Third-party notices",
+        "The Racing Project Phone | Third-party notices",
         "",
         f"Cargo dependencies for {TARGET}, including build tools and procedural macros.",
         "Rust standard library notices are in COPYRIGHT-library.html and licenses/.",

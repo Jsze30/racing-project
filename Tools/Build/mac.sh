@@ -3,6 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 project="$PWD/Nightspan.uproject"
+app_name="The Racing Project"
 engine="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}/Engine"
 batch="$engine/Build/BatchFiles"
 editor="$engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
@@ -16,30 +17,32 @@ if [[ "$mode" != Dmg && ( ! -x "$editor" || ! -x "$batch/Mac/Build.sh" ) ]]; the
 fi
 
 prepare_icon() {
-    local source="Content/SourceArt/Identity/Nightspan.png"
-    local assets="Build/Mac/Resources/Assets.xcassets" size scale raster filename separator=""
+    local identity="Content/SourceArt/Identity" runtime="Content/AppIcons"
+    local source="$identity/TheRacingProject.png" default_icon="$runtime/53.png"
+    local assets="Build/Mac/Resources/Assets.xcassets"
     local icons="$assets/AppIcon.appiconset"
-    if [[ -s "$icons/Contents.json" && "$icons/Contents.json" -nt "$source" &&
-          "$icons/Contents.json" -nt "$0" ]]; then
-        return
-    fi
-    mkdir -p "$icons"
-    printf '%s\n' '{"info":{"author":"xcode","version":1}}' > "$assets/Contents.json"
-    {
-        printf '{"images":['
-        for size in 16 32 128 256 512; do
-            for scale in 1 2; do
-                raster=$((size * scale))
-                filename="Nightspan-${size}@${scale}x.png"
-                sips -z "$raster" "$raster" "$source" --out "$icons/$filename" >/dev/null
-                printf '%s{"idiom":"mac","size":"%sx%s","scale":"%sx","filename":"%s"}' \
-                    "$separator" "$size" "$size" "$scale" "$filename"
-                separator=","
-            done
-        done
-        printf '],"info":{"author":"xcode","version":1}}\n'
-    } > "$icons/Contents.json.tmp"
-    mv "$icons/Contents.json.tmp" "$icons/Contents.json"
+    local generator="Tools/Build/prepare_icon.swift" favicon="Site/icon.png"
+    local newest="Tools/Build/mac.sh" input output
+    local -a alternatives previews
+    previews=("$default_icon")
+    for input in "$identity"/{1,21,29,32,46,54}.png; do
+        alternatives+=("$input")
+        previews+=("$runtime/${input##*/}")
+    done
+    for input in "$generator" "$source" "${alternatives[@]}"; do
+        if [[ ! -s "$input" ]]; then
+            echo "Missing icon input: $input" >&2
+            exit 1
+        fi
+        if [[ "$input" -nt "$newest" ]]; then newest="$input"; fi
+    done
+    for output in "${previews[@]}" "$favicon" "$assets/Contents.json" "$icons/Contents.json" \
+        "$icons"/Nightspan-{16,32,128,256,512}@{1,2}x.png; do
+        if [[ ! -s "$output" || "$newest" -nt "$output" ]]; then
+            swift "$generator" "$source" "$assets" "$favicon" "$default_icon" "${alternatives[@]}"
+            return
+        fi
+    done
 }
 
 build_target() {
@@ -82,8 +85,14 @@ author_materials() {
 }
 
 verify_app() {
-    local app=$1 binary
+    local app=$1 binary key
     codesign --verify --deep --strict "$app"
+    for key in CFBundleName CFBundleDisplayName; do
+        if [[ "$(plutil -extract "$key" raw -o - "$app/Contents/Info.plist")" != "$app_name" ]]; then
+            echo "Expected $key to be '$app_name' in $app." >&2
+            return 1
+        fi
+    done
     binary=$(plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist")
     if [[ -z "$binary" || "$binary" == */* || ! -x "$app/Contents/MacOS/$binary" ]]; then
         echo "Missing game executable in $app." >&2
@@ -106,32 +115,72 @@ package_game() (
         -archivedirectory="$archive" -utf8output -UbtArgs="-MaxParallelActions=2" \
         -AdditionalCookerOptions="$shader_options"
     # Unreal qualifies Shipping bundles and their executable with the target.
-    # Normalize the outer Finder name only, preserving the signed contents.
     local built="$archive/Mac/Nightspan.app"
     if [[ -d "$archive/Mac/Nightspan-Mac-$1.app" ]]; then
         built="$archive/Mac/Nightspan-Mac-$1.app"
     fi
-    if [[ "$1" == Shipping ]]; then
-        # Debug and local symbols name this Mac's folders. Leave them out of the download.
-        strip -Sx "$built/Contents/MacOS/"* 2>/dev/null
-        codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$built"
+    # Xcode can replace CFBundleName with the target name even when the
+    # display name is correct. Only repair known names in the fresh archive.
+    local plist="$built/Contents/Info.plist" bundle_name
+    bundle_name=$(plutil -extract CFBundleName raw -expect string -o - "$plist")
+    if [[ "$1" == Shipping || "$bundle_name" != "$app_name" ]]; then
+        local before="$archive/ent-before.plist" after="$archive/ent-after.plist"
+        codesign -d --entitlements - --xml "$built" > "$before"
+        if [[ "$bundle_name" != "$app_name" ]]; then
+            case "$1:$bundle_name" in
+                Development:Nightspan|Shipping:Nightspan|Shipping:Nightspan-Mac-Shipping)
+                    plutil -replace CFBundleName -string "$app_name" "$plist" ;;
+                *)
+                    echo "Unexpected $1 CFBundleName '$bundle_name' in $built." >&2
+                    return 1 ;;
+            esac
+        fi
+        local entitlements="Build/Mac/Resources/Nightspan.entitlements"
+        if [[ "$1" == Shipping ]]; then
+            # Debug and local symbols name this Mac's folders. Leave them out of the download.
+            strip -Sx "$built/Contents/MacOS/"* 2>/dev/null
+            codesign --force --sign - --preserve-metadata=identifier,flags --entitlements "$entitlements" "$built"
+        else
+            codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$built"
+        fi
+        codesign -d --entitlements - --xml "$built" > "$after"
+        python3 - "$1" "$before" "$after" "$entitlements" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
+
+mode, original, result, configured = sys.argv[1:]
+expected = plistlib.loads(Path(original).read_bytes())
+if mode == "Shipping":
+    # Xcode can inject debugger access for local signing. No other changes are allowed.
+    debug = "com.apple.security.get-task-allow"
+    expected.pop(debug, None)
+    shipping = plistlib.loads(Path(configured).read_bytes())
+    if plistlib.dumps(expected) != plistlib.dumps(shipping):
+        sys.exit("Unexpected Shipping entitlements in the Xcode archive or configuration")
+signed = plistlib.loads(Path(result).read_bytes())
+if plistlib.dumps(signed) != plistlib.dumps(expected):
+    sys.exit(f"Unexpected entitlements after signing {mode}")
+PY
     fi
     verify_app "$built"
-    if [[ -d "$output/Nightspan.app" ]]; then
-        mv "$output/Nightspan.app" "$archive/previous.app"
+    local destination="$output/$app_name.app"
+    if [[ -d "$destination" ]]; then
+        mv "$destination" "$archive/previous.app"
     fi
-    if ! mv "$built" "$output/Nightspan.app"; then
+    if ! mv "$built" "$destination"; then
         if [[ -d "$archive/previous.app" ]]; then
-            mv "$archive/previous.app" "$output/Nightspan.app"
+            mv "$archive/previous.app" "$destination"
         fi
         exit 1
     fi
-    echo "Packaged $output/Nightspan.app"
+    echo "Packaged $destination"
 )
 
 disk_image() (
-    local app="$PWD/Artifacts/Shipping/Mac/Nightspan.app"
-    local output="$PWD/Artifacts/Nightspan-Mac.dmg" temporary
+    local app="$PWD/Artifacts/Shipping/Mac/$app_name.app"
+    local output="$PWD/Artifacts/${app_name// /-}-Mac.dmg" temporary
+    local legacy="$PWD/Artifacts/Nightspan-Mac.dmg"
     if [[ ! -d "$app" ]]; then
         echo "Build Shipping before creating the disk image." >&2
         exit 1
@@ -140,13 +189,16 @@ disk_image() (
     temporary=$(mktemp -d "$PWD/Artifacts/.image.XXXXXX")
     trap 'rm -rf -- "$temporary"' EXIT
     mkdir "$temporary/volume"
-    ditto "$app" "$temporary/volume/Nightspan.app"
+    ditto "$app" "$temporary/volume/$app_name.app"
     ln -s /Applications "$temporary/volume/Applications"
-    hdiutil create -quiet -format UDZO -fs HFS+ -volname Nightspan \
-        -srcfolder "$temporary/volume" "$temporary/Nightspan.dmg"
-    hdiutil verify -quiet "$temporary/Nightspan.dmg"
-    mv -f "$temporary/Nightspan.dmg" "$output"
-    echo "Created $output"
+    hdiutil create -quiet -format UDZO -fs HFS+ -volname "$app_name" \
+        -srcfolder "$temporary/volume" "$temporary/game.dmg"
+    hdiutil verify -quiet "$temporary/game.dmg"
+    # Older updaters download the same image by its original release name.
+    ln "$temporary/game.dmg" "$temporary/legacy.dmg"
+    mv -f "$temporary/game.dmg" "$output"
+    mv -f "$temporary/legacy.dmg" "$legacy"
+    echo "Created $output and $legacy"
     echo "Local build only. This step does not sign or notarize the disk image."
 )
 

@@ -20,6 +20,11 @@ time = "0.3"
 tokio = { version = "1", features = ["rt", "time", "macros", "sync"] }
 wtransport = "0.7.2"
 
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+# Keep the phone library's two BLAKE3 exports out of Unreal's link.
+# Pin because no_neon is unstable. Recheck both symbols on upgrade.
+blake3 = { version = "=1.8.9", default-features = false, features = ["no_neon"] }
+
 [profile.release]
 opt-level = 2
 strip = "debuginfo"

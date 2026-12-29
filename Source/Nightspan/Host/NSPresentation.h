@@ -49,7 +49,8 @@ UTextureCube* createAmbientCube();
 USceneCaptureComponentCube* createMirror(AActor* owner,const TCHAR* target);
 void setAround(UObject* world,FName parameter,FLinearColor value);
 UFont* createFont(UObject* outer);
-void drawCanvas(UCanvas* target,const Canvas& canvas,UFont* font,const std::array<UTexture2D*,2>& covers={}); // The pictures for Glyph::Cover.
+void drawCanvas(UCanvas* target,const Canvas& canvas,UFont* font,const std::array<UTexture2D*,2>& covers={},
+                TConstArrayView<UTexture2D*> appIcons={}); // In AppIconNumbers order.
 void applyQuality(Quality quality,FIntPoint viewport);
 void capFrames(Quality quality,bool foreground);
 TSharedPtr<ISceneViewExtension> createUpscaler();

@@ -264,12 +264,13 @@ void Geo::text(V3 center, V3 read, V3 up, std::string_view value, float height, 
 }
 
 void Geo::poster(V3 center, V3 read, int campaign, float width, float height, float power) {
-    if (campaign < 0 || campaign >= 8 || width <= 0 || height <= 0) return;
+    if (campaign < 0 || campaign >= CampaignCount || width <= 0 || height <= 0) return;
     const V3 side = unit(read) * (.5f * width);
     const V3 rise = Up * (.5f * height);
-    const V2 topLeft{(campaign % 4) * .25f + .0025f, (campaign / 4) * .5f + .004f};
+    const V2 topLeft = campaignUV(campaign, {0, 0});
+    const V2 bottomRight = campaignUV(campaign, {1, 1});
     quad(center - side + rise, center + side + rise, center + side - rise, center - side - rise,
-         {0xffffff, .34f, 0, power, Surface::Display}, {.245f, .492f}, topLeft);
+         {0xffffff, .34f, 0, power, Surface::Display}, bottomRight - topLeft, topLeft);
 }
 
 // Bend each branch down at the tips. The lighting normal follows the

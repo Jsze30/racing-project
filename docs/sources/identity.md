@@ -1,13 +1,19 @@
-# Nightspan app icon
+# The Racing Project app and site icons
 
-The original [app icon](../../Content/SourceArt/Identity/Nightspan.png) was made for Nightspan using OpenAI's built-in image generation tool.
-The Mac build creates the Xcode asset catalog from this master.
+All seven icons use original 1100 × 1100 screenshots from The Racing Project.
+Helix Center is the default Mac icon and the fixed browser tab icon.
+Players can choose any of the seven for the app.
 
-## Generation prompt
+| Gallery | Scene | Capture | Original PNG |
+| ---: | --- | ---: | --- |
+| 53 | Helix Center | 203 | [TheRacingProject.png](../../Content/SourceArt/Identity/TheRacingProject.png) |
+| 1 | Crown Gallery | 21 | [1.png](../../Content/SourceArt/Identity/1.png) |
+| 21 | Bay Lights | 111 | [21.png](../../Content/SourceArt/Identity/21.png) |
+| 29 | Bridge Gold | 103 | [29.png](../../Content/SourceArt/Identity/29.png) |
+| 32 | Starting Grid | 115 | [32.png](../../Content/SourceArt/Identity/32.png) |
+| 46 | Sounding Bridge | 213 | [46.png](../../Content/SourceArt/Identity/46.png) |
+| 54 | Skyport Center | 204 | [54.png](../../Content/SourceArt/Identity/54.png) |
 
-A premium macOS app icon for the original racing game Nightspan.
-SQUARE image, transparent background around a single meticulously finished rounded-square dark navy black glossy enamel app icon, exactly straight-on and symmetrical, subtle 3D machined bevel around outer edge, fills 86 percent canvas leaving transparent safety margin.
-The ONLY central graphic is a striking luminous abstract letter N constructed from two powerful angular red hot taillight strips, symbol tilted forward slightly for speed, sharply cut chamfered tips, tiny individual lens cells, beautiful internal reflections on black glass and a restrained icy pale cyan light revealing the lower edge, like a precision luxury automotive part.
-Image must be striking and extremely recognizable at both small and large sizes.
-No extra text, no words, no other letters, no scene, no car illustration, no brands, no backdrop, no shadow or matte beyond the rounded tile.
-Pure alpha outside of the main badge.
+The Mac build runs [the icon generator](../../Tools/Build/prepare_icon.swift) automatically.
+`Tools/Build/mac.sh Icon` rebuilds the Xcode catalog, [site icon](../../Site/icon.png) and 1024 px app icons in `Content/AppIcons/` when needed.
+Each app icon uses its gallery number as the filename.

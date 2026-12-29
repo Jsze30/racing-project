@@ -1215,7 +1215,7 @@ void film(Geo g,double time) {
     } else {
         panel(0,ScreenHeight*.5f,ScreenWidth,ScreenHeight,0,lit(0x090512,.6f));
         g.text({.1f,0,ScreenFoot+9.3f},{0,-1,0},Up,"LAST FERRY",4.4f,lit(0xff4f8b,2.6f),.62f);
-        g.text({.1f,0,ScreenFoot+4.6f},{0,-1,0},Up,"A NIGHTSPAN PICTURE",1.4f,lit(0xffe3a8,2),.62f);
+        g.text({.1f,0,ScreenFoot+4.6f},{0,-1,0},Up,"A FILM BY THE RACING PROJECT",1.4f,lit(0xffe3a8,2),.62f);
         for (float y:{2.6f,12.9f}) panel(0,y,28,.14f,1,lit(0x62dcff,2));
     }
 }

@@ -1251,7 +1251,7 @@ std::string_view roomStatus(const Game& game) {
     case Room::Joining: return "Looking for your friend...";
     case Room::NotFound: return "No game has that code.";
     case Room::Full: return "That game is full.";
-    case Room::Outdated: return game.updateAvailable ? "Choose Update available in the menu to join." : "Your friend has another version of Nightspan.";
+    case Room::Outdated: return game.updateAvailable ? "Choose Update available in the menu to join." : "You need the same version of The Racing Project.";
     case Room::Lost: return room.ping[0]==Room::Silent ? "The connection was lost." : "The host left.";
     case Room::NoNetwork: return "This Mac has no internet connection.";
     case Room::Failed: return "That didn't work, please try again.";

@@ -1,11 +1,30 @@
 # Port Sable campaigns
 
-The original eight-panel [campaign sheet](../../Content/SourceArt/Surfaces/Campaigns.png) was generated with the built-in OpenAI image generation tool for Nightspan.
-The top row runs from Saltglass to Three Ladles.
-The bottom row runs from Rimehook to Kite.
-The material uses the original color image and samples inward from panel edges to limit bleeding at distance.
+Seven new sheets add 56 ads to Port Sable's original eight.
+All 64 posters are original Nightspan artwork created with OpenAI's built-in image generation tool.
 
-## Generation prompt
+| Source sheet | Top row, left to right | Bottom row, left to right |
+| --- | --- | --- |
+| [Original](../../Content/SourceArt/Surfaces/Campaigns.png) | Saltglass, Wakebell, Helix, Three Ladles | Rimehook, Vesper, Fathomfold, Kite |
+| [Food and drink](../../Content/SourceArt/Surfaces/Campaigns1.png) | Jujo, Nana, Bento, Malt | Polar, Chop, Dawn, Lime |
+| [Motorsport](../../Content/SourceArt/Surfaces/Campaigns2.png) | Apex, Torq, Circuit, Strata | Rush, Koda, Fuel, Grit |
+| [Travel](../../Content/SourceArt/Surfaces/Campaigns3.png) | Summit, Terrace, Oasis, Drift | Aurora, Lantern, Caldera, Tideline |
+| [Fashion and luxury](../../Content/SourceArt/Surfaces/Campaigns4.png) | Sable, Meridian, Ink, Orbit | Oro, Hush, Rook, Veil |
+| [Arts and entertainment](../../Content/SourceArt/Surfaces/Campaigns5.png) | Subsonic, Reef, Pulse, Noir | Volume, Echo, Mirage, Drum |
+| [Transport and technology](../../Content/SourceArt/Surfaces/Campaigns6.png) | Vector, Focus, Span, Tilt | Lift, Nova, Glide, Relay |
+| [Sports and outdoors](../../Content/SourceArt/Surfaces/Campaigns7.png) | Clutch, Ridge, Vault, Break | Slide, Court, Tundra, Rally |
+
+Each square sheet holds four columns and two rows of vertical posters.
+At bake time, Unreal resizes each sheet to 1024 × 1024 pixels and packs them four across and two down into a 4096 × 2048 texture.
+The game samples just inside each poster's edges to limit color bleeding at a distance.
+
+## Art direction for the seven new sheets
+
+The prompts called for flat, edge-to-edge artwork for Port Sable's illuminated screens, with no gutters, frames or billboard mockups.
+The art mixes studio photography and bold screenprints with solid colors and strong shadows.
+Each poster carries just one fictional brand name, centered near the top with generous margins to keep it readable after cropping.
+
+## Original sheet generation prompt
 
 Create one SQUARE high resolution game texture atlas for an original near-future neon port metropolis called Port Sable, year 2096.
 This is final flat print artwork for eight illuminated outdoor advertising screens in an Unreal driving game.

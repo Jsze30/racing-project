@@ -1,4 +1,4 @@
-# Nightspan lettering
+# Lettering for The Racing Project
 
 [Nightspan.ttf](../../Content/SourceArt/Type/Nightspan.ttf) is Jeremy Tribby's Barlow Semi Condensed SemiBold, upright weight 600.
 Only the filename changed from [BarlowSemiCondensed-SemiBold.ttf](https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/barlowsemicondensed/BarlowSemiCondensed-SemiBold.ttf) in [Google Fonts](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/barlowsemicondensed).

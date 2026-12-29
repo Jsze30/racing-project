@@ -13,7 +13,7 @@
 namespace night {
 enum class View : std::uint8_t { Chase, Cockpit, Nose };
 enum class Mode : std::uint8_t { Road, Plane, Boat }; // What the player steers. The road vehicle waits for them in the other two.
-enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone, Race, Room, Transmitter, Controls, QuickTP };
+enum class Screen : std::uint8_t { Drive, Garage, Routes, Pause, Photo, Atlas, Time, Handling, Phone, Race, Room, Transmitter, Controls, QuickTP, AppIcon };
 enum class Quality : std::uint8_t { Core, High };
 enum class Action : std::uint8_t {
     Garage, Routes, Pause, Photo, Camera, Hud, QualitySwitch,
@@ -427,6 +427,9 @@ constexpr int CodeColumns=9, CodeJoin=27, CodePaste=28;
 constexpr int ControlsRow=8, PhoneRow=9, TrafficRow=10, RaceRow=11, ChaseRow=12, TogetherRow=13, UpdateRow=14, PauseRows=16;
 constexpr int QuickTPRow=PauseRows; // A room-only row shared by the menu and atlas. Keep solo row numbers intact.
 static_assert(QuickTPRow>Navigation::Custom);
+constexpr int AppIconRow=QuickTPRow+1;
+inline constexpr std::array AppIconNumbers{53,1,21,29,32,46,54};
+inline constexpr int AppIconColumns=4;
 inline constexpr RGB GhostColor=0x9d8bff; // The player's best run, on the road and on the map.
 // The player's own results in races and Chase, kept on this Mac. NSRecords.cpp.
 struct Records {
@@ -971,6 +974,8 @@ struct Game {
     Screen screen=Screen::Drive;
     View view=View::Chase,lastView=View::Chase; // The chosen view, and the one the lens was last placed for.
     Quality quality=Quality::High;
+    int appIcon=AppIconNumbers.front(); // Gallery number. Only the chooser's focus uses an index.
+    int appIconIndex()const;
     double seconds=0,accumulator=0;
     // Port Sable's civil clock can be edited without moving traffic or rewinding the simulation.
     double localSeconds=40*60;
@@ -986,6 +991,8 @@ struct Game {
     std::vector<int> pauseRows()const;
     bool settingsRow(int row)const {
         if (row==QuickTPRow) return showQuickTP();
+        if (row==AppIconRow) return true;
+        if (row<0 || row>=PauseRows) return false;
         if (mode()!=Mode::Road && row==6) return nearbyGarage()>=0;
         if (row==7 && mode()==Mode::Boat) return false;
         if (row==TrafficRow && race.craft) return false;
@@ -1107,13 +1114,13 @@ struct Game {
 };
 
 // Commands use pixels from the top-left; all colors are sRGB 0xRRGGBB.
-enum class Glyph : std::uint8_t { Text, Line, Rect, Triangle, Glass, Cover /* Of a song. Its color says which one, as in Music. */ };
+enum class Glyph : std::uint8_t { Text, Line, Rect, Triangle, Glass, Cover, AppIcon };
 enum class Typeface : std::uint8_t { Label, Emphasis, Display };
 enum class Align : std::uint8_t { Left, Center, Right };
 struct Draw {
     Glyph kind=Glyph::Text;
     V2 a{},b{},c{};
-    RGB color=0xffffff;
+    RGB color=0xffffff; // For Cover and AppIcon, the song or gallery number. a is the top left, b the size.
     float alpha=1, size=1;
     std::string text;
     Align align=Align::Left;

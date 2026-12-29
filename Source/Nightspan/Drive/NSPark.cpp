@@ -20,8 +20,11 @@ ParkTrack finish(ParkTrack track) {
     if (track.curl.empty()) track.curl.assign(track.line.size(),0.f);
     track.low={1e9f,1e9f,1e9f};
     track.high=-track.low;
-    for (float s=0;s<=track.length();s+=track.step) for (float side:{-1.f,-.5f,0.f,.5f,1.f}) {
-        const V3 p=track.at(s,side*track.half).origin;
+    // A curled wall can reach its farthest point between its two edges.
+    const float curl=*std::max_element(track.curl.begin(),track.curl.end());
+    const int across=std::max(1,int(std::ceil(2*track.half*curl/.2f)));
+    for (int i=0;i<int(track.line.size());++i) for (int j=0;j<=across;++j) {
+        const V3 p=track.at(i*track.step,lerp(-track.half,track.half,float(j)/across)).origin;
         track.low={std::min(track.low.x,p.x),std::min(track.low.y,p.y),std::min(track.low.z,p.z)};
         track.high={std::max(track.high.x,p.x),std::max(track.high.y,p.y),std::max(track.high.z,p.z)};
     }
@@ -353,17 +356,24 @@ float ParkTrack::curlAt(float s) const {
 
 Frame ParkTrack::at(float s,float side) const {
     Frame f=middle(s);
-    const float k=curlAt(s);
-    if (std::abs(k)<1.e-5f) {
-        f.origin+=f.y*side;
+    const float k=curlAt(s),across=side-foot;
+    if (k<1.e-5f || (foot!=0 && across<0)) {
+        f.origin+=f.y*across;
         return f;
     }
-    const float sn=std::sin(k*(side-foot)),cs=std::cos(k*(side-foot));
+    const float sn=std::sin(k*across),cs=std::cos(k*across);
     return {f.origin+f.y*(sn/k)+f.z*((1-cs)/k),f.x,f.y*cs+f.z*sn,f.z*cs-f.y*sn};
 }
 
+bool ParkTrack::near(V3 p,float reach) const {
+    return p.x>=low.x-reach && p.y>=low.y-reach && p.z>=low.z-reach &&
+           p.x<=high.x+reach && p.y<=high.y+reach && p.z<=high.z+reach;
+}
+
 bool ParkTrack::find(V3 p,float& s,float& side,float reach) const {
-    if (p.x<low.x-reach || p.y<low.y-reach || p.z<low.z-reach || p.x>high.x+reach || p.y>high.y+reach || p.z>high.z+reach) return false;
+    if (!near(p,reach)) return false;
+    // Left of the Wave's foot, the apron is below the circle's centre and the overhanging crest is above it.
+    const auto flat=[&](float k,float across,float up) {return k<1.e-5f || (foot!=0 && across<0 && up*k<1);};
     float best=1e9f;
     if (s<0) for (std::size_t i=0;i<line.size();++i) {
         const float k=curl[i];
@@ -371,7 +381,8 @@ bool ParkTrack::find(V3 p,float& s,float& side,float reach) const {
         const V3 gap=p-line[i].origin;
         const float along=std::abs(dot(gap,line[i].x));
         const float up=dot(gap,line[i].z),across=dot(gap,line[i].y);
-        const float off=k>1.e-4f ? std::abs(std::hypot(across,1/k-up)-1/k) : std::hypot(up,std::max(0.f,std::abs(across)-half));
+        const float off=flat(k,across,up) ? std::hypot(up,std::max(0.f,std::abs(foot+across)-half))
+                                         : std::abs(std::hypot(across,1/k-up)-1/k);
         if (along+off<best) {
             best=along+off;
             s=step*float(i);
@@ -386,7 +397,12 @@ bool ParkTrack::find(V3 p,float& s,float& side,float reach) const {
     const float k=curlAt(s);
     const V3 gap=p-f.origin;
     const float up=dot(gap,f.z),across=dot(gap,f.y);
-    side=std::abs(k)<1.e-5f ? across : foot+std::atan2(across*k,1-up*k)/k;
+    if (flat(k,across,up)) side=foot+across;
+    else {
+        float angle=std::atan2(across*k,1-up*k);
+        if (foot!=0 && angle<0) angle+=Tau;
+        side=foot+angle/k;
+    }
     const Frame on=at(s,side);
     return std::abs(side)<=half && std::abs(dot(p-on.origin,on.z))<reach && std::abs(dot(p-on.origin,on.x))<reach;
 }
@@ -431,15 +447,17 @@ ParkTrack pipe(std::span<const V3> path,float radius,float flare) {
         const float s=track.step*float(i);
         track.curl.push_back(smooth(0,flare,std::min(s,track.length()-s))/radius);
     }
+    track.thickness=.16f;
     track.skin=Skin::Steel;
     return finish(std::move(track));
 }
 
 ParkTrack wave(V2 at,float yaw,float length,float radius,float turn) {
-    constexpr float open=.61f,crest=3.3f,lean=.5f*(crest-open); // Angles on the round wall, from its floor to both edges.
+    constexpr float apron=.61f,crest=3.3f; // Widths in radii, on either side of the foot.
     ParkTrack track;
-    track.half=.5f*(open+crest)*radius;
-    track.foot=-lean*radius;
+    track.half=.5f*(apron+crest)*radius;
+    track.foot=apron*radius-track.half;
+    track.thickness=.35f;
     track.step=length/std::round(length);
     for (int i=0;i<=int(std::round(length));++i) {
         // It opens toward both ends, so the way in is wide. It bends away from its wall, so speed alone carries a car up.
@@ -447,7 +465,7 @@ ParkTrack wave(V2 at,float yaw,float length,float radius,float turn) {
         const V2 way=dir(yaw+turn*(.5f-smooth(0,length,s)));
         track.line.push_back({{at,.05f},{way,0},{right(way),0},Up});
         at=at+way*track.step;
-        track.curl.push_back(lerp(.15f,1.f,smooth(0,40,std::min(s,length-s)))/radius);
+        track.curl.push_back(smooth(0,40,std::min(s,length-s))/radius);
     }
     track.skin=Skin::Painted;
     track.label="THE WAVE";
@@ -541,37 +559,29 @@ void parkRim(ParkLayout& to,const StuntPark& park) {
     }
 }
 
-// Where a track lies too low to pass under, its edges and its underside stop a car.
+// Low exposed edges stop bumpers. The curved face and underside are swept in three dimensions in NSFlight.
 static void trackFaces(const ParkTrack& track,std::vector<ParkFace>& to) {
     constexpr float clear=2.4f;
     const int count=std::max(2,int(track.length()/2));
     const auto edge=[&](int i,float sign) {
-        // On a curled ribbon the car meets the wall where that stands knee-high.
-        const float s=track.length()*float(i)/count,k=track.curlAt(s);
-        const float side=k>1.e-4f ? clamp(track.foot+sign*std::acos(clamp(1-.6f*k,-1,1))/k,-track.half,track.half) : sign*track.half;
-        return track.at(s,side).origin;
+        return track.at(track.length()*float(i)/count,sign*track.half).origin;
     };
     for (int i=0;i<count;++i) for (float sign:{-1.f,1.f}) {
         const V3 a=edge(i,sign),b=edge(i+1,sign);
         const float s=track.length()*(i+.5f)/count,z=.5f*(a.z+b.z);
         const float high=track.at(s,sign*track.half).origin.z;
         if (z>clear || std::max(z,high)<.3f || len2((b-a).xy())<.01f) continue;
-        const V2 out=unit((track.at(s,sign*.5f*track.half).origin-track.middle(s).origin).xy(),track.middle(s).y.xy()*sign);
+        const V2 out=track.middle(s).y.xy()*sign;
         V2 normal=right(unit((b-a).xy()));
         if (dot(normal,out)<0) normal=-normal;
         to.push_back({a.xy(),b.xy(),std::max(0.f,z-.8f),std::max(z,high),normal});
     }
-    if (track.foot!=0) for (bool far:{false,true}) for (float side=-track.half;side<track.half;side+=1) {
-        // Beside the way in, the end of the wave is a wall.
-        const float s=far ? track.length() : 0.f;
-        const Frame a=track.at(s,side),b=track.at(s,std::min(track.half,side+1));
-        const float z=std::min(a.origin.z,b.origin.z);
-        if (z>.4f && z<clear+1) to.push_back({a.origin.xy(),b.origin.xy(),0,z,a.x.xy()*(far ? 1.f : -1.f)});
-    }
-    else for (bool far:{false,true}) for (float x=0;x<.5f*track.length();x+=.5f) {
+    // Only the raised, walled tracks need a stop across their backs. Open banks meet the floor along an edge.
+    if (!track.walls) return;
+    for (bool far:{false,true}) for (float x=0;x<.5f*track.length();x+=.5f) {
         const Frame f=track.middle(far ? track.length()-x : x);
         if (f.origin.z<1.2f) continue;
-        if (track.curlAt(x)==0 && len(f.z.xy())>.05f)
+        if (len(f.z.xy())>.05f)
             to.push_back({(f.origin-f.y*track.half).xy(),(f.origin+f.y*track.half).xy(),0,f.origin.z,-unit(f.z.xy())});
         break;
     }

@@ -465,7 +465,7 @@ void TransmitterReader::updateGamepad(Game& game,bool focused,bool native) {
         game.notify("Xbox Nano connected");
         pad->announced = true;
     } else if (pad->needsAccess && !pad->explained) {
-        game.notify("To use Xbox Nano, allow Nightspan in Input Monitoring");
+        game.notify("To use Xbox Nano, allow The Racing Project in Input Monitoring");
         game.noticeTime = 5;
         pad->explained = true;
     }

@@ -1,4 +1,4 @@
-Nightspan Phone | Third-party notices
+The Racing Project Phone | Third-party notices
 
 Cargo dependencies for aarch64-apple-darwin, including build tools and procedural macros.
 Rust standard library notices are in COPYRIGHT-library.html and licenses/.

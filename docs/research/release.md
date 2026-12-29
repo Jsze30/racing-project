@@ -3,7 +3,9 @@
 The current free release uses Xcode’s [Sign to Run Locally](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
 It is not notarized.
 Publish the verified Shipping DMG with its checksum, player license and [first-launch guidance](https://support.apple.com/en-us/102445).
-Keep the asset name `Nightspan-Mac.dmg` stable for the landing page and leave Gatekeeper and quarantine intact.
+Publish the same disk image as `The-Racing-Project-Mac.dmg` for new downloads and `Nightspan-Mac.dmg` for older in-game updaters.
+Both downloads install `The Racing Project.app`.
+Leave Gatekeeper and quarantine intact.
 The download button follows the latest GitHub release automatically.
 Leave the site, videos and posters unchanged during a game release unless Jason explicitly asks to update them.
 
@@ -28,7 +30,7 @@ Leave the site, videos and posters unchanged during a game release unless Jason 
   Attach the DMG directly if it fits [GitHub’s per-file limit](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) of strictly less than 2 GiB.
   For larger builds, link one versioned DMG on [R2 with a custom domain](https://developers.cloudflare.com/r2/platform/limits/) from the release and keep the checksum on GitHub.
 - For a requested site update, deploy only the [static site directory](https://vercel.com/docs/builds/configure-a-build) to Vercel.
-  Keep the [Mac download](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg) on the stable latest-release URL.
+  Keep the [Mac download](https://github.com/Jsze30/racing-project/releases/latest/download/The-Racing-Project-Mac.dmg) on the stable latest-release URL.
   Use [Hobby](https://vercel.com/pricing) only for personal, noncommercial use.
 
 ## Cold install before announcing
@@ -38,6 +40,13 @@ Disconnect before mounting the DMG, drag the app to Applications, eject and laun
 Check first drive, district streaming, vehicle changes, saved settings and relaunch with normal security settings.
 Record first-launch time, peak memory, swap and frame times on the same route.
 Treat 30 FPS on the 8 GB M3 and 60 FPS on the 48 GB M5 Pro as unverified targets.
+
+## Upgrade from Nightspan
+
+On a Mac with the old app installed, use **Update available** to download the [legacy asset](https://github.com/Jsze30/racing-project/releases/latest/download/Nightspan-Mac.dmg).
+Check that its checksum matches the new download.
+Quit the old game and drag `The Racing Project.app` into Applications.
+Check that the new app loads the same records, vehicle and controls, then move only `Nightspan.app` to the Trash.
 
 ## Redistribution
 

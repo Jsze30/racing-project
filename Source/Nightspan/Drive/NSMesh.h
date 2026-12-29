@@ -100,6 +100,24 @@ RGB mixColor(RGB a,RGB b,float t);
 
 struct Vertex {V3 p,n; V2 uv; Mat mat;};
 struct Closeup;
+// Each square sheet holds four posters across and two down, numbered within the sheet.
+inline constexpr int CampaignSheetColumns=4,CampaignSheetRows=2;
+inline constexpr int CampaignCount=CampaignSheetColumns*CampaignSheetRows*8;
+constexpr int campaignAt(unsigned seed,int slot) {
+    // An odd stride visits every campaign once, even for slots left of the origin.
+    static_assert((CampaignCount&(CampaignCount-1))==0);
+    return int((seed+unsigned(slot)*((seed>>8)|1u))%CampaignCount);
+}
+// Local (0,0) is the top left of the poster, just inside the printed edges.
+constexpr V2 campaignUV(int ad,V2 local) {
+    const int sheet=ad/8;
+    const int column=(sheet%CampaignSheetColumns)*4+ad%4;
+    const int row=(sheet/CampaignSheetColumns)*2+(ad%8)/4;
+    // The first sheet has lettering close to the edges.
+    const V2 inset=sheet==0 ? V2{.010f,.008f} : V2{.025f,.027f};
+    return {(float(column)+lerp(inset.x,1-inset.x,local.x))/(4*CampaignSheetColumns),
+            (float(row)+lerp(inset.y,1-inset.y,local.y))/(2*CampaignSheetRows)};
+}
 // The foliage sheet holds four pictures in a row. The first name starts four sprays, the tufts stand alone and the others are pairs.
 namespace Picture {
 inline constexpr int Spray=0, Bloom=4, Limb=6, Shrub=8, Tuft=10, Weeds=11, Crown=12, Spruce=14;
@@ -144,7 +162,7 @@ struct Geo {
     // Character ink lives in a 16x8 grid of 64x96 px cells in ASCII order (UV origin top left).
     void text(V3 center,V3 read,V3 up,std::string_view value,float height,Mat m,float aspect=.58f);
     // Local read direction runs from the viewer's left to right. Face normal = cross(Up,read).
-    // Campaigns in order: Saltglass, Wakebell, Helix, Three Ladles, Rimehook, Vesper, Fathomfold, Kite.
+    // First sheet: Saltglass, Wakebell, Helix, Three Ladles, Rimehook, Vesper, Fathomfold, Kite.
     void poster(V3 center,V3 read,int campaign,float width,float height,float power=5.f);
     // Half extents in the plane of a branch. It grows from the middle of its lower edge, see Picture.
     void bough(V3 center, V3 across, V3 rise, int image, RGB tone);

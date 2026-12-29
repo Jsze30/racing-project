@@ -1,6 +1,6 @@
 # Development playback
 
-Pass these arguments to a non-Shipping Nightspan game executable.
+Pass these arguments to a non-Shipping build of The Racing Project.
 Only `-NightDrive=<name>` enables playback.
 The host supplies inputs before each game frame, including while running in the background.
 

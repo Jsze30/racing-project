@@ -276,7 +276,7 @@ UTexture2DArray* WallTexture(const FString& Name, bool Bump) {
 }
 
 UTexture2D* ImportTexture(const FString& Name, TextureCompressionSettings Compression, bool Atlas, FImage* Retain) {
-    const bool Sheet = Atlas || Name.StartsWith(TEXT("Foliage")) || Name == TEXT("Campaigns");
+    const bool Sheet = Atlas || Name.StartsWith(TEXT("Foliage"));
     const bool Gray = Compression == TC_Grayscale;
     FImage Image;
     if (!ReadImage((Atlas ? TEXT("Type/") : TEXT("Surfaces/")) + Name + (Sheet ? TEXT(".png") : TEXT(".jpg")), Gray, Image)) return nullptr;
@@ -319,6 +319,31 @@ UTexture2D* TextureFromImage(const FString& Name, const FImage& Image, TextureCo
     }
     Texture->PostEditChange();
     return Texture;
+}
+
+UTexture2D* CampaignTexture() {
+    constexpr int32 Size = 1024;
+    FImage Atlas(night::CampaignSheetColumns * Size, night::CampaignSheetRows * Size,
+                 ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+    for (int32 Index = 0; Index < night::CampaignSheetColumns * night::CampaignSheetRows; ++Index) {
+        const FString Source = Index == 0 ? TEXT("Surfaces/Campaigns.png")
+                                          : FString::Printf(TEXT("Surfaces/Campaigns%d.png"), Index);
+        FImage Sheet;
+        if (!ReadImage(Source, false, Sheet)) return nullptr;
+        if (Sheet.SizeX != Sheet.SizeY) {
+            UE_LOG(LogAuthorCity, Error, TEXT("Expected a square campaign sheet for %s, got %d x %d"),
+                   *Source, Sheet.SizeX, Sheet.SizeY);
+            return nullptr;
+        }
+        // ReadImage preserves the encoded bytes. Tell ImageCore to filter them in linear light.
+        Sheet.GammaSpace = EGammaSpace::sRGB;
+        FImageCore::ResizeImageInPlace(Sheet, Size, Size);
+        const int32 X = (Index % night::CampaignSheetColumns) * Size;
+        const int32 Y = (Index / night::CampaignSheetColumns) * Size;
+        for (int32 Row = 0; Row < Size; ++Row)
+            FMemory::Memcpy(Atlas.GetPixelPointer(X, Y + Row), Sheet.GetPixelPointer(0, Row), Sheet.GetStrideBytes());
+    }
+    return TextureFromImage(TEXT("Campaigns"), Atlas, TC_Default, false, true);
 }
 
 UTexture2D* CloudTexture() {
@@ -1764,7 +1789,7 @@ int32 UAuthorCityCommandlet::Main(const FString&) {
         Assets.Add(Walls);
     }
     if (!Import(TEXT("Letters"), TC_Grayscale, true) ||
-        !Import(TEXT("Campaigns"), TC_Default) ||
+        !RegisterTexture(TEXT("Campaigns"), CampaignTexture()) ||
         !Import(TEXT("Grass_Color"), TC_Default) || !Import(TEXT("Grass_Normal"), TC_Normalmap) ||
         !Import(TEXT("Crags_Color"), TC_Default) || !Import(TEXT("Crags_Normal"), TC_Normalmap) ||
         !Import(TEXT("Foliage"), TC_Default) || !Import(TEXT("Foliage_Normal"), TC_Normalmap)) return 1;

@@ -1,14 +1,13 @@
 #include "Host/NSSpotify.h"
+#include "Host/NSPictures.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "TextureResource.h"
 
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
 #import <AppKit/AppKit.h>
 #import <Accelerate/Accelerate.h>
-#import <ImageIO/ImageIO.h>
 #import <CoreAudio/AudioHardware.h>
 #import <CoreAudio/AudioHardwareTapping.h>
 #import <CoreAudio/CATapDescription.h>
@@ -61,53 +60,7 @@ constexpr FourCharCode code(const char (&letters)[5]) {
     return FourCharCode(letters[0])<<24 | FourCharCode(letters[1])<<16 | FourCharCode(letters[2])<<8 | FourCharCode(letters[3]);
 }
 
-// The square middle of a picture at three sizes, the largest first, as the graphics chip wants it. Empty when it is none.
 constexpr int CoverSizes[]{128,64,32};
-std::vector<uint8> squares(NSData* data) {
-    std::vector<uint8> pixels;
-    if (!data.length) return pixels;
-    CGImageSourceRef const source=CGImageSourceCreateWithData((__bridge CFDataRef)data,nullptr);
-    if (!source) return pixels;
-    CGImageRef const image=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)@{
-        (__bridge NSString*)kCGImageSourceCreateThumbnailFromImageAlways:@YES,(__bridge NSString*)kCGImageSourceThumbnailMaxPixelSize:@256});
-    CFRelease(source);
-    if (!image) return pixels;
-    CGColorSpaceRef const space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    for (const int size:CoverSizes) {
-        const std::size_t from=pixels.size();
-        pixels.resize(from+size*size*4);
-        CGContextRef const paper=CGBitmapContextCreate(&pixels[from],size,size,8,size*4,space,uint32(kCGImageAlphaNoneSkipFirst)|uint32(kCGBitmapByteOrder32Little));
-        const double wide=CGImageGetWidth(image), tall=CGImageGetHeight(image), scale=size/std::min(wide,tall);
-        CGContextSetInterpolationQuality(paper,kCGInterpolationHigh);
-        CGContextDrawImage(paper,CGRectMake(.5*(size-wide*scale),.5*(size-tall*scale),wide*scale,tall*scale),image);
-        CGContextRelease(paper);
-        for (std::size_t i=from+3;i<pixels.size();i+=4) pixels[i]=255;
-    }
-    CGColorSpaceRelease(space);
-    CGImageRelease(image);
-    return pixels;
-}
-UTexture2D* texture(const std::vector<uint8>& pixels) {
-    constexpr int size=CoverSizes[0];
-    const uint8* from=pixels.data();
-    auto* const made=UTexture2D::CreateTransient(size,size,PF_B8G8R8A8,NAME_None,TConstArrayView64<uint8>(from,size*size*4));
-    for (const int smaller:CoverSizes) {
-        const int bytes=smaller*smaller*4;
-        if (smaller!=size) {
-            auto* const mip=new FTexture2DMipMap(smaller,smaller,1);
-            mip->BulkData.Lock(LOCK_READ_WRITE);
-            FMemory::Memcpy(mip->BulkData.Realloc(bytes),from,bytes);
-            mip->BulkData.Unlock();
-            made->GetPlatformData()->Mips.Add(mip);
-        }
-        from+=bytes;
-    }
-    made->Filter=TF_Trilinear;
-    made->AddressX=made->AddressY=TA_Clamp;
-    made->NeverStream=true;
-    made->UpdateResource();
-    return made;
-}
 
 // How loud the song is from its bass to its treble, from the last 43 ms. All on the queue of the tap, and kept nowhere.
 class Spectrum {
@@ -326,7 +279,9 @@ struct SpotifyLink : std::enable_shared_from_this<SpotifyLink> {
         quiet.timeoutIntervalForResource=15;
         NightspanSpotifyCover* const loader=[[NightspanSpotifyCover new] autorelease];
         loader->data=[NSMutableData new];
-        loader->done=[show](NSData* data) {show(squares(data));};
+        loader->done=[show](NSData* data) {
+            show(squarePixels({static_cast<const uint8*>(data.bytes),int32(data.length)},CoverSizes,false));
+        };
         NSURLSession* const session=[NSURLSession sessionWithConfiguration:quiet delegate:loader delegateQueue:nil];
         [[session dataTaskWithURL:url] resume];
         [session finishTasksAndInvalidate];
@@ -418,12 +373,12 @@ struct SpotifyLink : std::enable_shared_from_this<SpotifyLink> {
             // It joins the audio system with its first sound.
             if (!players.count) return later(1,tapping,[](SpotifyLink& link) {link.openTap();});
             CATapDescription* const what=[[[CATapDescription alloc] initStereoMixdownOfProcesses:players] autorelease];
-            what.name=@"Nightspan sound bars";
+            what.name=@"The Racing Project sound bars";
             what.privateTap=YES;
             what.muteBehavior=CATapUnmuted;
             if (AudioHardwareCreateProcessTap(what,&tap)!=noErr) return closeTap();
             NSDictionary* const parts=@{
-                @kAudioAggregateDeviceNameKey:@"Nightspan sound bars",
+                @kAudioAggregateDeviceNameKey:what.name,
                 @kAudioAggregateDeviceUIDKey:NSUUID.UUID.UUIDString,
                 @kAudioAggregateDeviceIsPrivateKey:@YES,
                 @kAudioAggregateDeviceTapAutoStartKey:@YES,
@@ -527,7 +482,7 @@ void SpotifyPlayer::update(Game& game,bool focus,bool automated) {
     if (music.phase!=Music::Ready) cover=pictures[1] ? std::optional(std::vector<uint8>{}) : std::nullopt;
     if (cover && (pictures[1] || !cover->empty())) {
         pictures[0]=pictures[1];
-        pictures[1].Reset(cover->empty() ? nullptr : texture(*cover));
+        pictures[1].Reset(squareTexture(*cover,CoverSizes));
         music.picture(pictures[1].IsValid());
     } else if (music.developed>=1) pictures[0].Reset();
     sent=int(std::lround(100*music.volume));

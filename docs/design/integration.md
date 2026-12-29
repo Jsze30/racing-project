@@ -2,7 +2,7 @@
 
 ## The two boundaries
 
-Nightspan is an Unreal Engine C++ project.
+The Racing Project uses Unreal Engine and C++.
 All game rules and source geometry live in the standard C++20 portion of its game module, under `Source/Nightspan/Drive`.
 The Unreal host owns engine types, presentation, player input, scene upload, asset authoring, hardware settings and packaging.
 A development tool can run exactly the same fixed-step code, city builders and draw data for measurement and inspection without an editor.

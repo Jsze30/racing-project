@@ -1,4 +1,4 @@
-# Nightspan driving audio
+# Driving audio in The Racing Project
 
 The driver should hear a tire begin to slide, a motor unload and the road open onto the harbor with the HUD hidden.
 Keep sound playback in the [Unreal host](README.md) and take timing, contact and drivetrain data from the same simulation that moves the vehicle.

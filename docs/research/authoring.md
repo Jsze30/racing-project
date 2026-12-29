@@ -1,6 +1,6 @@
 # Rebuilding city materials from source
 
-[The Mac build script](../../Tools/Build/mac.sh) builds the editor target, runs the [AuthorCity commandlet](../../Source/NightspanEditor/AuthorCityCommandlet.cpp) and then cooks and packages Nightspan.
+[The Mac build script](../../Tools/Build/mac.sh) builds the editor target, runs the [AuthorCity commandlet](../../Source/NightspanEditor/AuthorCityCommandlet.cpp) and then cooks and packages The Racing Project.
 The runtime builds Port Sable from the C++ road network, lots and vehicle geometry.
 The public checkout contains the generators and source art.
 The commandlet regenerates textures and materials under `/Game/Generated` before cooking.
@@ -25,7 +25,7 @@ The commandlet also loads the [letter mask](../sources/type.md), [advertising ar
 It checks texture compilation and builds one material per surface plus the low-beam light function.
 The runtime sets paint colors on vehicle geometry and uses the same finish on deployed aero parts.
 
-[DefaultEngine.ini](../../Config/DefaultEngine.ini) starts `/Engine/Maps/Entry` with Nightspan's game mode.
+[DefaultEngine.ini](../../Config/DefaultEngine.ini) starts `/Engine/Maps/Entry` with `NightspanGameMode`.
 [DefaultGame.ini](../../Config/DefaultGame.ini) cooks that map and the generated assets, and stages the audio and type directories.
 The game constructs streamed meshes as the driver moves through the city.
 

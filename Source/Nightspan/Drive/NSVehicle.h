@@ -295,7 +295,6 @@ struct Vehicle {
     int track=-1; // Which of the park's tracks carries it, metres along that and to the right of its middle.
     static constexpr int Cage=1000; // The walls and the roof of the park do, instead of a track.
     float trackAt=0,trackSide=0,trackLean=0;
-    float cling=0; // How firmly it holds on to a wall or a roof, from 0 to 1. Gas and speed build it up.
     V3 trackTurn{}; float trackGap=0; // What is left of the attitude and the height that it came down with.
     bool onLoop()const{return track>=0;}
     float speed()const{return onLoop() ? dot(velocity,body().x) : dot(velocity.xy(),dir(yaw));}
@@ -377,6 +376,7 @@ constexpr float WetGrip=.80f; // Share of dry grip left on soaked asphalt.
 // brakes with drag, and at full throttle after drag. A corner can also be banked,
 // with the slope falling toward its inside.
 float cornerLimit(const Spec& s,const Handling& handling,float speed,float wet,float slope=0);
+float bankedLock(float level,float banked,float slope,float speed);
 float brakeLimit(const Spec& s,const Handling& handling,float speed,float wet);
 float driveLimit(const Spec& s,const Handling& handling,float speed,float wet);
 // How far to turn the wheel for this share of cornerLimit(). All the way asks for more than the tires hold at speed.

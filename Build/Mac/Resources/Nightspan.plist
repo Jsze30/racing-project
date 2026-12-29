@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleName</key>
+    <string>The Racing Project</string>
     <key>CFBundleDisplayName</key>
-    <string>Nightspan</string>
+    <string>The Racing Project</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Connect to your phone as a controller and to friends who play on this Wi-Fi network.</string>
     <key>NSAppleEventsUsageDescription</key>

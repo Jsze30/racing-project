@@ -142,7 +142,7 @@ void parapet(Geo g,V2 outer,V2 inner,float low,float high,Mat wall,Mat coping,bo
 }
 
 enum class Item : std::uint8_t {Hut,Tank,Chillers,Ducts,Solar,Garden,Terrace,Helipad,Pool,Skylight,Greenhouse,Washing,Board,Letters,Mast,Dish,Silo,Crates,Vents};
-void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int detail);
+void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int detail,unsigned adSeed=0,int firstAd=0);
 void servicedRoof(Geo roof,V2 s,float room,Zone zone,const Kit& kit,Rng rng,int detail);
 
 // Miter the ledge corners so neither the soffits nor the coping overlap.
@@ -618,7 +618,7 @@ void lobby(Geo g,V2 size,Mat stone,RGB accent,const Lot& lot,int detail,
         if (bays.index(3)==0) {
             float y=(side==1 ? -1 : 1)*(width-.36f)*(.5f-1.5f/count);
             projection(wall,y,1.65f,.23f,.69f,3.97f,Seal);
-            wall.poster({.25f,y,2.33f},{0,-1,0},bays.index(8),1.53f,3.06f,4);
+            wall.poster({.25f,y,2.33f},{0,-1,0},campaignAt(lot.seed,side/2),1.53f,3.06f,4);
         }
     });
     float x=size.x*.5f,y=size.y*.5f;
@@ -2774,7 +2774,7 @@ std::string_view infillName(Zone zone,unsigned pick) {
 }
 
 // One piece of roof furniture in the middle of its own patch s, at most room high.
-void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int detail) {
+void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int detail,unsigned adSeed,int firstAd) {
     const bool near=!detail;
     switch (item) {
     case Item::Hut: {
@@ -2971,16 +2971,19 @@ void roofItem(Geo roof,Item item,V2 s,float room,const Kit& kit,Rng rng,int deta
     }
     case Item::Board: {
         const float h=std::min({room-.9f,s.y-.8f,6.4f}),z=.9f+h*.5f;
-        const int ad=rng.index(8);
         if (h<2.4f) return;
         constexpr RGB edges[]={0x6ce8ff,0x19deff,0x62ffea,0xff841f,0x3997ff,0xff458b,0xac53ff,0xffb13d};
-        for (int i=0;i<2;++i) for (float side:{0.f,Pi}) roof.local({},side).poster({.16f,(i-.5f)*h*.5f,z},RoomRead,(ad+i*3)%8,h*.5f-.08f,h,4.6f);
+        for (int i=0;i<2;++i) for (float side:{0.f,Pi}) {
+            const int ad=campaignAt(adSeed,firstAd+i+(side ? 2 : 0));
+            roof.local({},side).poster({.16f,(i-.5f)*h*.5f,z},RoomRead,ad,h*.5f-.08f,h,4.6f);
+        }
         if (!near) return;
+        const RGB light=edges[rng.index(int(std::size(edges)))];
         wrappedWalls(roof,{.26f,h+.3f},.75f,z+h*.5f+.15f,Seal);
         for (float side:{0.f,Pi}) {
             Geo face=roof.local({},side);
-            for (float edge:{-1.f,1.f}) cladding(face,.18f,0,h+.3f,z+edge*(h*.5f+.08f)-.06f,z+edge*(h*.5f+.08f)+.06f,lit(edges[ad],5));
-            footlight(face,.2f,0,h*.7f,.04f,edges[ad],.6f);
+            for (float edge:{-1.f,1.f}) cladding(face,.18f,0,h+.3f,z+edge*(h*.5f+.08f)-.06f,z+edge*(h*.5f+.08f)+.06f,lit(light,5));
+            footlight(face,.2f,0,h*.7f,.04f,light,.6f);
             roof.tube({0,(side ? .36f : -.36f)*h,0},{0,(side ? .36f : -.36f)*h,.8f},.1f,Flashing,4,false);
         }
         return;
@@ -3200,7 +3203,7 @@ void bladeSign(Geo wall,float y,float high,std::string_view word,const Kit& kit)
         blade.text({0,side*.14f,length-.76f-i*1.12f},{side,0,0},Up,word.substr(i,1),1,lit(kit.accent,5),.62f);
 }
 
-void infillWing(Geo g,const Wing& w,Zone zone,const Kit& kit,std::uint32_t seed,bool edge,bool summit,int detail) {
+void infillWing(Geo g,const Wing& w,Zone zone,const Kit& kit,std::uint32_t seed,bool edge,bool summit,int detail,int ad) {
     Geo at=g.local({w.at,0});
     Rng rng{mixBits(seed)};
     const bool office=kit.rooms.surface==OfficeTile,turn=w.size.x>w.size.y;
@@ -3274,7 +3277,7 @@ void infillWing(Geo g,const Wing& w,Zone zone,const Kit& kit,std::uint32_t seed,
         // One tall screen on the side of the building.
         const float h=std::min({(eaves-w.low)*.72f,width*1.1f,13.f}),y=width*(style&64 ? .2f : -.2f),z=eaves-1.2f;
         if (side!=screen) return;
-        wall.poster({.4f,y,z-h*.5f},RoomRead,int(style>>18)%8,h*.5f,h,3.2f);
+        wall.poster({.4f,y,z-h*.5f},RoomRead,ad,h*.5f,h,3.2f);
         if (!detail) projection(wall,y,h*.5f+.24f,.37f,z-h-.12f,z+.12f,Seal,false);
     });
     if (detail) return;
@@ -3373,6 +3376,8 @@ void infillGround(Geo g,const City& city,const Lot& lot,float high,const Kit& ki
     if (detail==2) return;
     if (detail) wrappedWalls(g,size,Footing,high,kit.wall);
     else walls(g,size,Footing,high,kit.wall);
+    // Count down from zero so near-only prints never move the upper signs.
+    int adSlot=0;
     elevations(g,size,[&](Geo flank,float width,int side) {
         // The parcel reaches a metre further at street level.
         Geo wall=side ? flank : flank.local({.98f,0,0});
@@ -3384,7 +3389,7 @@ void infillGround(Geo g,const City& city,const Lot& lot,float high,const Kit& ki
         const int bays=std::max(1,int(width/6.2f));
         for (int i=0;i<bays;++i) {
             const float bay=width/bays,y=(i+.5f-bays*.5f)*bay;
-            const int pick=rng.index(12),room=uses[rng.index(4)],ad=rng.index(8);
+            const int pick=rng.index(12),room=uses[rng.index(4)],flip=rng.index(2);
             Rng own{rng.next()}; // For what only the near building shows.
             const RGB lamp=rng.index(3) ? DoorLight : mixColor(kit.accent,0xffe2b8,.35f);
             const bool gate=pick<(works ? 6 : side==2 ? 5 : 2),window=!gate && pick<(side==0 ? 9 : 7);
@@ -3392,7 +3397,11 @@ void infillGround(Geo g,const City& city,const Lot& lot,float high,const Kit& ki
                 // A blind bay: bills on the wall, or a grille over the plant room.
                 if (detail) continue;
                 if (!works && pick==11) {
-                    for (float k:{-.5f,.5f}) wall.poster({.05f,y+k*1.36f,2.05f},RoomRead,(ad+(k>0 ? 3 : 0))%8,1.3f,2.5f,1.5f);
+                    adSlot-=2;
+                    for (int j=0;j<2;++j) {
+                        const int ad=campaignAt(lot.seed,adSlot+(j^flip));
+                        wall.poster({.05f,y+(j-.5f)*1.36f,2.05f},RoomRead,ad,1.3f,2.5f,1.5f);
+                    }
                     continue;
                 }
                 cladding(wall,.06f,y,2.6f,1.5f,2.9f,shade);
@@ -3510,7 +3519,7 @@ Stock stockOf(Zone zone) {
 }
 
 // Set the furniture out in files along the longer side of the open roof.
-void infillRoof(Geo g,const Wing& w,const Lot& lot,const Kit& kit,bool summit,Rng rng,int& spare,int detail) {
+void infillRoof(Geo g,const Wing& w,const Lot& lot,const Kit& kit,bool summit,Rng rng,int& spare,int detail,int& adSlot) {
     const Stock stock=stockOf(lot.zone);
     constexpr float reach[]={4.4f,3.8f,6.2f,6.4f,8.4f,7.f,7.f,11.f,9.f,7.f,8.f,6.4f,7.2f,0,3,3.6f,5.4f,6.6f,6.f};
     const bool turn=w.clear.x>w.clear.y;
@@ -3520,7 +3529,8 @@ void infillRoof(Geo g,const Wing& w,const Lot& lot,const Kit& kit,bool summit,Rn
     float from=-s.y*.5f;
     auto place=[&](Item item,V2 at,V2 patch) {
         const Rng own{rng.next()};
-        if (spare-->0) roofItem(roof.local({at,0}),item,patch,room,kit,own,detail);
+        if (spare-->0) roofItem(roof.local({at,0}),item,patch,room,kit,own,detail,lot.seed,adSlot);
+        if (item==Item::Board) adSlot+=4;
     };
     const float hand=rng.index(2) ? 1.f : -1.f;
     if (summit && rng.index(3)==0 && room>2 && lot.zone!=Zone::Highbank)
@@ -3549,11 +3559,14 @@ void servicedRoof(Geo roof,V2 s,float room,Zone zone,const Kit& kit,Rng rng,int 
     if (s.x>s.y) return servicedRoof(roof.local({},Pi*.5f),{s.y,s.x},room,zone,kit,rng,detail);
     if (detail==2 || s.x<2.6f || s.y<4.5f) return;
     const Stock stock=stockOf(zone);
+    const unsigned adSeed=rng.seed;
+    int adSlot=0;
     const float end=rng.index(2) ? 1.f : -1.f,hand=rng.index(2) ? 1.f : -1.f,half=s.y*.5f;
     // From the end with the machines on.
     auto place=[&](Item item,float x,float from,float to,float width,float yaw=0) {
         const Rng own{rng.next()};
-        roofItem(roof.local({x,end*(from+to)*.5f-end*half,0},yaw),item,{width,to-from},room,kit,own,detail);
+        roofItem(roof.local({x,end*(from+to)*.5f-end*half,0},yaw),item,{width,to-from},room,kit,own,detail,adSeed,adSlot);
+        if (item==Item::Board) adSlot+=4;
     };
     auto tenants=[&](float x,float from,float width) {
         unsigned next=rng.next();
@@ -3621,6 +3634,8 @@ void infill(Geo g,const City& city,const Lot& lot,int detail) {
         }
     }
 
+    // Reserve a screen per wing before allocating the four faces of each roof board.
+    int adSlot=int(wings.size());
     // From afar only the two largest wings stand out.
     std::array<int,2> big{-1,-1};
     auto volume=[&](int i) {const Wing& w=wings[i]; return w.size.x*w.size.y*(w.high-w.low);};
@@ -3640,10 +3655,11 @@ void infill(Geo g,const City& city,const Lot& lot,int detail) {
         }
         if (w.high>w.low && (detail<2 || i==big[0] || i==big[1])) {
             if (detail==2) w.low=std::min(w.low,w.low==foot ? Footing : w.low);
-            infillWing(g,w,lot.zone,look,mixBits(seed+unsigned(i)),(edges && (summit || own.index(3)==0)) && (detail<2 || summit),summit,detail);
+            infillWing(g,w,lot.zone,look,mixBits(seed+unsigned(i)),(edges && (summit || own.index(3)==0)) && (detail<2 || summit),
+                       summit,detail,campaignAt(lot.seed,i));
         }
         if (detail==2 || w.top!=Top::Flat || w.clear.x<2.8f || w.clear.y<2.8f) continue;
-        infillRoof(g,w,lot,look,summit,own,spare,detail);
+        infillRoof(g,w,lot,look,summit,own,spare,detail,adSlot);
     }
 }
 
