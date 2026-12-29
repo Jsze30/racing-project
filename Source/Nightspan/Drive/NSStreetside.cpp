@@ -720,19 +720,20 @@ namespace {
 
 // Everything that already stands or drives near the houses, by map cell.
 class Taken {
-    struct Box {Footprint f; float margin;};
+    struct Box {Footprint f; float margin,round;}; // Nothing of it lies further than this from its middle.
     std::unordered_map<int,std::vector<Box>> cells;
 public:
     void add(const Footprint& f,float margin) {
         const float reach=.5f*len(f.size)+margin+Deepest;
         for (int y=cellCoord(f.base.y-reach);y<=cellCoord(f.base.y+reach);++y)
-            for (int x=cellCoord(f.base.x-reach);x<=cellCoord(f.base.x+reach);++x) cells[cellKey(x,y)].push_back({f,margin});
+            for (int x=cellCoord(f.base.x-reach);x<=cellCoord(f.base.x+reach);++x) cells[cellKey(x,y)].push_back({f,margin,reach-Deepest+margin+.1f});
     }
     // How far one gets from a point in a direction, before the first of them.
     float ahead(V3 from,V2 way,float reach) const {
         const auto near=cells.find(cellKey(cellCoord(from.x),cellCoord(from.y)));
         if (near==cells.end()) return reach;
         for (const Box& box:near->second) {
+            if (const float far=reach+box.round; len2(box.f.base.xy()-from.xy())>far*far) continue;
             if (box.f.base.z>from.z+4 || box.f.base.z+std::max(box.f.height,.5f)<from.z-1) continue;
             const V2 at=rotate(from.xy()-box.f.base.xy(),-box.f.yaw),d=rotate(way,-box.f.yaw),h=box.f.size*.5f+V2{box.margin,box.margin};
             float enter=0,leave=reach;

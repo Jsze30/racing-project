@@ -881,6 +881,8 @@ struct OpenLot {
     Zone zone;
     std::vector<Footprint> built{};
     std::vector<westside::Lane> lanes{};
+    struct Way {V2 a,d; float half;};
+    std::vector<Way> streets{};
     bool shore=false,graded=false;
     OpenLot(const City& all,const Cell& cell,Zone kind) : city(all),lo{cell.x*CellSize,cell.y*CellSize},zone(kind),graded(gradedDistrict(cell)) {
         const V2 middle=lo+V2{CellSize,CellSize}*.5f;
@@ -912,8 +914,16 @@ struct OpenLot {
             lanes.push_back(lane);
             break;
         }
+        for (int i=0;i<9;++i) if (const auto it=city.nearby.find(cellKey(cell.x+i%3-1,cell.y+i/3-1)); it!=city.nearby.end()) for (const Span span:it->second) {
+            const Road& road=city.roads[std::size_t(span.road)];
+            const V2 a=road.path[std::size_t(span.segment)].xy(),d=road.path[std::size_t(span.segment)+1].xy()-a;
+            const Way street{a,d,road.halfWidth};
+            if (away(street,middle)>CellSize*.71f+21) continue;
+            if (std::ranges::none_of(streets,[&](const Way& s) {return len2(s.a-a)+len2(s.d-d)==0;})) streets.push_back(street);
+        }
         for (int y=-1;y<=9;++y) for (int x=-1;x<=9;++x) shore=shore || waterAt(lo+V2{float(x),float(y)}*16);
     }
+    static float away(const Way& s,V2 q) {return len(q-s.a-s.d*sat(dot(q-s.a,s.d)/std::max(1e-6f,len2(s.d))))-s.half;}
     static float beyond(const Footprint& f,V2 q) {
         const V2 d=rotate(q-f.base.xy(),-f.yaw),off{std::abs(d.x)-f.size.x*.5f,std::abs(d.y)-f.size.y*.5f};
         return std::max(off.x,off.y)<0 ? std::max(off.x,off.y) : len(V2{std::max(0.f,off.x),std::max(0.f,off.y)});
@@ -941,8 +951,11 @@ struct OpenLot {
             const V2 a=lane.path[std::size_t(i)-1],d=lane.path[std::size_t(i)]-a;
             room=std::min(room,len(q-a-d*sat(dot(q-a,d)/len2(d)))-lane.half-lane.verge-1.5f);
         }
-        const Hit street=city.sample({q,land});
-        if (street.valid() && std::abs(street.p.z-land)<3) room=std::min(room,street.distance-street.halfWidth-5.5f);
+        // Asking the city is slow, and only a street this close can take room.
+        if (std::ranges::any_of(streets,[&](const Way& s) {return away(s,q)<std::max(room,0.f)+12;})) {
+            const Hit street=city.sample({q,land});
+            if (street.valid() && std::abs(street.p.z-land)<3) room=std::min(room,street.distance-street.halfWidth-5.5f);
+        }
         if (shore) for (int i=0;i<8;++i) for (float r=1.5f;r<room+2.5f;r+=1.5f) if (waterAt(q+dir(Tau*float(i)/8)*r)) {room=r-2.5f; break;}
         return room;
     }
