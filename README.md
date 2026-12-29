@@ -104,7 +104,7 @@ Mint arrows on the road mark your line.
 The top left corner shows the next turn or the next gate and how far away it is.
 The translucent course map turns with your vehicle and shows the way to the next gate in yellow, the gates behind you in mint and all eight rivals.
 A shortcut beside the road never pays.
-If your whole car leaves the road and saves distance, the time a good driver needs on the road counts, and the clock shows what was added as **Cut**.
+If your whole car leaves the road and saves distance, the time you would have needed on the road counts, plus up to a second, and the clock shows what was added as **Cut**.
 Running wide or being pushed off adds nothing.
 Rivals start straight ahead in their own lane and move to the racing line once the field has stretched.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
