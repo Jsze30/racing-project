@@ -1463,6 +1463,7 @@ static void catchCurbs(Vehicle& v, const Spec& s, const City& city, float dt) {
         v.rollRate = lean + tip;
         v.heaveRate += .5f * s.track * std::abs(tip);
         v.damage.bend(i, knock.closing, v.crashScale);
+        v.wreck.curb(knock.closing);
     }
 }
 

@@ -1433,7 +1433,7 @@ MusicPlace musicPlace(const Canvas& c, const Game& game) {
 
 void drive(Canvas& c, const Game& game) {
     const V2 inset{c.width*.05f,c.height*.05f};
-    const bool instruments = game.screen == Screen::Drive && game.hud;
+    const bool instruments = game.screen == Screen::Drive && game.hud && !game.player.wreck.out(); // Nothing covers the wreck.
     const Spawn& garage = game.city->garage;
     const auto key = [&](Action command) { return std::string(game.key(command,Keys::Road)); };
     const bool inBay = game.player.road == garage.road;

@@ -670,6 +670,7 @@ void Game::setVehicle(Model model, Spawn spawn) {
     if (spawn.road >= 0) lastRoad = spawn;
     bearing = spawn.yaw;
     accumulator = 0;
+    reel = {};
     traffic.clearAt(spawn.p, spawnClearRadius);
     ++room.cuts;
     if (race.company) for (auto& rival:race.rivals) rival.solid=!rival.remote();
@@ -1464,7 +1465,11 @@ void Game::advance(float delta, Controls raw) {
                 continue;
             }
         }
-        if (!raw.reset) {
+        if (!race.active) player.wreck={}; // The event can end while it lies there, with the room or for everybody.
+        if (player.wreck.out()) {
+            resetTime = 0;
+            needResetRelease |= raw.reset; // It is on its way back already.
+        } else if (!raw.reset) {
             resetTime = 0;
             needResetRelease = false;
         } else if (!needResetRelease) {
@@ -1478,7 +1483,8 @@ void Game::advance(float delta, Controls raw) {
             filtered={};
             advanceOverboard(player,FixedDt,race.active ? 1.f : Sinking);
         } else {
-            sampleControls(*this, raw, brakeTap);
+            if (player.wreck.out()) filtered={.brake=.5f,.analog=true}; // Nobody drives a wreck.
+            else sampleControls(*this, raw, brakeTap);
             if (player.freeMotion()) advanceFlight(player,*city,filtered,FixedDt);
             else {
                 integrateVehicle(player, filtered, *city, FixedDt, weather.wet, grounded());
@@ -1496,6 +1502,11 @@ void Game::advance(float delta, Controls raw) {
                 raceStep(FixedDt);
                 // In an event a crash costs everyone only the time it takes. The rest is for the eye.
                 player.damage.restoreDrive();
+                if (race.finished() || race.cut.home>0) player.wreck={.count=player.wreck.count};
+                else if (wreckStep(player,race.player.distance,player.wreck.shielded() && crowded(player),FixedDt)) {
+                    raceRecover();
+                    return;
+                }
             } else if (room.together()) raceContacts(from,FixedDt);
             else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
             if (racing && race.finished()) rig.side = openSide(*this);
@@ -1510,7 +1521,7 @@ void Game::advance(float delta, Controls raw) {
                 const bool expired=player.tumbling ? player.freeTime>5.5f :
                     player.freeTime>7.f && (player.heave<=0 || len2(chartBounds(player.p.xy())-player.p.xy())>0);
                 // Whoever pulls the gas anew does not want to wait.
-                if (!race.caughtOut() && (rider.off() ? rider.done(race.active) || (rider.time>.6f && (raw.reset || (rider.free && raw.throttle>.5f)))
+                if (!race.caughtOut() && !player.wreck.out() && (rider.off() ? rider.done(race.active) || (rider.time>.6f && (raw.reset || (rider.free && raw.throttle>.5f)))
                                 : player.restTime>.65f || expired)) {
                     if (race.active) raceRecover(); else recoverUpright(*this);
                     needResetRelease |= raw.reset;
@@ -1566,7 +1577,7 @@ void Game::advance(float delta, Controls raw) {
                 if (view!=View::Chase || filtered.lookBack) rig.cut=true;
                 filtered={};
             }
-            if (player.waterTime>=(race.active || raw.reset ? 1.f : Sinking)-1.e-5f || player.heave < -1.55f) {
+            if (!player.wreck.out() && (player.waterTime>=(race.active || raw.reset ? 1.f : Sinking)-1.e-5f || player.heave < -1.55f)) {
                 if (race.active) {raceRecover();return;}
                 const bool dock = byDock(player.p);
                 setVehicle(player.model, dock ? GaragePads[DockPad].parked() : findSpawn(*this, lastRoad.p.xy(), lastRoad.road, true));
@@ -1578,6 +1589,15 @@ void Game::advance(float delta, Controls raw) {
             ++emergencyResets;
             if (race.active) raceRecover(); else recoverUpright(*this);
             return;
+        }
+        if (player.wreck.out()) {
+            film();
+            const bool begin=player.wreck.time<=0;
+            rig.followWreck(visible(),*city,begin,FixedDt);
+            if (begin) lastLens=rig.lens;
+            lastView=View::Chase;
+            vibration.feel(player,previous);
+            continue;
         }
         if (player.overboard) {
             // A cockpit or bumper would disappear below the surface. Take
@@ -2962,8 +2982,37 @@ void Game::roomAction(Action command) {
     }
 }
 
+const Game::Reel::Step* Game::Reel::at(float since,float& part) const {
+    if (steps.empty()) return nullptr;
+    const float place=std::max(0.f,since/FixedDt);
+    const auto next=std::min(std::size_t(place)+1,steps.size()-1);
+    part=next ? std::min(1.f,place-float(next-1)) : 1.f;
+    return &steps[next];
+}
+
+const Game::Reel::Step* Game::scene(float& part) const {
+    if (!player.wreck.out() || !race.active) return nullptr;
+    return reel.at(Wreck::Slow*(player.wreck.time-FixedDt+float(accumulator)),part);
+}
+
+void Game::film() {
+    // The rest happens too late to be seen.
+    if (reel.steps.size()>std::size_t(Wreck::Slow*Wreck::Scene/FixedDt)+3) return;
+    if (reel.steps.empty()) reel.middle=player.p;
+    auto& step=reel.steps.emplace_back();
+    step.player=player;
+    for (std::size_t i=0;i<race.opponents();++i) step.rivals[i]=race.rivals[i].car;
+    for (const TrafficCar& car:traffic.cars) if (len2(car.p-reel.middle)<Reel::Near*Reel::Near) step.cars.push_back(car);
+}
+
 Vehicle Game::visibleRival(int index)const {
     const Race::Rival& r=race.rivals[index];
+    float part=0;
+    if (const auto* step=scene(part)) {
+        const Vehicle& then=step->rivals[std::size_t(index)];
+        if (then.model!=r.car.model) return r.car;
+        return interpolateCar(step==&reel.steps.front() ? then : (step-1)->rivals[std::size_t(index)],then,part);
+    }
     return interpolateCar(r.previous,r.car,sat(float(accumulator/FixedDt)));
 }
 
@@ -2987,7 +3036,15 @@ std::pair<V3,V3> Game::sightOf(int index) const {
 
 Traffic Game::visibleTraffic() const {
     Traffic shown=traffic;
-    const float f=sat(float(accumulator/FixedDt));
+    float f=sat(float(accumulator/FixedDt)),part=0;
+    if (const auto* step=scene(part)) {
+        // Whoever has come here since then belongs to the race, not to the picture.
+        std::erase_if(shown.cars,[&](const TrafficCar& car) {
+            return len2(car.p-reel.middle)<Reel::Near*Reel::Near || std::ranges::any_of(step->cars,[&](const TrafficCar& old) {return old.id==car.id;});
+        });
+        shown.cars.insert(shown.cars.begin(),step->cars.begin(),step->cars.end());
+        f=part;
+    }
     for (TrafficCar& car:shown.cars) {
         const auto& before=car.previous;
         car.p=lerp(before.p,car.p,f);
@@ -3096,7 +3153,10 @@ Vehicle Game::visible() const {
         integrateVehicle(preview, {}, *city, FixedDt, weather.wet);
         return preview;
     }
-    Vehicle viewCar = interpolateCar(previous, player, sat(float(accumulator / FixedDt)));
+    float part = 0;
+    const auto* step = scene(part);
+    Vehicle viewCar = step ? interpolateCar(step == &reel.steps.front() ? step->player : (step-1)->player, step->player, part)
+                           : interpolateCar(previous, player, sat(float(accumulator / FixedDt)));
     // Fork, bars, front wheel and both wrists must share one pose. Never put
     // the visual damping in the tire solver or in the input path.
     if (spec(viewCar.model).bike && !viewCar.rider.off()) viewCar.wheels[0].steer = viewCar.columnAngle;

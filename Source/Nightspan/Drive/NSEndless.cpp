@@ -65,7 +65,7 @@ void Game::endlessStep() {
     if (!race.endless()) return;
     const bool look=int(race.elapsed*2)!=int((race.elapsed-FixedDt)*2); // Looking for a street costs too much to do on every step.
     if (race.mode==Race::Mode::Escape) {
-        if (race.clock()>0 && len2(player.velocity.xy())<Race::Idle*Race::Idle) race.still+=FixedDt; // Nobody sits the time out in a corner.
+        if (race.clock()>0 && !player.wreck.out() && len2(player.velocity.xy())<Race::Idle*Race::Idle) race.still+=FixedDt; // Nobody sits the time out in a corner.
         if (look && race.pack<int(race.rivals.size()) && race.clock()>=Race::Relief*float(race.pack)) race.pack+=deploy(*this,race.rivals[race.pack],230);
         const auto near=[&](const Race::Rival& r) {return r.here ? len2(r.car.p-player.p) : 1.e12f;};
         // The instruments follow the closest hunter, and stay with it until another one is clearly closer.

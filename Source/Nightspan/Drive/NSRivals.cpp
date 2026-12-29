@@ -958,6 +958,11 @@ V2 axleChord(const City& city,const Course& course,const Groove& groove,float s,
     return at(s+reach)-at(s-reach);
 }
 
+// How the drivers of a level go for another car: the seconds they leave everybody alone after it, how good the moment has to be,
+// from 0 to 1, and how much faster than the car in front they run into it, in m/s. Rookies never do.
+struct Temper {float rest,moment,tap;};
+constexpr std::array<Temper,Race::levels.size()> tempers{{{0,1,0},{45,.35f,2},{36,.45f,2.5f},{29,.5f,3},{23,.55f,3.5f},{18,.6f,4},{15,.65f,4.5f},{12,.7f,5}}};
+
 // Predict the usable lane and following speed before moving anyone. A car
 // already alongside owns its strip of road until both bumpers have cleared.
 Step plan(const Game& game,const Course& course,const Groove& groove,const Runout& runout,Race::Rival& rival,
@@ -1127,6 +1132,66 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     struct Racer {float gap,place,speed,length,width,body,slide=0;const Step* step=nullptr;}; // Body: how near our middle may come to theirs.
     thread_local std::vector<Racer> company;
     company.clear();
+    // Go for whoever is about to take our place, or whose place we want, where it pays and we can still make the bend.
+    using Attack=Race::Rival::Attack;
+    const Temper& temper=tempers[level];
+    struct {int who=Race::Rival::Nobody;const Vehicle* car=nullptr;float gap=0,place=0,along=0,halves=0,widths=0;} prey;
+    struct {float brakes=1e6f,metres=1e6f,pace=1e6f,way=0;} turn; // The next bend: metres to the brakes and to the bend, the speed there, and to which side.
+    rival.rest=std::max(0.f,rival.rest-dt);
+    const auto leave=[&] {rival.attack=Attack::None;rival.attacking=0;rival.rest=temper.rest*(1.f+.03f*float(&rival-game.race.rivals.data()));}; // The target stays known until then.
+    const auto across=[&] {return prey.place-shift(prey.gap)-rival.offset;};
+    if (temper.rest>0 && !finished && !launching && !s.bike && rival.loose<=0 && !rival.car.wreck.safe() && v>15.f && distance>groove.straight+80.f && !course.jump && (rival.attack!=Attack::None || rival.rest<=0)) {
+        const V2 forward=unit(playerAxis.tangent.xy()),delta=(game.player.p-playerAxis.p).xy();
+        const Vehicle& car=game.player;
+        const Spec& shape=spec(car.model);
+        const V2 travel=car.velocity.xy();
+        // Leave alone who has crashed, slides, is out of the race, or was in somebody's way just now.
+        bool open=game.race.player.finish<=0 && !shape.bike && !car.wreck.safe() && (car.clean>2.f || rival.attack!=Attack::None) && !car.overboard && !car.freeMotion() && std::abs(playerAt-distance)<40.f &&
+            std::abs(car.p.z-rival.car.p.z)<2.f && len(travel)>12.f && dot(unit(travel),dir(car.yaw))>.94f;
+        for (const auto& other:game.race.rivals)
+            open=open && (&other==&rival || other.target!=Race::Rival::Player || other.loose>0 || !other.racing() || (other.attack==Attack::None && other.rest<.6f*temper.rest));
+        for (const Hazard& danger:hazards) open=open && (danger.gap<-15.f || danger.gap>20.f+2.5f*std::max(5.f,v-danger.along));
+        if (open) prey={Race::Rival::Player,&car,gapTo(playerAt+dot(forward,delta)),cross(forward,delta),dot(forward,travel),.5f*(s.length+shape.length),.5f*(s.width+shape.width)};
+        if (open) for (int i=0;i<Farthest && float(i)*groove.step<3.5f*v;++i) {
+            const auto& point=groove.points[groove.index(cellHere+i)];
+            if (point.pace<=0 || point.pace>.9f*v) continue;
+            const float until=float(i)*groove.step-(v*v-point.pace*point.pace)/(2.f*racing);
+            if (until<turn.brakes) turn={until,float(i)*groove.step,point.pace,std::copysign(1.f,curve(point,line,0))};
+        }
+    }
+    if (!prey.car) {
+        if (rival.attack!=Attack::None) leave();
+        else if (rival.rest<=0) rival.target=Race::Rival::Nobody;
+    } else {
+        const float away=across(),apart=std::abs(away),way=std::copysign(1.f,away),closing=prey.along-v,bumper=std::abs(prey.gap)-prey.halves;
+        const float wall=smooth(2.5f,.8f,away>0 ? now.high-prey.place : prey.place-now.low),empty=smooth(.3f,.05f,prey.car->nitro);
+        const float slow=smooth(.67f,.35f,turn.pace/v); // How much of the speed the bend takes.
+        const float grown=grip.spare(way,v,curve(now,line,rival.offset),now.fall(rival.offset),now.crest);
+        const bool retreat=(away>0 ? rival.offset-now.low : now.high-rival.offset)>.4f && grown>3.f;
+        if (rival.attack==Attack::None) {
+            float best=temper.moment;
+            const auto weigh=[&](Attack kind,float moment) {if (moment>=best) {best=moment;rival.attack=kind;rival.target=prey.who;rival.attacking=0;}};
+            // They come up beside our line and are not there yet: shut the door.
+            if (const float time=bumper/std::max(.1f,closing); prey.gap<0 && bumper>.5f*s.length && bumper<12.f && closing>1.f && time>.6f && time<2.4f &&
+                apart>.5f*prey.widths && apart<prey.widths+2.2f && apart<3.f*time+.5f && retreat)
+                weigh(Attack::Close,.55f+.2f*smooth(1.f,5.f,closing)+.15f*wall+.15f*empty);
+            // Side by side where the bend begins, and they have the outside or a wall there: lean on them.
+            if (std::abs(prey.gap)<.7f*prey.halves && apart>.9f*prey.widths && apart<prey.widths+1.6f && turn.brakes<.9f*v && turn.metres>10.f && turn.pace<.8f*v &&
+                (turn.way*away<0 || wall>.5f) && retreat)
+                weigh(Attack::Lean,.5f+.2f*slow+.2f*wall+.15f*empty+(prey.gap>0 ? .1f : 0.f));
+            // Right behind them before a slow bend: brake a little later than they do.
+            if (prey.gap>0 && bumper>1.f && bumper<8.f && apart<.6f*prey.widths && turn.pace<.67f*v && turn.brakes<.35f*v && turn.metres>25.f && closing<2.f && closing>-temper.tap)
+                weigh(Attack::Tap,.45f+.3f*slow+.15f*wall+.15f*empty);
+        } else {
+            rival.attacking+=dt;
+            const bool hit=rival.touched && rival.attacking>.1f;
+            if (rival.attacking>2.5f || grown<1.f ||
+                (rival.attack==Attack::Close && (prey.gap>-.8f*prey.halves || bumper>14.f || (rival.attacking>.6f && closing<-1.f) || hit)) ||
+                (rival.attack==Attack::Lean && (std::abs(prey.gap)>1.1f*prey.halves || apart>prey.widths+2.2f || (hit && rival.attacking>1.f))) ||
+                (rival.attack==Attack::Tap && (hit || prey.gap<.5f*prey.halves || bumper>11.f || apart>prey.widths || turn.metres<15.f))) leave();
+        }
+    }
+    const bool hunting=rival.attack!=Attack::None;
     const auto consider=[&](float gap,float place,float otherSpeed,float length,float width,bool driver,bool stopped=false) {
         const float lateral=place-shift(gap),merged=clamp(place,-tight,tight)-shift(gap);
         const float reach=.5f*(s.length+length)+.75f+turnGap;
@@ -1228,6 +1293,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             const float free=gap-.5f*(s.length+along*shape.length+sideways*shape.width);
             if (gap>0 && free<stander.room) stander={free,lateral,contact};
         } else {
+            if (hunting && &player==prey.car) return; // No distance to keep from the one we go for.
             const std::size_t known=company.size();
             consider(gap,lateral,dot(forward,player.velocity.xy()),along*shape.length+sideways*shape.width,width,true,stopped);
             if (company.size()>known) company.back().slide=cross(forward,player.velocity.xy());
@@ -1263,6 +1329,22 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     if (std::max(left,low)<=std::min(rightEdge,high)) goal=clamp(goal,std::max(left,low),std::min(rightEdge,high));
     else goal=clamp(rival.offset,low,high);
     if (stretched<=0 && launching) goal=clamp(rival.offset,low,high);
+    if (hunting) {
+        const float away=across(),way=std::copysign(1.f,away),theirs=rival.offset+away;
+        constexpr float Shown=.6f; // Nobody is hit before they could see it coming for that long.
+        // In front of them, half a metre into their side, or into one corner of their tail.
+        const float aim=rival.attack==Attack::Close ? theirs : rival.attack==Attack::Lean ?
+            theirs-way*(prey.widths+(rival.attacking<Shown ? .1f : -.5f*sat((rival.attacking-Shown)/.4f))) : theirs-way*.25f*spec(prey.car->model).width;
+        const float from=std::max(left,low),to=std::min(rightEdge,high);
+        if (from>to || std::abs(clamp(aim,from,to)-aim)>.6f) leave(); // Somebody else is there, or the road ends.
+        else {
+            goal=clamp(aim,from,to);
+            if (rival.attack==Attack::Tap && target>=cruise-.01f) {
+                const float bumper=std::max(0.f,prey.gap-prey.halves-.1f),unseen=Shown-rival.attacking;
+                target=std::min(1.07f*cruise,prey.along+(unseen>0 ? std::min(temper.tap,bumper/unseen) : temper.tap));
+            }
+        }
+    }
     // Whoever is behind gives way when the road ahead is too narrow for both.
     if (beside<1e5f) target=std::min(target,std::max(2.f,beside-std::min(3.f,.25f*beside)));
     // Until we are clear of someone who stands there, be able to stop. Wait while another car holds the open side.
@@ -1905,6 +1987,44 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
 
 } // namespace
 
+// A car that a hit has thrown off its line slides like the player's own. Its driver only brakes and steers against it,
+// and takes up the race again from wherever the car points along the road.
+void regain(Game& game,Race::Rival& rival,float dt) {
+    constexpr float Longest=4;
+    const City& city=*game.city;
+    const Course& course=city.courses[game.race.course];
+    Vehicle& car=rival.car;
+    const Spec& s=spec(car.model);
+    const V3 from=car.p;
+    Hit axis=axisAt(city,course,rival.progress.distance);
+    const auto away=[&](float aside) {return wrapAngle(heading(axis.tangent.xy())+aside-car.yaw);};
+    const float edge=.7f*room(axis,s),turn=away(clamp(.05f*(clamp(rival.offset,-edge,edge)-rival.offset),-.3f,.3f)),speed=car.speed();
+    Controls controls;
+    controls.steer=clamp(2.f*turn-.4f*car.yawRate,-1.f,1.f);
+    if (std::abs(speed)<4.f && std::abs(turn)>.3f) controls.throttle=.6f; // Come round.
+    else if (std::abs(turn)>.3f || std::abs(rival.offset)>axis.halfWidth) controls.brake=.7f; // Else lifting is enough, and leaves the tires for steering.
+    integrateVehicle(car,controls,city,dt,game.weather.wet);
+    constrainVehicle(car,city,from,dt,&game.traffic.broken);
+    for (int i=0;i<3;++i) {
+        rival.progress.distance+=clamp(dot(unit(axis.tangent.xy()),(car.p-axis.p).xy()),-5.f,5.f);
+        axis=axisAt(city,course,rival.progress.distance);
+    }
+    const V2 along=unit(axis.tangent.xy());
+    rival.offset=cross(along,(car.p-axis.p).xy());
+    rival.speed=std::max(0.f,dot(along,car.velocity.xy()));
+    rival.remainder=0;
+    rival.loose+=dt;
+    if (car.freeMotion() || car.overboard) return;
+    const bool inside=std::abs(rival.offset)<axis.halfWidth && std::abs(car.p.z-axis.p.z)<3.f;
+    if (inside && rival.loose>.2f && std::abs(away(0))<.15f && std::abs(car.yawRate)<.6f && std::abs(cross(along,car.velocity.xy()))<1.5f) rival.loose=0;
+    else if (rival.loose>Longest) {
+        rival.loose=0;
+        if (inside && std::abs(away(0))<.5f) return;
+        rival.speed=0;
+        rival.blocked=3.f-.5f*dt; // recoverRival() puts it back on the road at once.
+    }
+}
+
 // How far left and right of the middle the computer drivers use the road there.
 V2 rivalRoom(const Course& course,bool bike,float distance) {
     const Groove& groove=grooveFor(course,bike);
@@ -1976,7 +2096,7 @@ void advanceRivals(Game& game,float dt) {
     for (const auto& rival:race.rivals)
         if (rival.remote() && rival.here && (rival.progress.finish>0 || !rival.racing())) parkCar(rival.car); // Home, or not in the race at all.
     const auto driving=[&](const Race::Rival& r) {
-        return r.here && !r.remote() && !r.car.freeMotion() && !r.car.overboard && race.elapsed>=r.reaction &&
+        return r.here && !r.remote() && !r.car.freeMotion() && !r.car.overboard && r.loose<=0 && !r.car.wreck.out() && race.elapsed>=r.reaction &&
             (!course.jump || r.progress.distance<course.jumpLip || r.progress.launched);
     };
     for (std::size_t i=0;i<race.rivals.size();++i) {

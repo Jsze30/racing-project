@@ -257,6 +257,36 @@ struct Rider {
     bool loose()const{return off() || foot!=0 || len2(sway)>0;} // Not in the usual pose.
     bool done(bool hurry)const{return rest>(hurry ? .3f : .6f) || time>(hurry ? 1.6f : 3.f);} // Time to get back on.
 };
+// A crash that takes a vehicle out of a race or Chase, by one rule for the player, friends and computer drivers.
+// Until then it drives as new: dents only show, and are gone when it is back on the road.
+struct Wreck {
+    static constexpr float Blow=Damage::Lasting; // The speed one crash has to take from it, in m/s.
+    static constexpr float Scene=1.5f;   // Seconds from the crash until it is back on the road.
+    static constexpr float Shield=2.f;  // Seconds it flashes there. Nothing hits it, and it hits nothing.
+    static constexpr float Carry=.6f;   // How much of its speed before the crash it has again, if the next corner allows that.
+    static constexpr float Slow=.4f;   // The pace of the player's own view of it.
+    static constexpr float Blame=2.f;   // Seconds in which a touch by another racer still is the cause.
+    static constexpr float Curb=6.f;    // The sideways speed into a curb that ends it, in m/s, but only if
+    static constexpr float Shoved=1.f;  // another racer pushed it there within so many seconds.
+    enum : int { Nobody=-2, Player=-1 }; // Who did it. Every other number is a place in Race::rivals.
+    float time=-1;   // Since the crash. Below zero while it drives.
+    float shield=0;  // Seconds of flashing left.
+    float speed=0;   // Before the crash.
+    float place=0;   // The distance on the course where it happened.
+    float blow=0;    // The speed that the crash of this moment has taken so far.
+    float touched=60;// Seconds since another racer last hit it, and who that was.
+    int by=Nobody;
+    int count=0;     // In this event.
+    bool out() const {return time>=0;}
+    bool shielded() const {return shield>0;}
+    bool drawn() const {return std::fmod(shield,.25f)<.15f;} // It flashes four times a second.
+    bool safe() const {return out() || shielded();} // Cannot be caught, nor wrecked again.
+    float back() const {return out() ? Scene-time : 0.f;} // Seconds until it is on the road again.
+    int cause() const {return touched<Blame ? by : int(Nobody);}
+    void hit(float delta,float closing,float slide,int who); // One contact, on the car that takes it. NSCollision.cpp
+    void curb(float into) {if (touched<Shoved && into>=Curb) blow=std::max(blow,Blow);}
+    float carried(float most) const {return std::min(Carry*speed,most);} // The speed to go on with, below what the way ahead allows.
+};
 struct TrafficCar;
 // The outside of a vehicle as a map of its upper and lower side, seen from above. Each cell already reaches a hand's
 // breadth further than the metal, about as far as the skin lies from a joint.
@@ -338,6 +368,7 @@ struct Vehicle {
     bool turned=false; // The driver has turned it by hand in this flight.
     bool aimedJump=false; // A powered transfer has to reach a fixed stretch of motorway.
     V3 angularMomentum{};
+    Wreck wreck{}; // Only in a race or Chase.
     Rider rider{}; // A motorcycle that tumbles or falls into the water has lost them.
     bool spilled() const {return tumbling && !(rider.off() ? rider.done(true) : restTime>.3f || freeTime>5.5f);} // Still sliding or rolling, so nobody can drive on.
     bool freeMotion() const {return freeTime>=0;}
@@ -368,6 +399,9 @@ constexpr float JumpGravity=2.4f*Gravity; // Cars and bikes after takeoff, befor
 void beginFlight(Vehicle& v,const Vehicle& previous,const City& city);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 void catchNet(Vehicle& v,V3 previous); // Nobody leaves a stunt park except through its gate.
+bool wreckStep(Vehicle& v,float place,bool crowded,float dt); // Once per step, after the contacts: starts a wreck and counts its times. True when it has to go back on the road. A shield lasts while it is crowded, inside of another car. NSCollision.cpp
+void goOn(Vehicle& v,const Wreck& after,float most); // Sets a new vehicle on the road rolling and flashing after that wreck. NSCollision.cpp
+bool wrecks(const Vehicle& v); // Whether what has just happened to it takes it out: a hard blow, a roll, a rider thrown off, a fall or the water. NSCollision.cpp
 Vehicle spawnVehicle(Model model,const Spawn& where);
 V3 elbowPosition(V3 shoulder,V3 wrist,V3 down,float upper,float lower); // Or of a knee. It bends toward down.
 Rider::Pose saddlePose(const Vehicle& v); // Of a motorcycle with its rider on it.
