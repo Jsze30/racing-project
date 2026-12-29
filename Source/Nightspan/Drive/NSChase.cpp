@@ -165,7 +165,8 @@ struct Limits {
     Limits(const Spec& s,const Handling& handling,float speed,float wet,float corner,float brake) {
         const CarLimits& real=limitsOf(s,handling,wet);
         for (int i=0;i<int(corners.size());++i) {
-            corners[i]=corner*real.turning(Every*float(i));
+            // Even a careful driver turns the wheel at walking pace, or a tight corner takes so long that it counts as being stuck.
+            corners[i]=lerp(std::max(corner,.38f),corner,sat(float(i)/3))*real.turning(Every*float(i));
             pulls[i]=std::max(0.f,real.pulling(Every*float(i))*driveLimit(s,handling,Every*float(i),wet));
         }
         // Distance adds up as speed over braking, so weigh it that way.
