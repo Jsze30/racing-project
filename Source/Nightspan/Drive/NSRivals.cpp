@@ -475,11 +475,18 @@ float curve(const Groove::Point& point,float line,float offset) {
     return lerp(point.turn/std::max(.3f,1.f-point.turn*offset),point.bend,line);
 }
 
+float read(std::span<const float> table,float speed,float interval) {
+    const float at=clamp(speed/interval,0.f,float(table.size()-1)-.001f);
+    const int i=int(at);
+    return lerp(table[i],table[i+1],at-float(i));
+}
+
 // How much of cornerLimit(), brakeLimit() and driveLimit() the car really gives, by its speed. The rivals drive the
 // player's car, so before a race it goes round an empty pad once, with the same physics as in the player's hands.
 struct Trial {
     static constexpr float Every=CarLimits::Every;
     std::array<float,13> corner{},brake{},gas{};
+    float top=1,spin=1; // As in CarLimits.
 
     Trial(const Spec& s,const Handling& rules,float wet) {
         static const City pad=[] {
@@ -504,15 +511,16 @@ struct Trial {
             v.damage=Damage{};
             return len(v.velocity.xy());
         };
-        const auto rolling=[&](float speed) {
+        const float air=.61f*s.drag/s.mass;
+        const auto rolling=[&](float speed,float revs=.8f) {
             Vehicle v=spawnVehicle(s.model,{{7000,-9000,0},0,0});
             v.velocity={speed,0,0};
             v.parking=false;
-            while (v.gear<int(s.ratios.size()) && s.ratios[v.gear]>0 && speed/s.rearRadius*s.finalDrive*s.ratios[v.gear-1]*60/Tau>.8f*s.redline) ++v.gear;
+            while (v.gear<int(s.ratios.size()) && s.ratios[v.gear]>0 && speed/s.rearRadius*s.finalDrive*s.ratios[v.gear-1]*60/Tau>revs*s.redline) ++v.gear;
             for (int i=0;i<4;++i) v.wheels[i].omega=speed/(i<2 ? s.frontRadius : s.rearRadius);
             return v;
         };
-        const float top=.95f*(s.maxSpeed>0 ? s.maxSpeed : 105.f);
+        const float fast=.95f*(s.maxSpeed>0 ? s.maxSpeed : 105.f);
         // The means of what came out at each speed.
         const auto collect=[](std::array<float,13>& table,const std::array<V2,13>& sums) {
             float last=0;
@@ -522,7 +530,7 @@ struct Trial {
         const auto cell=[](float speed) {return std::min<std::size_t>(12,std::size_t(speed/Every+.5f));};
         std::array<V2,13> sums{};
         // The best steady turn over the way of the wheel. Past it the front tires only scrub.
-        for (std::size_t i=1;i<corner.size() && float(i)*Every<=top;++i) {
+        for (std::size_t i=1;i<corner.size() && float(i)*Every<=fast;++i) {
             const float speed=float(i)*Every;
             for (float steer:{.7f,.85f,1.f}) {
                 Vehicle v=rolling(speed);
@@ -538,7 +546,7 @@ struct Trial {
         }
         collect(corner,sums);
         sums={};
-        Vehicle v=rolling(top);
+        Vehicle v=rolling(fast);
         for (int n=0;n<int(60/FixedDt);++n) { // Brakes that hold nothing would never get there.
             const float before=len(v.velocity.xy()),now=step(v,0,0,1);
             if (now<4) break;
@@ -547,11 +555,26 @@ struct Trial {
         collect(brake,sums);
         sums={};
         v=rolling(0);
-        for (int n=0;n<int(25/FixedDt) && len(v.velocity.xy())<top;++n) {
+        for (int n=0;n<int(25/FixedDt) && len(v.velocity.xy())<fast;++n) {
             const float before=len(v.velocity.xy()),now=step(v,0,1,0);
-            if (n>=12) sums[cell(now)]+=V2{now-before,FixedDt*driveLimit(s,rules,now,wet)}; // The start has its own delay.
+            const float drag=air*now*now;
+            if (n>=12) sums[cell(now)]+=V2{now-before+FixedDt*drag,FixedDt*(driveLimit(s,rules,now,wet)+drag)}; // The start has its own delay.
         }
         collect(gas,sums);
+        // The last bit up to full speed takes minutes, so start where the formula ends and see what push is left there.
+        top=s.maxSpeed>0 ? s.maxSpeed : 150;
+        while (top>1 && driveLimit(s,rules,top,wet)<0) top-=.1f;
+        v=rolling(top,.96f);
+        for (int n=0;n<200;++n) step(v,0,1,0);
+        const float before=len(v.velocity.xy());
+        for (int n=0;n<40;++n) top=step(v,0,1,0);
+        const float push=(top-before)/(40*FixedDt)+air*top*top,share=read(gas,top,Every);
+        float low=.94f,high=1.06f;
+        for (int n=0;n<16;++n) {
+            const float middle=.5f*(low+high),speed=middle*top;
+            (share*(driveLimit(s,rules,speed,wet)+air*speed*speed)>push ? low : high)=middle;
+        }
+        spin=.5f*(low+high);
     }
 };
 
@@ -564,15 +587,9 @@ const Trial& trialOf(const Spec& s,const Handling& rules,bool wet) {
     return known.back()->trial;
 }
 
-float read(std::span<const float> table,float speed,float interval) {
-    const float at=clamp(speed/interval,0.f,float(table.size()-1)-.001f);
-    const int i=int(at);
-    return lerp(table[i],table[i+1],at-float(i));
-}
-
 } // namespace
 
-CarLimits::CarLimits(const Spec& s,const Handling& rules,float wet,bool rough) : bike(s.bike),lift(.61f*s.downforce/s.mass) {
+CarLimits::CarLimits(const Spec& s,const Handling& rules,float wet,bool rough) : bike(s.bike),lift(.61f*s.downforce/s.mass),air(.61f*s.drag/s.mass) {
     const auto real=[&](std::array<float,13> Trial::* what,float speed) {
         if (rough) return 1.f;
         const float dry=read(trialOf(s,rules,false).*what,speed,Every);
@@ -584,10 +601,21 @@ CarLimits::CarLimits(const Spec& s,const Handling& rules,float wet,bool rough) :
     }
     for (std::size_t i=0;i<brakes.size();++i) brakes[i]=real(&Trial::brake,float(i)*Interval)*brakeLimit(s,rules,float(i)*Interval,wet);
     for (std::size_t i=0;i<gas.size();++i) gas[i]=real(&Trial::gas,float(i)*Every);
+    if (rough) return;
+    const Trial& dry=trialOf(s,rules,false);
+    top=dry.top;spin=dry.spin;
+    if (wet>0) {
+        const Trial& soaked=trialOf(s,rules,true);
+        top=lerp(top,soaked.top,wet);spin=lerp(spin,soaked.spin,wet);
+    }
 }
 float CarLimits::turning(float speed)const {return read({corner.data(),bike ? brakes.size() : corner.size()},speed,bike ? Interval : CarInterval);}
 float CarLimits::stopping(float speed)const {return read(brakes,speed,Interval);}
-float CarLimits::pulling(float speed)const {return read(gas,speed,Every);}
+// The engine gives a share of its push, and the air takes all of its own. The driven tires slip, so the engine is at its limit before the road says so.
+float CarLimits::pulling(const Spec& s,const Handling& rules,float speed,float wet)const {
+    const float wheels=speed*lerp(1.f,spin,smooth(.9f*top,top,speed));
+    return read(gas,speed,Every)*(driveLimit(s,rules,wheels,wet)+air*wheels*wheels)-air*speed*speed;
+}
 
 const CarLimits& limitsOf(const Spec& s,const Handling& rules,float wet,bool rough) {
     wet=std::round(20.f*wet)/20.f; // A road dries a little with every step.
@@ -616,7 +644,7 @@ struct Grip {
     float air,drive; // Drag per squared speed, and traction for each m/s² that presses the tires on the road.
     float bold=1; // 1 for whoever uses all of the gas that a turn leaves, 0 for whoever lifts there.
     Grip(const Spec& s,const Handling& handling,float water,float skill,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
-        air(.61f*s.drag/s.mass),drive(driveLimit(s,handling,0,water)/Gravity) {
+        air(car.air),drive(driveLimit(s,handling,0,water)/Gravity) {
         ease=lerp(12.f,42.f,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
     }
     float stopping(float speed) const {return car.stopping(speed);}
@@ -716,9 +744,7 @@ struct Grip {
 
 // Everyone can hold the gas down, but beginners are a little slow on it out of a corner.
 float pull(const Spec& s,const Handling& handling,float wet,float speed,float skill,bool rough=false) {
-    const float drive=driveLimit(s,handling,speed,wet);
-    if (drive<=0) return drive; // Gear changes cannot save any of the drag above top speed.
-    return lerp(lerp(.9f,1.f,skill),1.f,smooth(12.f,36.f,speed))*limitsOf(s,handling,wet,rough).pulling(speed)*drive;
+    return lerp(lerp(.9f,1.f,skill),1.f,smooth(12.f,36.f,speed))*limitsOf(s,handling,wet,rough).pulling(s,handling,speed,wet);
 }
 
 constexpr float Income=.03f; // Seconds of nitro that a driver counts on earning in each second of the race.

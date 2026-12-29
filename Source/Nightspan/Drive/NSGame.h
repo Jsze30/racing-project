@@ -1260,11 +1260,12 @@ struct CarLimits {
     std::array<float,85> corner{}; // Resolves the drop in car grip above 20 m/s and the fastest car on nitro.
     std::array<float,13> brakes{},gas{};
     bool bike=false;
-    float lift=0;
+    float lift=0,air=0; // Downforce and drag per squared speed.
+    float top=1,spin=1; // Full speed on a level road, and how much faster than the road the driven wheels turn there.
     CarLimits(const Spec& s,const Handling& rules,float wet,bool rough);
     float turning(float speed)const;  // Sideways on level ground, m/s².
     float stopping(float speed)const; // m/s².
-    float pulling(float speed)const;  // Share of driveLimit().
+    float pulling(const Spec& s,const Handling& rules,float speed,float wet)const; // At full gas on a level straight, m/s².
 };
 const CarLimits& limitsOf(const Spec& s,const Handling& rules,float wet,bool rough=false); // Rough: on trust, without the pad. Valid until the next call.
 // Seconds from this place on the grid to the finish, for a driver of this pace alone on the road.
