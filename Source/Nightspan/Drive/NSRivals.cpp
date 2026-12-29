@@ -1333,9 +1333,11 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
                 (tight<3.4f || std::abs(clamp(place,-tight,tight)-clamp(rival.offset,-tight,tight))<space);
             // Two locked side by side through a bend would both be slow. Whoever is behind tucks in, unless they are about to be past, or know that the road is long enough for it.
             const bool locked=costly && !driver && gap>1.2f*dv && !(strike && tow && met==front.car);
+            // On a race track that takes no brakes until the bend itself asks for them.
+            const bool narrow=(closed && !wide) || squeezed,gently=closed && cruise>=v;
             if (!thrown && gap>0 && otherSpeed>2.f) {
-                if (lets || (closed && !wide) || squeezed || (locked && !tow)) beside=std::min(beside,otherSpeed);
-                else if (locked) target=std::min(target,lift(otherSpeed));
+                if (lets || (narrow && !gently) || (locked && !gently && !tow)) beside=std::min(beside,otherSpeed);
+                else if (narrow || locked) target=std::min(target,std::max(otherSpeed-2.5f,v-4.f*dt));
             }
             if (!finished) side=rival.offset-lateral;
         }
