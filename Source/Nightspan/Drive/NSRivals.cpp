@@ -1866,21 +1866,23 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
 
 // The line for the car that the field drives. Every round starts from the times of the last one.
 const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,float wet) {
-    struct Entry {const V3* source=nullptr;float length=0;Model model{};Handling rules;bool wet=false;Groove groove;};
+    enum class Road {Dry,Damp,Wet};
+    struct Entry {const V3* source=nullptr;float length=0;Model model{};Handling rules;Road road{};Groove groove;};
     thread_local std::array<Entry,2> known;
     thread_local std::size_t oldest=0;
     if (course.jump) return grooveFor(course,s.bike);
-    const bool rain=wet>.5f;
-    for (const Entry& e:known) if (e.source==course.route.line.data() && e.length==course.length() && e.model==s.model && e.wet==rain && e.rules==rules) return e.groove;
+    const Road road=wet>.5f ? Road::Wet : wet>0 ? Road::Damp : Road::Dry;
+    for (const Entry& e:known) if (e.source==course.route.line.data() && e.length==course.length() && e.model==s.model && e.road==road && e.rules==rules) return e.groove;
     Entry& e=known[oldest];
     oldest=(oldest+1)%known.size();
-    e={course.route.line.data(),course.length(),s.model,rules,rain,grooveFor(course,s.bike)};
+    e={course.route.line.data(),course.length(),s.model,rules,road,grooveFor(course,s.bike)};
     std::vector<float> speeds(e.groove.points.size()),shares(speeds);
-    const auto time=[&](const Groove& groove) {return lapSeconds(course,groove,s,rules,rain ? 1.f : 0.f,Race::Perfect,0,nullptr,false,&speeds,&shares);};
+    const auto time=[&](const Groove& groove) {return lapSeconds(course,groove,s,rules,road==Road::Wet ? 1.f : 0.f,Race::Perfect,0,nullptr,false,&speeds,&shares);};
     float fastest=1e9f;
     // Only a race track has two ways round a turn: high, where the banking holds the most, and low, where it is short.
+    // On a damp road the weather is about to change, and the high one is good in any.
     for (const bool low:{false,true}) {
-        if (low && (s.bike || !course.closed())) break;
+        if (low && (s.bike || !course.closed() || road==Road::Damp)) break;
         Groove next=e.groove;
         if (low) next.build(course,s.bike,true);
         Groove kept=next;
