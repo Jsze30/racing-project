@@ -377,7 +377,7 @@ static float fastBite(const Spec& s, float speed) {
     if (!s.bike) {
         // Keep full cornering help through 60 mph, then fade it with road speed.
         // Above 195 mph a highway bend is still a decision, not a wall.
-        return lerp(2.8f, 1.9f, smooth(27.f, 87.f, speed));
+        return lerp(2.8f, 1.6f, smooth(27.f, 87.f, speed));
     }
     // Bikes still need extra side force to support the rider's assisted lean.
     const float own = pressed(s, speed) - 1.f, wings = std::min(1400.f, 1000.f * speed * speed / (76.4f * 76.4f)) / 1480.f;
@@ -1734,8 +1734,13 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     if (!s.bike) {
         mu *= pressed(s, speed);
         // Off the throttle the nose bites harder and takes a tighter line.
-        const float bite = 1.f + .12f * smooth(27.f, 45.f, speed) * (1.f - std::max(slide, hook)) * (1.f - smooth(0.f, .5f, v.accelDemand));
-        for (int i = 0; i < 2; ++i) patches[i].grip *= bite;
+        const float gripping = 1.f - std::max(slide, hook), fast = smooth(27.f, 45.f, speed) * gripping;
+        const float bite = 1.f + .12f * fast * (1.f - smooth(0.f, .5f, v.accelDemand));
+        // Its weight follows the steering late. Thrown out of a hard bend straight into the other way, it swings the tail out,
+        // for the driver to catch, and steering into the slide is no throw. Near 180 mph no road is wide enough for that.
+        const float thrown = smooth(1.3f, 1.55f, std::abs(controls.steer - v.strain)) * smooth(.12f, .04f, -tail * std::copysign(1.f, controls.steer));
+        v.strain = damp(v.strain, controls.steer, v.strain * controls.steer < 0.f ? .7f : 2.f, dt);
+        for (int i = 0; i < 4; ++i) patches[i].grip *= i < 2 ? bite : 1.f - .7f * thrown * fast * smooth(80.f, 65.f, speed);
         mu *= bite;
     }
     float overlean = 0.f;
