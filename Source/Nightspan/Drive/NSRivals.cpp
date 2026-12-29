@@ -1672,10 +1672,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const auto turned=[&](float way,float tighter) {return std::min(tighter*speed,spare(now,rival.offset,kept,speed,way)/std::max(.5f,speed))*dt;};
     if (!evading && rightward>leftward) lean=std::max(lean,before+turned(1,rightward));
     else if (!evading && leftward>0) lean=std::min(lean,before-turned(-1,leftward));
-    const float run=std::max(.25f,len(chord)/s.wheelbase);
-    float advance=speed*dt/run;
+    const float run=std::max(.25f,len(chord)/s.wheelbase),straight=speed*dt/run;
     // Cross the road no faster than we can stop beside whoever is there, or will be by then. The other one needs room to stop too.
-    const float drawn=kept*(groove.offset(distance+advance)-lineHere)/dt,pace=std::max(.5f,speed);
+    const float drawn=kept*(groove.offset(distance+straight)-lineHere)/dt,pace=std::max(.5f,speed);
     for (const Racer& other:company) {
         const float way=other.place>rival.offset ? 1.f : -1.f,free=std::abs(other.place-rival.offset)-other.body;
         const float meets=std::max(0.f,std::abs(other.gap)-other.length)/std::max(.1f,other.gap>0 ? speed-other.speed : other.speed-speed);
@@ -1690,9 +1689,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const float next=rival.offset+(lean*speed+drawn)*dt;
     const float offset=clamp(next,std::min(touchLeft,rival.offset),std::max(touchRight,rival.offset));
     // Whoever crosses against the drift of the line gets further along the course at the same speed, and whoever crosses with it less far.
-    advance-=grip.wet*cross(unit(axis.tangent.xy()),unit(chord))*(offset-rival.offset-drawn*dt)/run;
+    const float advance=straight-grip.wet*cross(unit(axis.tangent.xy()),unit(chord))*(offset-rival.offset-drawn*dt)/run;
     decision.speed=speed;
-    decision.offset=offset;
+    decision.offset=offset+kept*(groove.offset(distance+advance)-groove.offset(distance+straight)); // move() takes the line at the same place.
     decision.station=advance;
     decision.line=kept;
     if (course.jump && distance<course.jumpLip) {
