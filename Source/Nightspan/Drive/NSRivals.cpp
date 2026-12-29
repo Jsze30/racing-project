@@ -1437,6 +1437,12 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         passLeft=lateral-space-.18f;
         passRight=lateral+space+.18f;
     };
+    // Who comes up from behind so much faster that they may not get down to our speed in time, as the mirror shows it: seconds until they are here, and where that will be.
+    struct {float time=2.5f,place=0,space=0;} comer;
+    const auto caught=[&](float gap,float place,float speed,float length,float width) {
+        const float closing=speed-v,time=std::max(0.f,-gap-.5f*(s.length+length))/std::max(1.f,closing);
+        if (closed && gap<0 && closing>12.f && time<comer.time) comer={time,place-alone*(groove.offset(distance+gap)-lineHere),.5f*(s.width+width)+.9f};
+    };
     // People stop where they like, here or on another Mac.
     bool followed=false;
     float parked=1e6f; // The nearest one who stands ahead.
@@ -1457,6 +1463,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         const float lateral=cross(forward,delta.xy());
         const float width=along*shape.width+sideways*shape.length;
         const float contact=.5f*(s.width+width);
+        caught(gap,lateral,dot(forward,player.velocity.xy()),along*shape.length+sideways*shape.width,width);
         // If a stopped driver blocks both normal lines on a straight, slow
         // down and use the gutter up to the outer tire's centerline.
         const float shoulder=std::min(at.halfWidth,axis.halfWidth)-.5f*s.track;
@@ -1492,6 +1499,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         if (hunting && &other.car==prey.car) continue;
         const Spec& shape=spec(other.car.model);
         const std::size_t known=company.size();
+        caught(gapTo(other.progress.distance),other.offset,other.speed,shape.length,shape.width);
         met=&other.car;
         consider(gapTo(other.progress.distance),other.offset,other.speed,shape.length,shape.width,false,other.loose>0 && other.speed<8.f,other.loose>0);
         if (company.size()>known) {
@@ -1518,6 +1526,18 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     if (std::max(left,low)<=std::min(rightEdge,high)) goal=clamp(goal,std::max(left,low),std::min(rightEdge,high));
     else goal=clamp(rival.offset,low,high);
     if (stretched<=0 && launching) goal=clamp(rival.offset,low,high);
+    // Leave them one clear side of the road to go past on.
+    if (comer.space>0 && !launching && !finished && !hunting && std::abs(goal-comer.place)<comer.space) {
+        float from=std::max(left,low),to=std::min(rightEdge,high);
+        for (const Racer& other:company) if (other.gap<0 && other.gap>-other.length-8.f-1.5f*std::max(0.f,other.speed-v) && std::abs(other.place-comer.place)>1.f) { // Not in front of the next one behind.
+            if (other.place<rival.offset) from=std::max(from,std::min(rival.offset,other.place+other.width));
+            else to=std::min(to,std::max(rival.offset,other.place-other.width));
+        }
+        const float under=std::max(from,comer.place-comer.space),over=std::min(to,comer.place+comer.space);
+        // Rather to the side where we are already. Whoever crosses in front of them needs the time for it, and a metre more room there.
+        const float better=over-comer.place-(comer.place-under),sooner=comer.time>1.2f ? 1.f : 1e6f;
+        if (from<=to) goal=better>(rival.offset<comer.place ? sooner : -sooner) ? over : under;
+    }
     if (hunting) {
         const float away=across(prey),way=std::copysign(1.f,away),theirs=rival.offset+away;
         constexpr float Shown=.6f; // Nobody is hit before they could see it coming for that long.
