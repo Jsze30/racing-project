@@ -448,9 +448,9 @@ float nerve(float pace) {
     return std::min({.3f+.57f*pace,.91f+.06f*pace,1.f});
 }
 
-// Top speed a driver dares. It falls with the nerve as much as the speed in a corner does.
-float daring(const Spec& s,float skill) {
-    return s.maxSpeed*std::sqrt(skill);
+// Top speed a driver dares. In the streets it falls with the nerve as much as the speed in a corner does. On a race track only beginners lift before that.
+float daring(const Course& course,const Spec& s,float skill) {
+    return s.maxSpeed*(course.closed() ? lerp(.88f,1.f,smooth(.45f,.65f,skill)) : std::sqrt(skill));
 }
 
 // Seconds by which a driver brakes too early.
@@ -1016,7 +1016,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const float dodge=.6f*cornerLimit(performance,rules,v,game.weather.wet,0);
     // Nitro and calm air may carry the car beyond its own top speed. Afterwards it rolls out instead of braking.
     const float draft=slipstream(game,rival.car);
-    float limit2=rival.car.burn>0 || draft>0 ? 1.2f*performance.maxSpeed : std::max(daring(performance,skill),v-2.f*dt);
+    float limit2=rival.car.burn>0 || draft>0 ? 1.2f*performance.maxSpeed : std::max(daring(course,performance,skill),v-2.f*dt);
     limit2*=limit2;
     int cellHere;
     groove.cell(distance,cellHere);
@@ -2028,7 +2028,7 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
     const float line=commitment(course,pace)*(1.f-hand.apex),skill=nerve(pace),share=.98f*skill,slowing=.97f*skill;
     Grip grip(s,handling,wet,skill,rough);
     grip.bold=bold;
-    const float top=daring(s,skill),most=1.2f*s.maxSpeed,top2=most*most; // Only nitro goes beyond the first.
+    const float top=daring(course,s,skill),most=1.2f*s.maxSpeed,top2=most*most; // Only nitro goes beyond the first.
     float slowest=1e6f;
     for (float v=0;v<most;v+=CarLimits::Interval) slowest=std::min(slowest,grip.car.turning(v));
     const float gentle=.4f*share*slowest/top2; // A bend for full speed.
