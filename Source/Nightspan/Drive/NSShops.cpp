@@ -1,4 +1,4 @@
-#include "NSMesh.h"
+#include "NSStreetside.h"
 
 namespace night {
 namespace {
@@ -3953,16 +3953,8 @@ bool netloftShops(Tile& out,const City&,const Lot& lot,int detail) {
 
 } // namespace
 
-void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
-    if (out.mesh.layout || lot.landmark!=Landmark::None || lot.use==Lot::Use::Infill || lot.size.y<6) return;
+Shopfront shopfront(const Lot& lot) {
     const Zone zone=lot.zone;
-    if (lot.zone==Zone::Lantern && lanternAuction(out,city,lot,detail)) return;
-    if (lot.zone==Zone::Helix && helixGallery(out,city,lot,detail)) return;
-    if (lot.zone==Zone::Crown && boxesFrontage(out,city,lot,detail)) return;
-    if (lot.zone==Zone::Breakwater && breakwaterWorks(out,city,lot,detail)) return;
-    if (lot.zone==Zone::Kiln && glazePortRoad(out,city,lot,detail)) return;
-    if (lot.zone==Zone::Northline && paperQuarter(out,city,lot,detail)) return;
-    if (lot.zone==Zone::WestQuay && netloftShops(out,city,lot,detail)) return;
     const bool loading=zone==Zone::Kiln || zone==Zone::Breakwater;
     const bool market=zone==Zone::Lantern;
     const bool wide=lot.size.y>=9;
@@ -3971,8 +3963,6 @@ void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     const float side=(layout&1) ? -1.f : 1.f;
     const bool endDoor=wide && (loading || (layout&8));
     const float door=wide ? (endDoor ? -3.f*side : 0.f) : -1.5f*side;
-    const float display=loading || !wide ? 1.5f*side : 3.f*side;
-    const float other=endDoor ? 0.f : -display;
     const float extra=lot.size.y*.5f-half;
     // Keep even the narrow end unit at least one full three-metre bay wide.
     const int spare=int(extra*2/3);
@@ -4005,6 +3995,27 @@ void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     std::string_view name=lease;
     if (market && closed && room==10) name="EMPTY BINS";
     if (zone==Zone::Northline && branded && choice==0) name="Shift pickup";
+    return {name,room,half,shift,door,side,choice,inland,branded,closed};
+}
+
+void shopGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
+    if (out.mesh.layout || lot.landmark!=Landmark::None || lot.use==Lot::Use::Infill || lot.size.y<6) return;
+    const Zone zone=lot.zone;
+    if (lot.zone==Zone::Lantern && lanternAuction(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Helix && helixGallery(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Crown && boxesFrontage(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Breakwater && breakwaterWorks(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Kiln && glazePortRoad(out,city,lot,detail)) return;
+    if (lot.zone==Zone::Northline && paperQuarter(out,city,lot,detail)) return;
+    if (lot.zone==Zone::WestQuay && netloftShops(out,city,lot,detail)) return;
+    const bool loading=zone==Zone::Kiln || zone==Zone::Breakwater;
+    const bool market=zone==Zone::Lantern,crown=zone==Zone::Crown;
+    const bool wide=lot.size.y>=9;
+    const unsigned layout=mixBits(lot.seed^0xe09a37u),style=mixBits(lot.seed^0x1a9703u);
+    auto [name,room,half,shift,door,side,choice,inland,branded,closed]=shopfront(lot);
+    const float display=loading || !wide ? 1.5f*side : 3.f*side;
+    const float other=door!=0 && wide ? 0.f : -display;
+    const float extra=lot.size.y*.5f-half;
     const bool campaign=!closed && ((crown && branded) || (zone==Zone::WestQuay && room!=8)
                                     || (zone==Zone::Helix && (room==8 || room==6)))
                         && mixBits(lot.seed^0x518c09u)%8==0;

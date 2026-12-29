@@ -917,11 +917,23 @@ constexpr LandUse Wharf[]{
     {Works::Cars,{16.6f,22},1.6f,100},{Works::Stacks,{12.6f,10.3f},2.7f,100},{Works::Bays,{37.8f,16},.1f,100},{Works::Bays,{12.6f,16},.1f,100},
     {Works::Bays,{12.6f,6.4f},.1f,100}};
 
+// What the port leaves of its island: lawns with paths for the breaks, windbreaks of pine along the water, and the men's cars.
+constexpr LandUse Strand[]{
+    {Lot::Use::Green,1,{39,30},14,55},{Lot::Use::Green,0,{33,18},14,60},{Works::Cars,{16.6f,33},1.6f,35},{Lot::Use::Green,1,{27,24},14,70},
+    {Lot::Use::Green,0,{18,24},14,70},{Lot::Use::Green,2,{21,15},14,70},{Lot::Use::Green,0,{15,12},14,90}};
+
+// Between the halls: goods that wait, a trailer or two, and grass where nobody drives.
+constexpr LandUse Margins[]{
+    {Lot::Use::Green,1,{24,15},14,60},{Works::Trailers,{19,11.7f},4.2f,45},{Works::Stacks,{12.6f,10.3f},5.3f,40},{Lot::Use::Green,0,{15,12},14,45},
+    {Lot::Use::Green,1,{15,9},14,75},{Works::Stacks,{12.6f,5.2f},2.7f,45},{Lot::Use::Green,1,{9,15},14,80},{Lot::Use::Green,1,{9,6},14,100},{Lot::Use::Green,1,{6,9},14,100}};
+
 constexpr LandArea Areas[]{
     // Breakwater: boxes in the north-west, the shipyard's shops in the north-east, liquids and bulk in the south.
     {{-256,1050},{-40,1250},Boxes,0},{{42,1040},{258,1250},Depot,Pi*.5f},{{-256,1450},{-40,1660},Fuel,0},{{38,1450},{258,1660},Bulk,0},
     {{-376,1740},{232,1806},Boxes,0},{{-392,900},{330,936},Boxes,0},{{338,1050},{408,1730},Boxes,Pi*.5f},{{-394,1120},{-342,1740},Boxes,Pi*.5f},
     {{-394,1252},{408,1448},Low,0},
+    {{-394,930},{408,1050},Strand,0,5},{{-394,1050},{-256,1740},Strand,Pi*.5f,5},{{258,1050},{408,1740},Strand,Pi*.5f,5},{{-394,1660},{330,1806},Strand,0,5},
+    {{-394,930},{408,1252},Margins,0,2.4f},{{-394,1448},{408,1806},Margins,0,2.4f},
     // The Kiln coast: tanks, salvage yards and sidings, then the power station's own shore.
     {{2404,1290},{2692,1500},Bulk,0},{{2404,1500},{2692,2150},Fuel,0},{{2704,1270},{2884,2170},Salvage,0},
     {{2920,1880},{3192,2424},Power,0},{{2980,980},{3192,1380},Depot,0},{{2920,1380},{3192,1880},Bulk,0},
@@ -967,6 +979,9 @@ void eastsideLots(const OpenLand& land) {
         const V2 lo{x+3.75f,std::max(y+3.75f,-2811.f)},hi{std::min(x+104,3326.f)-3.75f,std::min(y+84,2421.f)-3.75f};
         if (zoneAt((lo+hi)*.5f)!=Zone::Breakwater) settle(land,lo,hi);
     }
+    // What is still bare behind the houses at the Helix cut.
+    constexpr LandUse squares[]{{Lot::Use::Court,0,{30,34},8,100},{Lot::Use::Parking,0,{18,36},6,100},{Lot::Use::Parking,0,{16,24},6,100},{Lot::Use::Green,2,{12,15},14,100}};
+    for (const LandArea& area:{LandArea{{1422,-68},{1449,-20},squares,0,.3f},LandArea{{1392,18},{1456,84},squares,0,1}}) land.fill(area);
 }
 
 void eastsideMotion(Mesh& out,const City& city,V3 observer,double time,int detail,float daylight) {

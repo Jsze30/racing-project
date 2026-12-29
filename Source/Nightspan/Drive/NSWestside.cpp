@@ -1,3 +1,4 @@
+#include "NSPlanting.h"
 #include "NSBayCourse.h"
 #include "NSWestside.h"
 
@@ -133,7 +134,11 @@ void verges(Geo world,const City& city,const Cell& cell,int detail) {
                 Geo g=world.local({p,Shelf},heading(axis)+(hand ? 0 : Pi));
                 if ((j+hand)%2==0) quayLamp(g,detail);
                 else if ((j+hand)%8==3) gardenBench(g,Zone::WestQuay,rng,detail);
-                else broadleaf(g,rng.range(6.6f,9.f),rng,detail,Crowns[rng.index(3)]);
+                else {
+                    const float h=rng.range(6.6f,9.f);
+                    const RGB leaf=Crowns[rng.index(3)];
+                    parkTree(g,h,rng,detail,leaf,false,Crown(k%3)); // Every lane has its own kind.
+                }
             }
         }
     }
@@ -1571,24 +1576,46 @@ void westsideLots(const OpenLand& land) {
     for (const Field& loop:std::span(Meadows).last<2>()) groves(loop.lo,loop.hi,.3f);
 }
 
-void broadleaf(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering) {
+void broadleaf(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering) {parkTree(g,h,rng,detail,leaf,flowering,Crown::Round);}
+
+void parkTree(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering,Crown form) {
     if (g.fixture({.4f,.4f},h*.4f)) return;
-    constexpr Mat bark{0x544b40,.82f};
-    const float lean=rng.range(-.05f,.05f)*h;
-    const V3 fork{lean,0,h*.52f},crown{h*rng.range(.27f,.36f),h*rng.range(.27f,.36f),h*.32f};
+    const Mat bark=form==Crown::Birch ? Mat{0xcfcabd,.7f} : Mat{0x544b40,.82f};
+    const float lean=(form==Crown::Column ? .3f : 1.f)*rng.range(-.05f,.05f)*h;
+    const float wide=form==Crown::Column ? .15f : form==Crown::Broad ? .43f : form==Crown::Birch ? .22f : .31f;
+    const float tall=form==Crown::Column ? .43f : form==Crown::Broad ? .27f : form==Crown::Birch ? .34f : .32f;
+    const float middle=form==Crown::Column ? .56f : form==Crown::Birch ? .64f : .68f;
+    const V3 fork{lean,0,h*(form==Crown::Broad ? .40f : .52f)},crown{h*wide*rng.range(.87f,1.16f),h*wide*rng.range(.87f,1.16f),h*tall};
     if (detail>=2) {
         // Two crossed sprays keep the outline from any side.
-        g.bough({lean,0,h*.62f},V3{crown.x*1.15f,0,0},{0,.1f*h,h*.38f},flowering ? Picture::Bloom : Picture::Crown,mixColor(leaf,0xffffff,.7f));
-        g.bough({lean,0,h*.62f},V3{0,crown.y*1.15f,0},{.1f*h,0,h*.38f},flowering ? Picture::Bloom+1 : Picture::Crown+1,mixColor(leaf,0xffffff,.7f));
+        g.bough({lean,0,h*(middle-.06f)},V3{crown.x*1.15f,0,0},{0,.1f*h,crown.z*1.18f},flowering ? Picture::Bloom : Picture::Crown,mixColor(leaf,0xffffff,.7f));
+        g.bough({lean,0,h*(middle-.06f)},V3{0,crown.y*1.15f,0},{.1f*h,0,crown.z*1.18f},flowering ? Picture::Bloom+1 : Picture::Crown+1,mixColor(leaf,0xffffff,.7f));
         return;
     }
-    g.cone({0,0,-.3f},fork,.022f*h,.013f*h,bark,detail ? 3 : 5,false);
-    if (!detail) for (float side:{-1.f,1.f}) g.cone(fork-Up*(.06f*h),{lean+side*crown.x*.6f,side*crown.y*.3f,h*.72f},.013f*h,.004f*h,bark,3,false);
-    g.leafCluster({lean,0,h*.68f},crown,0,leaf,rng,detail,flowering);
+    const float stout=form==Crown::Broad ? 1.35f : form==Crown::Birch ? .7f : 1.f;
+    g.cone({0,0,-.3f},fork,.022f*stout*h,.013f*stout*h,bark,detail ? 3 : 6,false);
+    if (form==Crown::Broad && !detail) {
+        // Three limbs carry a crown each, so the outline has hollows with sky in them.
+        const float turn=rng.range(0,Tau);
+        for (int i=0;i<3;++i) {
+            const V2 out=dir(turn+Tau*float(i)/3+rng.range(-.3f,.3f));
+            const V3 end{fork.xy()+out*(crown.x*.55f),h*rng.range(.60f,.70f)};
+            g.cone(fork-Up*(.03f*h),end,.014f*h,.005f*h,bark,4,false);
+            g.leafCluster(end,{crown.x*.62f,crown.x*.62f,crown.z*.70f},0,tint(leaf,.92f+.08f*float(i)),Rng{rng.next()},0,flowering);
+        }
+        return g.leafCluster({fork.xy(),h*.80f},{crown.x*.60f,crown.x*.60f,crown.z*.62f},0,tint(leaf,1.06f),rng,0,flowering);
+    }
+    if (!detail && form!=Crown::Column) for (float side:{-1.f,1.f}) g.cone(fork-Up*(.06f*h),{lean+side*crown.x*.6f,side*crown.y*.3f,h*.72f},.013f*stout*h,.004f*h,bark,3,false);
+    if (form==Crown::Column && !detail) {
+        g.leafCluster({lean,0,h*.36f},{crown.x,crown.y,h*.24f},0,tint(leaf,.93f),Rng{rng.next()},0,flowering);
+        return g.leafCluster({lean,0,h*.72f},{crown.x*.84f,crown.y*.84f,h*.28f},0,leaf,rng,0,flowering);
+    }
+    g.leafCluster({lean,0,h*middle},crown,0,leaf,rng,detail,flowering);
 }
 
 // Planted ground of any size. The variant picks a wood of firs, a park of broad crowns, a garden or a single tree.
 void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
+    if (lot.variant>=4) return promenadeLot(out,city,lot,detail);
     Geo site{out.mesh,pose({lot.base.xy(),0},lot.yaw)};
     if (lot.variant==3) {
         Rng rng{lot.seed};
@@ -1597,21 +1624,41 @@ void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
         const float shore=dot(lot.base.xy()-V2{-800,2080},V2{.471f,.882f});
         if (rng.value()<(shore>-60 ? .5f : .08f)) return fir(Geo{out.mesh},foot,rng.range(8.f,14.f),detail,rng);
         const bool bloom=len2(lot.base.xy()-Lake)<120*120 && rng.index(3);
-        return broadleaf(Geo{out.mesh,pose(foot,lot.yaw)},rng.range(6.5f,11.f),rng,detail,Crowns[rng.index(4)],bloom);
+        const float h=rng.range(6.5f,11.f);
+        return parkTree(Geo{out.mesh,pose(foot,lot.yaw)},h,rng,detail,Crowns[rng.index(4)],bloom,bloom ? Crown::Round : Crown((lot.seed>>9)%4));
     }
     const bool wood=lot.variant==0,garden=lot.variant==2;
     // Beyond the paved city the ground is green already, and trees stand in groves.
     const bool isle=lot.base.y>CityEdge,open=meadow(lot.base.xy()) || lot.base.y<-1180 || isle,bed=!open;
     const V2 half=lot.size*.5f;
     const auto ground=[&](V2 at) {return city.landHeight(site.frame.point({at,0}).xy());};
+    // A lawn with room for it has a second path across, and benches where the two meet.
+    const bool kept=bed && !wood && std::min(lot.size.x,lot.size.y)>=20,crossing=kept && lot.size.x>=27 && city.landHeight(lot.base.xy())==Shelf;
+    const V2 seats[]{{2.6f,3.4f},{-2.6f,-3.4f}};
+    if (crossing) for (int i=0;i<2;++i) {
+        Geo g=site.local({seats[i],ground(seats[i])},i ? 0 : Pi);
+        const unsigned who=mixBits(lot.seed+77u*unsigned(i));
+        if (who%3==0) person(g.local({.04f,who%2 ? .5f : -.5f,0}),who>>3,true);
+        seat(g,city,{0x8a6644,.6f},lit(0xffdfad,1.2f),detail);
+    }
     if (!out.mesh.fixturesOnly()) {
         const float moss=patchy(lot.base.xy(),90);
         const Mat floor=wood ? Mat{mixColor(0x26302a,0x3f4a33,moss),.92f,0,0,Surface::Rock}
                              : Mat{mixColor(0x33482c,0x5d6f3c,moss),.88f,0,0,Surface::Rock};
         if (bed) groundPatch(site,city,{},lot.size,floor,2,.012f);
-        if (bed && !wood && detail<2 && std::min(lot.size.x,lot.size.y)>=20) {
+        if (bed && !wood && detail<2) for (float side:{-1.f,1.f}) {
+            constexpr Mat stone{0xb4ad9d,.6f,0,0,Surface::Concrete};
+            groundPatch(site,city,{side*(half.x-.14f),0},{.28f,lot.size.y},stone,2,.034f);
+            groundPatch(site,city,{0,side*(half.y-.14f)},{lot.size.x,.28f},stone,2,.034f);
+        }
+        if (kept && detail<2) {
             // A pale path crosses every lawn, edged with low lights.
-            groundPatch(site,city,{},{2.6f,lot.size.y},{0x9c9484,.7f,0,0,Surface::Concrete},3,.018f);
+            constexpr Mat gravel{0x9c9484,.7f,0,0,Surface::Concrete};
+            groundPatch(site,city,{},{2.6f,lot.size.y},gravel,3,.018f);
+            if (crossing) {
+                groundPatch(site,city,{},{lot.size.x,2.2f},gravel,3,.022f);
+                groundPatch(site,city,{},{7,9.4f},gravel,3,.026f);
+            }
             for (int i=0;i<int(lot.size.y/6);++i) for (float side:{-1.f,1.f}) {
                 const V2 at{side*1.6f,(i+.5f)*6-int(lot.size.y/6)*3.f};
                 site.box({at,ground(at)+.16f},{.14f,.14f,.34f},Slate);
@@ -1625,6 +1672,7 @@ void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     Rng stand{lot.seed},low{lot.seed^0x7a3u};
     const RGB leaf=Crowns[lot.seed%5];
     const bool bloom=garden && (lot.seed>>4)%4==0;
+    const Crown habit=bloom ? Crown::Round : wood ? Crown::Birch : Crown((lot.seed>>9)%4); // One kind sets the tone, others stand between.
     for (int j=0;j<ny;++j) for (int i=0;i<nx;++i) {
         Rng rng{stand.next()};
         const float sway=garden ? .12f : .34f;
@@ -1634,13 +1682,20 @@ void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
         if (fill>(wood ? .93f : dense)) continue;
         // Keep the path and its lights free.
         if (bed && !wood && std::abs(at.x)<3) at.x=std::copysign(3.f+rng.value(),at.x);
+        if (crossing && std::abs(at.y)<2.6f) at.y=std::copysign(2.6f,at.y);
+        if (crossing && std::abs(at.x)<5.2f && std::abs(at.y)<6.4f) continue;
         // From far away every other tree stands for its neighbours.
         if (detail==2 && (i+j)%2) continue;
         const bool rim=i==0 || j==0 || i==nx-1 || j==ny-1;
         const int level=std::min(2,detail+(wood && !rim ? 1 : 0));
         const V3 foot{site.frame.point({at,0}).xy(),ground(at)};
         if (wood && rng.value()<.86f) fir(Geo{out.mesh},foot,h,level,rng);
-        else broadleaf(Geo{out.mesh,pose(foot,rng.range(0,Tau))},h,Rng{rng.next()},detail,leaf,bloom);
+        else {
+            const float turn=rng.range(0,Tau);
+            const unsigned seed=rng.next();
+            const bool other=!bloom && seed%4==0;
+            parkTree(Geo{out.mesh,pose(foot,turn)},h,Rng{seed},detail,other ? Crowns[(seed>>5)%3] : leaf,bloom,other ? Crown((seed>>3)%4) : habit);
+        }
         if (!detail && !out.mesh.fixturesOnly()) for (int k=0;k<3;++k) {
             const V2 p=at+dir(low.range(0,Tau))*low.range(.5f,wood ? 3.f : 1.2f);
             if (std::abs(p.x)<half.x-.6f && std::abs(p.y)<half.y-.6f)
@@ -1648,6 +1703,29 @@ void greenGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
         }
     }
     if (detail || !(bed || isle) || out.mesh.fixturesOnly()) return;
+    if (kept) {
+        // Flowers in drifts of one color line the path, and a clipped hedge stands along both long sides. A car drives through both.
+        constexpr RGB blooms[]{0xf4efe4,0xd86a72,0xe8b84a,0xa88ad8};
+        const RGB bloomed=blooms[(lot.seed>>6)%4];
+        const float clear=crossing ? 5.6f : 0;
+        for (float side:{-1.f,1.f}) {
+            for (float y=-half.y+1.4f;y<half.y-1.4f;y+=low.range(.42f,.62f)) {
+                if (std::abs(y)<clear) continue;
+                const V2 p{side*low.range(1.95f,2.55f),y};
+                const float h=low.range(.28f,.44f);
+                const RGB tone=int((y+half.y)/4)%2 ? bloomed : mixColor(bloomed,0xffffff,.55f);
+                const V2 turn=dir(low.range(0,Pi));
+                for (V2 across:{turn,right(turn)}) plantSheet(site,{p,ground(p)-.05f},{p,ground(p)+h},{across*(h*.62f),0},Picture::Bloom+low.index(2),tone);
+            }
+            const float x=side*(half.x-.75f);
+            for (float y=-half.y+1.2f;y<half.y-1.2f;y+=.95f) {
+                if (std::abs(y)<clear*.45f || int((y+half.y)/9)%3==2) continue; // Gaps to walk through.
+                const float z=ground({x,y}),shade=low.range(.86f,1.1f);
+                for (float face:{-1.f,1.f}) plantSheet(site,{x+.24f*face,y,z-.05f},{x+.14f*face,y,z+.78f},{0,low.index(2) ? .84f : -.84f,0},
+                                                    Picture::Shrub+low.index(2),tint(mixColor(leaf,0xffffff,.45f),shade));
+            }
+        }
+    }
     // Mowers and feet leave the rim alone.
     for (int i=0;i<int((lot.size.x+lot.size.y)*(wood ? 1.5f : .9f));++i) {
         const bool bush=low.index(wood ? 4 : 7)==0,end=low.value()*(half.x+half.y)<half.x;

@@ -23,6 +23,21 @@ constexpr float approachLimit=175.f;
 constexpr float pilaster=.13f; // How far they stand out of the wall of a cutting.
 constexpr float walkWidth=Road::walkWidth, walkRise=Road::walkRise;
 
+// How badly tires have scraped a barrier here, from 0 to 1. Cars run wide in a bend and touch its outside again and again.
+// Anywhere else only one now and then has been too close, with 50 to 150 m of clean wall before the next.
+float scraped(const Road& road,float s,float side) {
+    const float from=std::max(0.f,s-15),to=std::min(road.length(),s+15);
+    if (to-from<1) return 0;
+    const float wide=-side*cross(road.tangent(from).xy(),road.tangent(to).xy())/(to-from);
+    auto marks=[&](float pitch,unsigned salt) {
+        const int cell=int(s/pitch);
+        Rng rng{mixBits(unsigned(road.a)*7919u+unsigned(road.b)*137u+unsigned(cell)*2654435761u+salt+unsigned(side>0))};
+        const float center=(cell+rng.range(.35f,.65f))*pitch,half=pitch*rng.range(.04f,.13f);
+        return smooth(half,half*.4f,std::abs(s-center))*rng.range(.35f,1);
+    };
+    return std::max(marks(105,11),smooth(1/450.f,1/160.f,wide)*marks(34,29));
+}
+
 // Follow the inside chord of the visible face. Signed thickness puts the
 // volume behind it, without extending either end into a junction.
 void wallFixture(Geo g,V3 p,V3 q,float thickness,float topP,float topQ) {
@@ -220,7 +235,15 @@ void parapet(Geo g,const City& city,const Road& road,float a,float b,float side,
         return finish;
     };
     auto wall=[&](float l,float r,float x,float y,Mat mat) {
+        const auto first=g.mesh.vertices.size();
         face(point(l,x,.14f),point(r,y,.14f),point(r,.12f+y,.705f),point(l,.12f+x,.705f),mat,l,r-l);
+        // Wall.ush reads from the metal how far up the barrier a point is, and from the finish how much tires have marked it.
+        if (mat.surface==Surface::Wall && g.mesh.vertices.size()==first+4)
+            for (std::size_t i=0;i<4;++i) {
+                Mat& corner=g.mesh.vertices[first+i].mat;
+                corner.metal=i<2 ? -1.f : -.05f;
+                corner.rough+=.2f*scraped(road,(i==0 || i==3)==(side>0) ? l : r,side);
+            }
     };
     if (joint) {
         const float l=center-gap,r=center+gap;

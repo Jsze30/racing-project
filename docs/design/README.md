@@ -107,6 +107,9 @@ Every plant is a [picture of real leaves or needles](../sources/foliage.md) on b
 A leaf keeps its natural size on a small tree and on a large one, and a crown gets darker towards its middle.
 A fir is whole pictures of a tree crossed at the trunk, and right beside the pass it has limbs of its own within 192 m.
 A street tree has one connected crown with a dark inside, and grass grows in its bed.
+Park trees come in four forms: round, narrow like a poplar, broad on several limbs, and a light birch with a pale trunk.
+Every lawn in the city has an edge of stone, a clipped hedge along its long sides and flowers in drifts of one color beside its path.
+Hedges, beds and grass never stop a car.
 The leaves of a hedge reach across its edges, so it ends in twigs.
 Sheets that cross are lit from the same side, or the plant looks like an open book.
 Leaves let part of the pictures through at their edge, so plants end softly at any distance, and a sheet seen from its edge fades out.

@@ -89,9 +89,8 @@ struct TileRecipe {
     float NormalStrength;
 };
 
-constexpr float AsphaltMeanRoughness = .671f;
 constexpr TileRecipe Tiles[] = {
-    {Surface::Asphalt,  TEXT("Asphalt"),   .95f, .007f, AsphaltMeanRoughness, .90f, .52f},
+    {Surface::Asphalt,  TEXT("Asphalt"),   .95f, .007f, .671f, .90f, .52f},
     {Surface::Concrete, TEXT("Concrete"), 1.18f, .08f,  .495f,  .65f,  .66f},
     {Surface::FacadeB,  TEXT("FacadeB"),  1.30f, .024f, .131f, 1.08f,  .72f},
     {Surface::Metal,    TEXT("Metal"),     .24f, .79f,  .506f,  .45f,  .12f},
@@ -616,46 +615,6 @@ public:
         return Same;
     }
 
-    // A picture brought to the mean of the tint it lies on, so that the vertex color stays in charge.
-    Expr* Leveled(Expr* Picture, FLinearColor Gain, float Floor) {
-        auto* Scale3 = Node<UMaterialExpressionConstant3Vector>();
-        Scale3->Constant = Gain;
-        return Offset(Multiply(Picture, Scale3), Floor);
-    }
-
-    // 1 where the ground is green or straw, 0 where it is stone, sand or soil.
-    Expr* Turf(Expr* Tint, Expr* Height) {
-        auto* Share = Node<UMaterialExpressionCustom>();
-        Share->Description = TEXT("Turf");
-        Share->OutputType = CMOT_Float1;
-        Share->Inputs.Reset();
-        ShaderInput(Share, TEXT("Tint"), Tint);
-        ShaderInput(Share, TEXT("Height"), Height);
-        Share->Code = TEXT("float Green = saturate(Tint.g / max(Tint.b, 0.001) * 2.5 - 4.6) * saturate(Tint.g / max(Tint.r, 0.001) * 6.0 - 4.3);\n"
-            "return saturate((Green - 0.5) * 3.0 + 0.5 + (0.5 - Height) * 1.4 * (1.0 - abs(Green * 2.0 - 1.0)));");
-        return Share;
-    }
-
-    // Grass is lush in one place and dry a few steps further. The soft noise of the clouds lies over the land in two sizes.
-    Expr* Meadow(UTexture2D* Noise, Expr* Lawn) {
-        auto Patches = [&](float Meters) {
-            auto* Place = Node<UMaterialExpressionMultiply>();
-            Place->A.Connect(1, Node<UMaterialExpressionWorldPosition>()); // XY in centimeters
-            Place->ConstB = .01f / Meters;
-            return Sample(Noise, Place);
-        };
-        auto* Mix = Node<UMaterialExpressionCustom>();
-        Mix->Description = TEXT("Meadow");
-        Mix->OutputType = CMOT_Float3;
-        Mix->Inputs.Reset();
-        ShaderInput(Mix, TEXT("Lawn"), Lawn);
-        ShaderInput(Mix, TEXT("Wide"), Patches(96));
-        ShaderInput(Mix, TEXT("Fine"), Patches(17));
-        Mix->Code = TEXT("float Dry = saturate((Wide.r + Wide.g - 1.0) * 0.5 + (Fine.r + Fine.g - 1.0) * 0.65 + 0.5 + (Lawn.g - 1.0) * 0.3);\n"
-            "return Lawn * lerp(float3(0.66, 0.81, 0.58), float3(1.32, 1.17, 0.97), Dry);");
-        return Mix;
-    }
-
     Expr* UV(int32 Index, float U = 1, float V = 1) {
         auto* Coord = Node<UMaterialExpressionTextureCoordinate>();
         Coord->CoordinateIndex = Index;
@@ -1018,7 +977,7 @@ public:
         Photographs(Shader);
     }
 
-    Expr* Wall(Expr* Tint, Expr*& Roughness, Expr*& Cavity) {
+    Expr* Wall(Expr* Tint, Expr* Metallic, Expr*& Roughness, Expr*& Cavity) {
         auto* Shader = Node<UMaterialExpressionCustom>();
         Shader->Description = TEXT("Photographed wall");
         Shader->OutputType = CMOT_Float3;
@@ -1031,6 +990,7 @@ public:
         ShaderInput(Shader, TEXT("Coord"), UV(0));
         ShaderInput(Shader, TEXT("Tint"), Tint);
         ShaderInput(Shader, TEXT("Rough"), Roughness);
+        ShaderInput(Shader, TEXT("Metal"), Metallic);
         ShaderInput(Shader, TEXT("Rain"), Rain);
         ShaderOutput(Shader, TEXT("Finish"), CMOT_Float2);
         ShaderOutput(Shader, TEXT("Bump"), CMOT_Float3);
@@ -1143,11 +1103,17 @@ public:
         return Sample(Textures.FindChecked(TEXT("RoadWear")), Spot);
     }
 
-    // Color, finish and relief of asphalt. Lane tells where on the road a point is, see laneMark() in NSRoadMesh.cpp.
-    Expr* Road(const TMap<FString, UTexture2D*>& Textures, Expr* Tint, Expr* Wet, Expr*& Roughness, Expr*& Cavity) {
-        auto* Shader = FileShader(TEXT("Road.ush"));
+    // A shader that samples its own pictures.
+    UMaterialExpressionCustom* GroundShader(const TCHAR* Source) {
+        auto* Shader = FileShader(Source);
         Shader->Code = TEXT("#define SampleTile(Map, At) Texture2DSampleBias(Map, Map##Sampler, At, View.MaterialTextureMipBias)\n"
                             "#define SampleGrad(Map, At, X, Y) Texture2DSampleGrad(Map, Map##Sampler, At, X, Y)\n") + Shader->Code;
+        return Shader;
+    }
+
+    // Color, finish and relief of asphalt. Lane tells where on the road a point is, see laneMark() in NSRoadMesh.cpp.
+    Expr* Road(const TMap<FString, UTexture2D*>& Textures, Expr* Tint, Expr* Wet, Expr*& Roughness, Expr*& Cavity) {
+        auto* Shader = GroundShader(TEXT("Road.ush"));
         ShaderInput(Shader, TEXT("Coord"), UV(0));
         ShaderInput(Shader, TEXT("Place"), Meters());
         ShaderInput(Shader, TEXT("Tint"), Tint);
@@ -1169,11 +1135,51 @@ public:
         ShaderOutput(Shader, TEXT("Bump"), CMOT_Float3);
         Roughness = Component(Shader, 1, 0);
         Cavity = Component(Shader, 1, 1);
-        auto* Bump = Node<UMaterialExpressionComponentMask>();
-        Bump->Input.Connect(2, Shader);
-        Bump->R = Bump->G = Bump->B = true;
-        Bump->A = false;
-        Output(MP_Normal, Bump);
+        Bump(Shader, 2);
+        return Shader;
+    }
+
+    // Lines, bars and arrows. Left is the share of the paint that still throws light back.
+    Expr* Paint(const TMap<FString, UTexture2D*>& Textures, Expr* Tint, Expr* Metallic, Expr*& Roughness, Expr*& Left) {
+        auto* Shader = GroundShader(TEXT("Paint.ush"));
+        ShaderInput(Shader, TEXT("Coord"), UV(0));
+        ShaderInput(Shader, TEXT("Place"), Meters());
+        ShaderInput(Shader, TEXT("Tint"), Tint);
+        ShaderInput(Shader, TEXT("Rough"), Roughness);
+        ShaderInput(Shader, TEXT("Metal"), Metallic);
+        ShaderInput(Shader, TEXT("Wet"), Wetness());
+        ShaderInput(Shader, TEXT("Marks"), Marks(Textures));
+        const std::pair<const TCHAR*, const TCHAR*> Maps[] = {
+            {TEXT("ColorMap"), TEXT("Marking_Color")}, {TEXT("NormalMap"), TEXT("Marking_Normal")},
+            {TEXT("RoughMap"), TEXT("Marking_Roughness")}, {TEXT("GritMap"), TEXT("Asphalt_Roughness")}};
+        for (const auto& [Pin, Name] : Maps) ShaderInput(Shader, Pin, Textures.FindChecked(Name));
+        ShaderOutput(Shader, TEXT("Finish"), CMOT_Float2);
+        ShaderOutput(Shader, TEXT("Bump"), CMOT_Float3);
+        Bump(Shader, 2);
+        Roughness = Component(Shader, 1, 0);
+        Left = Component(Shader, 1, 1);
+        return Shader;
+    }
+
+    // Lawns, hillsides, gravel and soil.
+    Expr* Land(const TMap<FString, UTexture2D*>& Textures, Expr* Tint, Expr*& Roughness, Expr*& Cavity) {
+        auto* Shader = GroundShader(TEXT("Turf.ush"));
+        ShaderInput(Shader, TEXT("Coord"), UV(0));
+        ShaderInput(Shader, TEXT("Place"), Meters());
+        ShaderInput(Shader, TEXT("Tint"), Tint);
+        ShaderInput(Shader, TEXT("Finish"), Roughness);
+        ShaderInput(Shader, TEXT("Depth"), Scale(Node<UMaterialExpressionPixelDepth>(), .01f));
+        ShaderInput(Shader, TEXT("ToEye"), Node<UMaterialExpressionCameraVectorWS>());
+        const std::pair<const TCHAR*, const TCHAR*> Maps[] = {
+            {TEXT("RockColor"), TEXT("Rock_Color")}, {TEXT("RockNormal"), TEXT("Rock_Normal")}, {TEXT("RockHeight"), TEXT("Rock_Height")},
+            {TEXT("CragColor"), TEXT("Crags_Color")}, {TEXT("CragNormal"), TEXT("Crags_Normal")},
+            {TEXT("GrassColor"), TEXT("Grass_Color")}, {TEXT("GrassNormal"), TEXT("Grass_Normal")}, {TEXT("Noise"), TEXT("Clouds")}};
+        for (const auto& [Pin, Name] : Maps) ShaderInput(Shader, Pin, Textures.FindChecked(Name));
+        ShaderOutput(Shader, TEXT("Surface"), CMOT_Float2);
+        ShaderOutput(Shader, TEXT("Bump"), CMOT_Float3);
+        Bump(Shader, 2);
+        Roughness = Component(Shader, 1, 0);
+        Cavity = Component(Shader, 1, 1);
         return Shader;
     }
 
@@ -1535,7 +1541,8 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
         }
 
         if (Slot == Surface::Wall) {
-            Base = G.Wall(Tint, Roughness, Cavity);
+            Base = G.Wall(Tint, Metallic, Roughness, Cavity);
+            Metallic = G.Saturate(Metallic);
             Emission = G.Multiply(Base, Intensity);
         } else if (Slot == Surface::FacadeA) {
             Base = G.Facade(Tint, Textures.FindChecked(TEXT("FacadeA_Windows")), nullptr, nullptr, nullptr, Reflected.Sky, Around,
@@ -1549,6 +1556,17 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                 Emission = Metallic = G.Node<UMaterialExpressionConstant>();
                 break;
             }
+            if (Slot == Surface::Marking) {
+                Expr* Left = nullptr;
+                Base = G.Paint(Textures, Tint, Metallic, Roughness, Left);
+                Metallic = G.Saturate(Metallic);
+                Emission = G.Multiply(Emission, Left);
+                break;
+            }
+            if (Slot == Surface::Rock) {
+                Base = G.Land(Textures, Tint, Roughness, Cavity);
+                break;
+            }
             const FString Stem(Tile.Stem);
             Expr* Coord = Slot==Surface::Concrete ? G.Grounded(Metallic) : G.UV(0);
             const bool Facade = Slot==Surface::FacadeB;
@@ -1559,39 +1577,20 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
                     auto* Offset = G.Node<UMaterialExpressionBumpOffset>();
                     Offset->Coordinate.Connect(0,Coord);
                     Offset->Height.Connect(0,Height);
-                    Offset->HeightRatio = Slot==Surface::Rock ? .009f : .0025f;
+                    Offset->HeightRatio = .0025f;
                     Offset->ReferencePlane = .50f;
                     Coord = Offset;
                 }
             }
-            // From afar a hillside of 3 m tiles turns into a net. Blend them into a 26 m
-            // cut that still meets itself at every 128 m cell boundary. For rock that cut shows a whole mountainside.
-            const bool Ground = Slot==Surface::Rock || Slot==Surface::Concrete;
-            Expr* Broad = Ground ? G.Turned(Slot==Surface::Rock ? 1.f/10 : 5.f/32, Coord) : nullptr;
+            // From afar the small tiles turn into a net. Blend them into a broad cut that still meets itself at every
+            // 128 m cell boundary.
+            const bool Ground = Slot==Surface::Concrete;
+            Expr* Broad = Ground ? G.Turned(5.f/32, Coord) : nullptr;
             Expr* Distance = Ground ? G.Afar(20,90) : nullptr;
             auto Read = [&](UTexture2D* Texture) -> Expr* {
                 Expr* Near = G.Sample(Texture,Coord);
                 return Ground ? G.Blend(Near,G.Sample(Texture,Broad),Distance) : Near;
             };
-            if (Slot == Surface::Rock) {
-                // Green ground is grass. It grows from the hollows of the stone outwards.
-                auto Picture = [&](const TCHAR* Name) {return Textures.FindChecked(Name);};
-                Expr* Turf = G.Turf(Tint, Height);
-                Expr* Apart = G.Saturate(G.Add(Turf, Distance)); // Nothing of the stone nearby is left here.
-                Expr* Cliff = G.Sample(Picture(TEXT("Crags_Color")),Broad);
-                Expr* Stone = G.Blend(G.Offset(G.Scale(G.Sample(Picture(TEXT("Rock_Color")),Coord), Tile.ColorGain), Tile.ColorFloor),
-                                      G.Blend(G.Offset(G.Scale(G.Channel(Cliff,true),5.5f),.18f), G.Leveled(Cliff,{3.9f,5.5f,12.5f},.18f), G.Even(.35f)), Distance);
-                Expr* Lawn = G.Meadow(Picture(TEXT("Clouds")), G.Blend(G.Leveled(G.Sample(Picture(TEXT("Grass_Color")),G.UV(0)), {6.2f,4.9f,20.f}, 0),
-                                                                          G.Leveled(G.Sample(Picture(TEXT("Grass_Color")),Broad), {4.3f,3.4f,14.f}, .26f), Distance));
-                Expr* AO = G.Blend(G.Offset(G.Scale(Height,.5f),.64f), G.Even(1), Apart); // Its hollows are its shade.
-                Cavity = G.Offset(G.Scale(AO,.82f),.18f);
-                Base = G.Saturate(G.Multiply(Tint, G.Multiply(G.Blend(Stone,Lawn,Turf), G.Offset(G.Scale(AO,.45f),.55f))));
-                Roughness = G.Add(Roughness, G.Scale(Apart,.04f));
-                Expr* Relief = G.Blend(G.Blend(G.Sample(Picture(TEXT("Rock_Normal")),Coord), G.Sample(Picture(TEXT("Crags_Normal")),Broad), Distance),
-                                       G.Sample(Picture(TEXT("Grass_Normal")),G.UV(0)), Turf);
-                G.Output(MP_Normal, G.Normal(Relief, Tile.NormalStrength));
-                break;
-            }
             const auto Far = Distance;
             if (Slot == Surface::Concrete) {
                 // The photo has scratches that would stand in a row. Up close the broad cut covers every other cloud.
@@ -1618,31 +1617,10 @@ bool BuildMaterial(UMaterial* Material, Surface Slot, const TMap<FString, UTextu
             }
             Roughness = G.Add(Roughness, G.Scale(G.Offset(Grain, -Tile.MeanRoughness), Tile.RoughnessGain));
 
-            Expr* Wet = Slot == Surface::Marking || Slot == Surface::Concrete ? G.Wetness() : nullptr;
             if (Slot == Surface::Concrete) {
-                Base = G.Slab(Textures, Tint, Base, Grain, Normal, Wet, Metallic, Roughness);
+                Base = G.Slab(Textures, Tint, Base, Grain, Normal, G.Wetness(), Metallic, Roughness);
                 Metallic = G.Saturate(Metallic);
                 break;
-            }
-            if (Slot == Surface::Marking) {
-                // Match the road's 4 m projection. Exposed aggregate and cracks
-                // interrupt the pigment and its return, fading out in coarse mips.
-                auto* RoadUV = G.Node<UMaterialExpressionMultiply>();
-                RoadUV->A.Connect(1, G.Node<UMaterialExpressionWorldPosition>()); // XY in centimeters
-                RoadUV->ConstB = 1.f / 400;
-                Expr* Grit = G.Channel(G.Sample(Textures.FindChecked(TEXT("Asphalt_Roughness")), RoadUV));
-                Expr* Wear = G.Add(G.Offset(Grit, -AsphaltMeanRoughness), G.Scale(G.Offset(Grain, -Tile.MeanRoughness), .5f));
-                // Tires grind some lengths down to the stones and leave others whole.
-                auto* Coverage = G.Node<UMaterialExpressionCustom>();
-                Coverage->Description = TEXT("What is left of the paint");
-                Coverage->OutputType = CMOT_Float1;
-                Coverage->Inputs.Reset();
-                G.ShaderInput(Coverage, TEXT("Wear"), Wear);
-                G.ShaderInput(Coverage, TEXT("Marks"), G.Marks(Textures));
-                Coverage->Code = TEXT("float Whole = max(Marks.b, 0.36); return (1.0 - 0.75 * saturate(7.0 * Wear + 2.2 * (0.42 - Whole))) * (0.68 + 0.6 * Whole) * (1.0 - 0.6 * Marks.g);");
-                Roughness = G.Blend(G.Offset(G.Scale(Roughness,.55f), .36f), Roughness, Wet);
-                Base = G.Multiply(Base, Coverage);
-                Emission = G.Multiply(Emission, Coverage);
             }
             G.Output(MP_Normal, G.Normal(Normal, Tile.NormalStrength));
             break;

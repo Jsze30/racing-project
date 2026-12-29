@@ -1,0 +1,57 @@
+// Lawns, meadows, hillsides, gravel and soil. Green or straw ground is grass, all other colors are stone, and where the two
+// meet grass grows from the hollows of the stone outwards. Coord repeats every 2 or 3 m and still meets itself at the
+// 128 m cells. Place is the world in meters, Depth the distance and ToEye the way to the eye.
+float Far = saturate((Depth - 20.0) / 70.0);
+float2 Turned = float2(dot(Coord, float2(0.8, -0.6)), dot(Coord, float2(0.6, 0.8))) * 0.1;
+float2 NearX = ddx(Coord), NearY = ddy(Coord), FarX = ddx(Turned), FarY = ddy(Turned), MetersX = ddx(Place), MetersY = ddy(Place);
+float Green = saturate(Tint.g / max(Tint.b, 0.001) * 2.5 - 4.6) * saturate(Tint.g / max(Tint.r, 0.001) * 6.0 - 4.3);
+float Height = SampleTile(RockHeight, Coord).r;
+float Grass = saturate((Green - 0.5) * 3.0 + 0.5 + (0.5 - Height) * 1.4 * (1.0 - abs(Green * 2.0 - 1.0)));
+float3 Ground = 0.0, Lie = float3(0.0, 0.0, 1.0);
+float Hollow = 1.0;
+[branch] if (Grass < 0.996) {
+    float3 Cliff = SampleGrad(CragColor, Turned, FarX, FarY).rgb;
+    float3 Stone = lerp(SampleGrad(RockColor, Coord, NearX, NearY).rgb * 16.0 + 0.055,
+                        lerp(float3(1.0, 1.0, 1.0) * (Cliff.g * 5.5 + 0.18), Cliff * float3(3.9, 5.5, 12.5) + 0.18, 0.35), Far);
+    float3 Relief = lerp(UnpackNormalMap(SampleGrad(RockNormal, Coord, NearX, NearY)).xyz, UnpackNormalMap(SampleGrad(CragNormal, Turned, FarX, FarY)).xyz, Far);
+    Hollow = lerp(Height * 0.5 + 0.64, 1.0, saturate(Grass + Far)); // The hollows of the stone are its shade.
+    Ground = Stone;
+    Lie = float3(Relief.xy * 0.92, Relief.z);
+}
+[branch] if (Grass > 0.004) {
+    float3 Blades = SampleGrad(GrassColor, Coord, NearX, NearY).rgb * float3(6.2, 4.9, 20.0);
+    // The soft noise of the clouds lies over the land in three sizes. The photograph never gets larger than it is,
+    // because from the air its blades would look like folds of cloth.
+    float2 Wide = SampleGrad(Noise, Place / 96.0, MetersX / 96.0, MetersY / 96.0).rg;
+    float2 Mid = SampleGrad(Noise, Place / 17.0, MetersX / 17.0, MetersY / 17.0).rg;
+    float2 Askew = float2(dot(Place, float2(0.6, 0.8)), dot(Place, float2(-0.8, 0.6))) / 5.3;
+    float2 Tuft = SampleGrad(Noise, Askew, float2(dot(MetersX, float2(0.6, 0.8)), dot(MetersX, float2(-0.8, 0.6))) / 5.3,
+                             float2(dot(MetersY, float2(0.6, 0.8)), dot(MetersY, float2(-0.8, 0.6))) / 5.3).rg;
+    float Clump = Tuft.r + Tuft.g - 1.0;
+    float Dry = saturate(0.40 + 0.36 * (Wide.r + Wide.g - 1.0) + 0.24 * (Mid.r + Mid.g - 1.0) + 0.07 * Clump);
+    float3 Lawn = Blades * (1.0 + 0.11 * Clump) * lerp(float3(0.60, 0.80, 0.56), float3(1.55, 1.24, 1.05), Dry);
+    // Clover stands in colonies, darker and bluer than the grass around it, and closes over it.
+    float Clover = smoothstep(0.62, 0.95, Mid.g + 0.30 * (Tuft.g - 0.5) - 0.5 * Dry + 0.15);
+    Lawn = lerp(Lawn, float3(0.56, 0.80, 0.72) * (0.6 + 0.4 * Blades.g), 0.6 * Clover);
+    // Where people cut the corner and where it dries out first the soil shows between the blades.
+    float Worn = smoothstep(0.80, 1.15, Dry + 0.22 * Clump - 0.30 * (Blades.g - 1.0));
+    Lawn = lerp(Lawn, float3(2.05, 1.12, 1.75) * (0.7 + 0.3 * Blades.g), 0.62 * Worn);
+    // MownGrass has a finish of its own. The mower lays the blades away from the driver and back again in lanes of 2 m, and
+    // each shows the light side or the shade between its blades, depending on where one stands. Every hundred meters or so
+    // somebody else mows, the other way, and between the two nobody has kept his lanes.
+    float Mower = 5.0 * (Wide.r - Wide.g);
+    bool Turn = Mower > 0.0;
+    float Lane = abs(Finish - 0.86) < 0.003 ? saturate(abs(Mower) - 0.15) : 0.0;
+    float Across = (Turn ? Place.x : Place.y) * 0.25 + 0.03 * Clump;
+    float Blur = max(0.25 * (Turn ? abs(MetersX.x) + abs(MetersY.x) : abs(MetersX.y) + abs(MetersY.y)), 0.01);
+    float Away = saturate((0.25 - abs(frac(Across) - 0.5)) / Blur + 0.5) * 2.0 - 1.0;
+    float Seen = Lane * saturate(1.5 - 3.0 * Blur) * Away * (Turn ? ToEye.y : ToEye.x) * (1.0 - saturate(Worn + Clover));
+    Lawn *= 1.0 + 0.16 * Seen;
+    float3 Bend = UnpackNormalMap(SampleGrad(GrassNormal, Coord, NearX, NearY)).xyz;
+    Ground = lerp(Ground, Lawn, Grass);
+    Lie = normalize(lerp(Lie, float3(Bend.xy * 0.92, Bend.z), Grass));
+}
+Surface.x = saturate(Finish + 0.04 * saturate(Grass + Far));
+Surface.y = Hollow * 0.82 + 0.18;
+Bump = normalize(Lie);
+return saturate(Tint * Ground * (Hollow * 0.45 + 0.55));

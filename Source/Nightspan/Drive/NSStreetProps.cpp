@@ -1,4 +1,6 @@
+#include "NSPlanting.h"
 #include "NSGame.h"
+#include "NSPlaces.h"
 
 namespace night {
 namespace {
@@ -913,6 +915,15 @@ bool yardPiece(Geo g,const City& city,const Breakage& hit,int detail) {
     Tile piece;
     piece.mesh.broken={&hit,1};
     piece.mesh.loose=true;
+    const auto bring=[&] {
+        const Frame home=pose({},-f.yaw);
+        for (auto& v:piece.mesh.vertices) {
+            v.p=home.vector(v.p-f.base);
+            v.n=home.vector(v.n);
+        }
+        g.mesh.append(piece.mesh);
+        return true;
+    };
     const int cx=cellCoord(f.base.x),cy=cellCoord(f.base.y);
     for (int y=cy-1;y<=cy+1;++y) for (int x=cx-1;x<=cx+1;++x) {
         const auto cell=city.cells.find(cellKey(x,y));
@@ -921,15 +932,11 @@ bool yardPiece(Geo g,const City& city,const Breakage& hit,int detail) {
             const V2 p=rotate(f.base.xy()-yard.base.xy(),-yard.yaw);
             if (std::abs(p.x)>yard.size.x*.5f || std::abs(p.y)>yard.size.y*.5f) continue;
             yardGeometry(piece,city,yard,detail);
-            if (piece.mesh.empty()) continue;
-            const Frame home=pose({},-f.yaw);
-            for (auto& v:piece.mesh.vertices) {
-                v.p=home.vector(v.p-f.base);
-                v.n=home.vector(v.n);
-            }
-            g.mesh.append(piece.mesh);
-            return true;
+            if (!piece.mesh.empty()) return bring();
         }
+        if (x!=cx || y!=cy) continue;
+        openGroundGeometry(piece,city,cell->second,detail);
+        if (!piece.mesh.empty()) return bring();
     }
     return false;
 }
@@ -1055,6 +1062,7 @@ void sidewalk(Tile& out,const City& city,Span span,int detail) {
         V3 base=g.frame.point({0,1.35f,0});
         if (!clearWalk(city,road,base) || launchRoom(base.xy(),4)) continue;
         if (std::any_of(Garages.begin(),Garages.end(),[&](const Garage& garage) {return garage.keeps(base.xy(),4);})) continue;
+        if (places::atMouth(city,base.xy(),1.5f)) continue;
         const Zone zone=zoneAt(base.xy());
         if (zone==Zone::Highbank) continue;
         const auto firstVertex=g.mesh.vertices.size();

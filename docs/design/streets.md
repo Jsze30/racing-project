@@ -27,6 +27,7 @@ Lock these boundary vertices through every LOD and keep reconstructed edges with
 
 On urban streets add a 0.35 m gutter dropping 20 mm to a 150 mm curb with a 20 mm bevel and a 1.8 m default walk beyond it.
 Lower the curb flush at crossings over 1.5 m on each side and carry the gutter around the corner.
+Lay ribbed plates of buff stone behind the lowered curb, drawn only, so that no tire feels them.
 Set grated inlets just upstream of returns and at sags, with flush metal covers, patched seams and puddles clear of drains.
 Use dark stone joints in Lantern, brushed steel edges on West Quay and chipped yellow loading curbs in Kiln.
 
@@ -70,7 +71,20 @@ A road photo that is even in itself turns into plain grey a few meters away, bec
 Every asphalt vertex carries its lane and its station, so wheel tracks, oil drops, tar and repairs follow the lanes through each bend.
 Mark open ground, junctions and lots with lane 0, where nobody keeps to a line.
 From one map of 128 × 12.8 m come sealed cracks, open cracks, repairs and stains, so nothing repeats within one view of the chase camera.
-Polish both wheel tracks dark and smooth, bleach the stones between them and leave dust toward the curb.
+Keep asphalt a neutral gray, for stone and bitumen have no color of their own and a tint soon looks like water.
+Give every street an age in the color of its vertices, `streetAge` in [NSRoadMesh.cpp](../../Source/Nightspan/Drive/NSRoadMesh.cpp), and open more cracks and pour more tar with it.
+Dry asphalt returns 5% of the light in its first year and 10% after thirty, so that a fresh block or lane shows at first sight, while cracks stay thin and few.
+Keep highways and ramps young, smooth and dark, and the pass old.
+Pave the side streets of Lantern with setts and the streets of Kiln and the big bridges with slabs of pale concrete, `streetFinish` in the same file, and let a junction follow its streets.
+These are looks only and change neither grip nor sound.
+Lay single lengths of a lane again, darker and without cracks, with a joint at either end.
+Let the wheel tracks wander by a hand and come and go over 20 to 60 m, because two even dark bands per lane look like a zebra.
+Darken them for good only where cars brake and wait.
+Cut patches with round corners, frayed edges and a band of tar, and saw only trenches straight.
+[Paint.ush](../../Source/NightspanEditor/Paint.ush) wears lines and arrows a little in the wheel tracks and along their edges but never moves them, and leaves stop bars and crossings whole, because all of them have to read at 160 km/h.
+Below the lines lie red lanes for buses on Quay Boulevard and Foundry Avenue and red or ochre fields under the crossings of Lantern and Crown, all of colored asphalt that stays a little darker than the road beside it.
+A stroke carries its lane in its metal and the age of the street in its finish.
+Mill a rumble strip into both shoulders of a highway, in the same shader and without any effect on the tires.
 In front of a junction the drip line widens and the tracks darken over the last 26 m, only on the side that drives toward it.
 The race track keeps the seams of the paver but no wheel tracks, and its groove stays with the racing line.
 Pave it in strips of 4 m with a dark seam between them, and let the sun bleach the asphalt above the line toward the wall.
@@ -87,8 +101,23 @@ The engine looks for mirror images with a few coarse steps, so a perfect film wo
 Pour runways and aprons in slabs of 6.4 m, with black rubber where airplanes land and turn, oil under each stand and puddles along the joints.
 Pave taxiways and shoulders in strips like the race track, without the cracks of a street.
 Deck the wooden ramps of the jumps with boards of 22 cm that show their gaps, grain and screws, and let the tires blacken four tracks on them.
-Let the gutter collect sand and leaves at the curb, and after rain water with a sharp edge, in [Slab.ush](../../Source/NightspanEditor/Slab.ush).
+Cast the gutter in lengths of 3 m, and let it collect sand and leaves at the curb, and after rain water with a sharp edge, in [Slab.ush](../../Source/NightspanEditor/Slab.ush).
 The same shader rubs black tire marks along the face of the curb.
+On walls, piers and barriers of a highway [Wall.ush](../../Source/NightspanEditor/Wall.ush) lets rain draw streaks below every joint of the formwork and leaves lime where water seeps through one.
+A barrier tells its height in its metal, so the road stains its foot.
+Tires scrape it in long thin lines on the outside of a bend, and elsewhere only once in 50 to 150 m.
+
+## Lawns
+
+[Turf.ush](../../Source/NightspanEditor/Turf.ush) lays lush and dry areas, clover and bare spots over every lawn, meadow and hillside.
+Never enlarge the photo of the grass for the view from above, because its blades would look like folds of cloth.
+`MownGrass` shows the lanes of the mower, 2 m wide, light or dark depending on where one stands.
+Turn those lanes from one lawn to the next and let them fade out between, so that no stripe runs across the whole island.
+
+Cover what stays free behind the houses with a few large, calm pieces: lawns with winding paths in West Quay, Helix and Northline, setts with square beds in Crown, gravel with weeds and pallets in Kiln, and gravel overgrown by grass in Breakwater.
+Keep them 5.5 m from the asphalt and about 1 m from every wall, so that the walk and the paving around a house stay as they are.
+Draw them last and without any effect on the tires, at least 2 cm above the paving and higher from afar, or they flicker.
+Plant only young trees there that a car snaps, more than 8 m from any street.
 
 ## Sidewalks and forecourts
 
@@ -105,6 +134,25 @@ Let every joint fade out before it is thinner than half a pixel, because it woul
 Gather sand and leaves in a strip of 2.2 m at the foot of each wall.
 Paint lanes for trucks on the yards of the port, with slotted drains between them and black arcs where forklifts turn.
 Carry that concrete up to the quay wall, where two crane rails run behind a yellow line, and grow no lawn on it.
+
+## In front of the houses
+
+Furnish about two thirds of the 5 to 12 m between the walk and the walls, because a bare strip tells a driver at 60 mph that nobody lives there.
+[Streetside](../../Source/Nightspan/Drive/NSStreetside.cpp) measures the free depth before every half meter of a facade once all else stands, and lays one bay after the other between the doors.
+Begin 2.75 m behind the curb and 1.5 m behind anything on the walk, so that both files of people keep their way.
+Leave free 1.5 m to each side of an entrance, the mouth of a driveway, 11 m before a corner, every jump, stunt park and garage.
+Let the shop behind a bay decide what stands there: tables where it serves food or drink, else its own goods.
+Give each district one terrace of its own: hedges and square parasols in Crown, stools at a steaming counter under paper lanterns in Lantern, a wooden deck in West Quay and long rows of tables in Helix.
+Line the walk between the shops, along side walls and before open yards with beds of trees, and give each street one kind of tree instead of mixing them.
+Let only some streets of West Quay and Lantern blossom, with a green tree between two pink ones, because a whole avenue in pink looks like a postcard.
+Put pallets, drums, reels and bins before the blank walls of Kiln and Breakwater.
+Vary the gaps between the trees and leave one out now and then, because trees in step look stamped.
+Where the houses stand right at the walk, hang awnings and baskets of flowers above all heads, because nothing on the ground would leave people their way.
+Give every shop its own quiet cloth, height and depth, keep stripes for the exception and leave every third front without, because one cloth all along a street looks like wallpaper.
+In Helix run a thin light along the stone of every bed and plant a second row on deep forecourts, because the wide campus is dark at night.
+Leave about every fourth stretch empty, because a busy one only shows next to a calm one.
+Draw what is thinner than a finger or hidden behind something, such as chair legs, spokes and cups, through `fine()`, which shows it only within 60 m of the eye.
+Use nothing solid here, not even a trunk: a car knocks over or rolls over all of it, no gap can trap it and the barricades of a race stay where they were.
 
 ## People on the walks
 
@@ -150,6 +198,7 @@ A place that wants somebody within reach of a car calls `person` while its solid
 ## Barricades
 
 Close each street course on both sides with one line that `buildBarricades` lays when the city is built, and leave open only the road behind a sprint grid and beyond its finish.
+Run it along the front of a public place as along a facade, so an open lot takes no room from a race.
 Look sideways every 0.5 m from the center line for the first building, wall or rail within 7 m of the course edge and let it close the course itself.
 Run the line from one of these to the next behind the sidewalk, but in front of every kiosk, bench and post, because a car that slides along it must never meet one.
 Let it come closer by at most 0.15 m per meter and overlap the first meter of a wall or rail, so that nobody meets its corner.
@@ -181,11 +230,22 @@ Use pale tile on the lower 2 m, dark acoustic panels overhead and recessed servi
 
 ## Under the raised roads
 
-Give the ground under every viaduct a use that suits its district: parking, bus and trailer yards, markets, workshops in arches, sports and skate courts, sorting bays or planting.
+Give the ground under every viaduct and under the ends of the high bridges a use that suits its district: parking, bus and trailer yards, markets, workshops in arches, sports and skate courts, sorting bays or planting.
 [Place each site](../../Source/Nightspan/Drive/NSPlaces.cpp) in the bay between two piers after everything else, so nothing that already stands moves.
 Keep it below the girders and off courses, crossings, garage doors and the run-up, flight and landing of every jump.
 Lay worn asphalt under the deck in the city and gravel on the hills, let the concrete of the port run on below it, then lead a lane or a footpath from the site to the nearest street it can reach in a straight line.
 Paint murals on two thirds of the piers one can walk up to and a colored foot with a number on the others.
+
+## Public places
+
+Give every district fuel, a school, a clinic, a fire station, a building site, a bus station, a chapel or temple, a covered hall, a pitch and somewhere for children to play, so an open lot always means something.
+[Set each one by hand](../../Source/Nightspan/Drive/NSCivic.cpp) with its front on a street people drive and claim its land in `buildLots` before the first house.
+Drop a place that no longer fits instead of moving it, because everything beside it was looked at from the road.
+Let one large shape tell a driver at 60 mph what it is: a lit canopy, a crane, a tower with a bell, a long vault, red doors.
+Let a small square take the place of the car parks on a street corner only after all other yards are laid, so the rest of the street keeps its yards and its barricades.
+Write its name once, large, and light the canopy, the door or the pitch at night, not the whole lot.
+Lower the curb where cars drive in, and keep that way free on both sides of the sidewalk.
+Rest every part on the land under it, because the lots of Northline, Lantern and Highbank slope by up to a meter.
 
 ## The islands of the race track and the airport
 

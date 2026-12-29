@@ -74,6 +74,7 @@ North Bank Boulevard runs straight because the surveyors laid it out after the f
 One street nearer the water, Tidemark Drive still bends around piers that disappeared under the concrete.
 The shortest road to the laboratories passes under the bay, but the people who worked the flood gates take Tidemark home.
 They like to be able to see the water.
+Each neighborhood planted its own part of the old quay, which is why the walk changes from boards to stone and then to pale slabs on the way round.
 
 Look for the blue band on the old market walls under Wick Terrace.
 After the flood, the traders fought for an upper delivery lane so that lorries could still get fresh fish to the stalls when the pumps stopped.

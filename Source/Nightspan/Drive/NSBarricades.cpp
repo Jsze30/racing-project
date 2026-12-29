@@ -11,6 +11,7 @@ constexpr float Slope=.15f;   // At most this much closer per metre, so that a c
 constexpr float Widen=.06f;   // And this much farther out again.
 constexpr float Clear=.4f;    // From the line to a lamp post or kiosk behind it.
 constexpr float Lap=.06f;     // It stands this much in front of a wall where the wall begins.
+constexpr float Edge=.2f;     // In front of the land of a public place.
 constexpr float Relief=.3f;   // Posts and joints of a wall that need no barricade.
 
 // Concrete with or without lit chevrons, plastic full of water, or a steel rail. The variant of a footprint.
@@ -108,6 +109,12 @@ void buildBarricades(const City& city,Course& course) {
         for (const Footprint& box:cell->second.fixtures) if (box.fixture==Fixture::Solid) walls.add(box);
         for (int id:cell->second.lots)
             if (const Lot& lot=city.lots[id]; lot.landmark==Landmark::None) walls.add(lot.solid(lot.base.z));
+    }
+    // The front of a public place is a facade that cars could drive through, so the line stands along it.
+    for (const Lot& lot:city.civic) {
+        Footprint front{lot.base,lot.size,lot.yaw,lot.height,Fixture::Barrier};
+        front.size.x+=2*Edge;
+        walls.add(front);
     }
     // Garage doors stay shut during a race.
     for (const Garage& garage:Garages)
@@ -239,7 +246,7 @@ void buildBarricades(const City& city,Course& course) {
             k=end;
         }
         // A wall closes the course itself. Barricades in front of it go on until they are flush with it.
-        for (int i=0;i<count;++i) stands[i]=stands[i] || !wall[i] || depth[i]<face[i]-Relief;
+        for (int i=0;i<count;++i) stands[i]=stands[i] || !wall[i] || fronts[i]->fixture==Fixture::Barrier || depth[i]<face[i]-Relief;
         for (int way:{1,-1}) for (int k=1;k<rounds;++k) {
             const int i=look(way>0 ? k : rounds-1-k),last=look(way>0 ? k-1 : rounds-k);
             if (stands[last] && depth[i]<face[i]-.5f*Lap) stands[i]=true;

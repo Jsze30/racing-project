@@ -26,7 +26,7 @@ Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Fine, 0.66));
     float Stain = 0.5 * (Near + Broad) - 1.0;
     Cloud = saturate(0.5 + 0.8 * Stain);
     float2 Edge = 9.0, Line = 1.0, Slab = 0.0;
-    float Tone = 0.0, Half = 0.009;
+    float Tone = 0.0, Half = 0.009, Order = 1.0;
     [branch] if (Metal > -2.5) {
         Silt = 0.0;
         Edge = (0.5 - abs(frac(Count) - 0.5)) * float2(1.3, 1.7);
@@ -78,7 +78,21 @@ Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Fine, 0.66));
             Edge = (0.5 - abs(frac(Place / Pour) - 0.5)) * Pour;
             Line = Texel;
             Slab = floor(Place / Pour);
-            Half = Field ? 0.018 : 0.011;
+            Half = Field ? 0.018 : 0.014;
+            [branch] if (!Field) {
+                // Four by four bays make a field, framed by a course of small dark stones, and no two fields were poured from one
+                // truck. Without that order a square full of bays is one flat sheet again.
+                float2 Frame = Place / 12.8;
+                float2 Rand = (0.5 - abs(frac(Frame) - 0.5)) * 12.8;
+                float2 Strip = saturate((0.40 - Rand) / Texel + 0.5) * saturate(0.80 / Texel);
+                float Course = max(Strip.x, Strip.y);
+                float4 Truck = Dice4(floor(Frame) + 11.0);
+                float2 Small = (0.5 - abs(frac(Place / 0.22) - 0.5)) * 0.22;
+                float Stones = 1.0 - 0.55 * saturate((0.012 - min(Small.x, Small.y)) / Wide + 0.5) * saturate(0.024 / Wide);
+                Order = lerp(1.0 + 0.36 * (Truck.x - 0.5), 0.50 * Stones, Course);
+                Base *= lerp(1.0, float3(1.05, 1.0, 0.93), 2.0 * Truck.y - 1.0);
+                Edge = lerp(Edge, 9.0, step(0.5, Course));
+            }
         } else {
             Crack = 0.0;
             // Dark courses divide flags and pavers, so that they keep a scale from the driver's seat. Those between flags are small stones.
@@ -103,7 +117,7 @@ Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Fine, 0.66));
     float Rim = min(Edge.x, Edge.y);
     Tone = (0.32 * (Day.x - 0.5) + (Day.y > 0.93 ? 0.20 : Day.y < 0.06 ? -0.24 : 0.0)) * step(Edge.x, 8.0) * Seen;
     float2 Joint = saturate((Half - Edge) / Line + 0.5) * saturate(2.0 * Half / Line);
-    Base *= (1.0 + Tone) * (1.0 - 0.26 * exp(-Rim / 0.09) * Seen) * (1.0 - 0.72 * max(Joint.x, Joint.y));
+    Base *= Order * (1.0 + Tone) * (1.0 - 0.26 * exp(-Rim / 0.09) * Seen) * (1.0 - 0.72 * max(Joint.x, Joint.y));
 
     [branch] if (Field) {
         // Rain stands along the joints, where the slabs have settled.
@@ -144,9 +158,9 @@ Bump = normalize(lerp(float3(0.0, 0.0, 1.0), Fine, 0.66));
         Bump = normalize(lerp(Bump, float3(0.0, 0.0, 1.0), 0.8 * Filled));
 
         // Iron covers with a checkered face and a rim of dirt.
-        Plot = floor(Place / 19.0);
+        Plot = floor(Place / 14.0);
         Dig = Dice4(Plot + 7.0);
-        float2 Lid = Place - (Plot + 0.5) * 19.0 - 8.0 * (2.0 * Dig.yz - 1.0);
+        float2 Lid = Place - (Plot + 0.5) * 14.0 - 5.6 * (2.0 * Dig.yz - 1.0);
         float Reach = Dig.w < 0.5 ? length(Lid) - 0.33 : max(abs(Lid.x) - 0.45, abs(Lid.y) - 0.30);
         float Here = step(Dig.x, 0.55);
         float Iron = Here * saturate(0.5 - Reach / Wide);

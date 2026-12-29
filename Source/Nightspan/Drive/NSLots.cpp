@@ -1,4 +1,6 @@
+#include "NSPlanting.h"
 #include "NSGame.h"
+#include "NSPlaces.h"
 #include "NSSpeedway.h"
 #include <tuple>
 
@@ -194,6 +196,11 @@ static float clearanceTop(const Lot& lot) {
     return lot.base.z+(lot.use==Lot::Use::Works ? lot.height : std::max(lot.height,infillTop))+roofGap;
 }
 
+// Set by hand, see civicSites.
+static bool civic(const Lot& lot) {
+    return lot.use==Lot::Use::Court && lot.variant>=std::uint8_t(places::Kind::Fuel) && !lot.beneath;
+}
+
 static bool clearOfStreet(const City& city,const Cell& cell,const Lot& lot,V2 front,const Road* entrance=nullptr) {
     const float size=len(lot.size);
     for (Span span : cell.spans) {
@@ -201,11 +208,13 @@ static bool clearOfStreet(const City& city,const Cell& cell,const Lot& lot,V2 fr
         if (&road==entrance) continue;
         // Trees grow on the hill above a tunnel.
         if (road.deck==Deck::Tunnel && lot.use==Lot::Use::Green && lot.base.z>road.path[span.segment].z+20) continue;
+        // Public places stand on twelve metres of lining and soil, as the houses of a block do.
+        if (road.deck==Deck::Tunnel && civic(lot) && lot.base.z>std::max(road.path[span.segment].z,road.path[span.segment+1].z)+12) continue;
         // Most spans of a cell are out of reach of any test below.
         const V2 from=road.path[span.segment].xy(),to=road.path[span.segment+1].xy();
         const float reach=streetReserve(road)*std::sqrt(2.f)+.5f*(road.arc[span.segment+1]-road.arc[span.segment]+size)+1;
         if (len2((from+to)*.5f-lot.base.xy())>reach*reach) continue;
-        if (road.deck==Deck::Viaduct && lot.landmark==Landmark::None) {
+        if ((road.deck==Deck::Viaduct || (road.deck==Deck::HighBridge && lot.beneath)) && lot.landmark==Landmark::None) {
             // Bound the entire banked span, including portal beams and braces.
             const float low=std::min(road.path[span.segment].z,road.path[span.segment+1].z);
             const float soffit=low-(lot.beneath ? .9f+road.girder(low) : .5f+5.5f);
@@ -612,6 +621,18 @@ public:
     }
 };
 
+static bool yardClearOfStreets(const City& city,const Lot& lot,V2 front,float reach,const Road* entrance=nullptr);
+
+// Schools, fuel and other places set by hand keep their land before any street wall is built.
+bool places::fits(const City& city,Lot& lot) {
+    const V2 front=dir(lot.yaw);
+    const float height=lot.height;
+    lot.base.z=terrainAt(lot.base.xy());
+    frameExchange(lot,front);
+    return lot.height==height && preservesViews(lot,front,city.garage.p.xy()) && dryFootprint(lot,front) && levelSite(lot,front) &&
+        yardClearOfStreets(city,lot,front,spanSearchRadius(city)+.2f);
+}
+
 void buildLots(City& city) {
     // Use the collision generators before siting frontages. The scratch cell
     // keeps these reservations separate from the final driveable layout.
@@ -632,6 +653,9 @@ void buildLots(City& city) {
         // full plinth, both shafts and any transverse ties between them.
         for (const Footprint& box:layout.fixtures) reserved.add(box,4.5f);
     }
+    city.civic=places::civicSites();
+    std::erase_if(city.civic,[&](Lot& lot) {return !places::fits(city,lot);});
+    for (const Lot& lot:city.civic) reserved.add(lot,4.2f); // Room for a shop front and its awning.
     placeLots(city,reserved);
 }
 
@@ -667,7 +691,7 @@ static bool yardGrade(const City& city,const Lot& lot,V2 front,bool perimeter=fa
     return outside==perimeter;
 }
 
-static bool yardClearOfStreets(const City& city,const Lot& lot,V2 front,float reach,const Road* entrance=nullptr) {
+static bool yardClearOfStreets(const City& city,const Lot& lot,V2 front,float reach,const Road* entrance) {
     V2 p=lot.base.xy();
     float search=reach+.5f*len(lot.size);
     for (int y=cellCoord(p.y-search);y<=cellCoord(p.y+search);++y) {
@@ -689,7 +713,7 @@ static bool yardAllowed(Lot::Use use,V2 p,Zone zone,std::uint32_t group) {
         return (zone==Zone::Kiln || zone==Zone::Breakwater || zone==Zone::WestQuay) && group%7!=4;
     case Lot::Use::Parking: return zone!=Zone::Lantern && group%4!=2;
     case Lot::Use::Court: case Lot::Use::Alley: return true;
-    case Lot::Use::Building: case Lot::Use::Green: case Lot::Use::Works: return false;
+    case Lot::Use::Building: case Lot::Use::Green: case Lot::Use::Works: case Lot::Use::Streetside: return false;
     }
     return false;
 }
@@ -818,10 +842,33 @@ static void innerLots(City& city,YardIndex& index,float reach) {
     }
 }
 
+void places::kerbs(City& city) {
+    for (const Lot& lot:city.civic) for (V2 mouth:mouths(static_cast<Kind>(lot.variant),lot.size*.5f,turnOf(lot))) {
+        const Hit street=city.sample(pose({lot.base.xy(),6},lot.yaw).point({lot.size.x*.5f,mouth.x,0}));
+        if (!street.valid()) continue;
+        Road& road=city.roads[street.road];
+        const float side=street.offset>0 ? 1.f : -1.f;
+        if (acceptsDriveway(city,road,street.s,side,mouth.y)) road.driveways.push_back({street.s,side,mouth.y});
+    }
+}
+
 void buildYards(City& city) {
     YardIndex index(city);
     index.reserveYards(city);
     const float reach=spanSearchRadius(city)+.2f;
+    for (Lot lot:city.civic) {
+        const V2 p=lot.base.xy();
+        lot.base.z=city.landHeight(p);
+        city.cells.at(cellKey(cellCoord(p.x),cellCoord(p.y))).yards.push_back(lot);
+        index.add(lot,1.5f);
+        for (V2 mouth:places::mouths(static_cast<places::Kind>(lot.variant),lot.size*.5f,places::turnOf(lot))) {
+            const V3 edge=pose(lot.base,lot.yaw).point({lot.size.x*.5f,mouth.x,0});
+            const Hit street=city.sample(edge);
+            if (!street.valid()) continue;
+            const float room=street.distance-street.halfWidth;
+            index.add({{edge.xy()+dir(lot.yaw)*(room*.5f),lot.base.z},{room,mouth.y},lot.yaw},.12f);
+        }
+    }
     auto pack=[&](Lot::Use use,V2 size,float entryWidth,bool perimeter=false) {
         const bool infill=use==Lot::Use::Infill;
         const V2 half=size*.5f;
@@ -1565,7 +1612,7 @@ bool OpenLand::place(Lot lot,float gap,const Road* entrance) const {
     const auto owner=city.cells.find(cellKey(cellCoord(p.x),cellCoord(p.y)));
     if (owner==city.cells.end()) return false;
     const bool building=lot.use==Lot::Use::Building || lot.use==Lot::Use::Infill,green=lot.use==Lot::Use::Green;
-    if (green) lot.height=14;
+    if (green && !lot.beneath) lot.height=14;
     lot.zone=zoneAt(p);
     const bool isle=p.y>CityEdge;
     lot.base.z=building ? terrainAt(p) : isle ? Shelf : city.landHeight(p);
@@ -1722,7 +1769,17 @@ void OpenLand::connect(const Lot& site,Lot way) const {
 void fillOpenLand(City& city) {
     YardIndex index(city);
     index.reserveYards(city);
-    for (const auto& [key,cell]:city.cells) for (const Lot& yard:cell.yards) index.add(yard,1.5f);
+    std::vector<Lot> squares=places::cornerSquares();
+    std::erase_if(squares,[&](Lot& square) {return !places::fits(city,square);});
+    for (auto& [key,cell]:city.cells) {
+        std::erase_if(cell.yards,[&](const Lot& yard) {
+            return std::any_of(squares.begin(),squares.end(),[&](const Lot& square) {
+                return parcelsOverlap(square.base.xy()-yard.base.xy(),dir(yard.yaw),yard.size,dir(square.yaw),square.size,1.6f);
+            });
+        });
+        for (const Lot& square:squares) if (key==cellKey(cellCoord(square.base.x),cellCoord(square.base.y))) cell.yards.push_back(square);
+        for (const Lot& yard:cell.yards) index.add(yard,1.5f);
+    }
     // A jump needs its run-up, the flight and the braking distance beyond.
     constexpr float margin=12,landing=330;
     for (const Jump& jump:Jumps) {
@@ -1730,6 +1787,7 @@ void fillOpenLand(City& city) {
         index.add({{jump.toe.xy()+jump.direction*(landing-length*.5f),Shelf},{length,jump.width+9},heading(jump.direction)},0);
     }
     const OpenLand land{city,index,spanSearchRadius(city)+.2f};
+    promenadeLots(land);
     westsideLots(land);
     eastsideLots(land);
     outskirtsLots(land);

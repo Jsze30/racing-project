@@ -1072,6 +1072,20 @@ bool promenade(const City& city,const Lot& lot,Frame strip,float run) {
     return clearFrontages(city,lot,strip,run);
 }
 
+// A terrace or a bed of trees has taken this piece of the strip, and brings its own people.
+bool furnished(const City& city,const Frame& strip,float span) {
+    const V2 at=strip.origin.xy();
+    for (int y=cellCoord(at.y-24);y<=cellCoord(at.y+24);++y) for (int x=cellCoord(at.x-24);x<=cellCoord(at.x+24);++x) {
+        const auto cell=city.cells.find(cellKey(x,y));
+        if (cell==city.cells.end()) continue;
+        for (const Lot& bay:cell->second.yards) if (bay.use==Lot::Use::Streetside) {
+            const V2 q=rotate(at-bay.base.xy(),-bay.yaw);
+            if (std::abs(q.x)<bay.size.x*.5f+.45f && std::abs(q.y)<(bay.size.y+span)*.5f+.45f) return true;
+        }
+    }
+    return false;
+}
+
 void frontage(const City& city,const Lot& lot,V3 focus,float range2,auto& submit) {
     // Infill is placed after reserving these walks. It can block a path
     // like any wall, but cannot introduce a new, unreserved walking strip.
@@ -1115,7 +1129,7 @@ void frontage(const City& city,const Lot& lot,V3 focus,float range2,auto& submit
         const float d2=len2(strip.origin.xy()-focus.xy());
         if (d2>range2 && (!friends || std::sqrt(d2)>std::sqrt(range2)+.5f*span)) return;
         strip.origin.z=city.landHeight(strip.origin.xy());
-        if (strip.origin.z<0 || !promenade(city,lot,strip,span)) return;
+        if (strip.origin.z<0 || !promenade(city,lot,strip,span) || furnished(city,strip,span)) return;
         // Fathomfold and Shift pickup use the same lease in NSShops.
         // Keep the exchange on the reserved walk beside the entrance.
         const bool laundry=lot.zone==Zone::Northline && mixBits(lot.seed^0x9d505u)%5==0;
@@ -1343,8 +1357,10 @@ void reserveWalks(const City& city,std::vector<Footprint>& out) {
     garageVisitors(city,reserve);
     for (const Lot& lot:city.lots)
         frontage(city,lot,lot.base,std::numeric_limits<float>::max(),reserve);
-    for (const auto& [key,cell]:city.cells)
+    for (const auto& [key,cell]:city.cells) {
         for (const Footprint& fixture:cell.fixtures) passengers(fixture,reserve);
+        for (const Lot& yard:cell.yards) if (yard.use==Lot::Use::Streetside) out.push_back(yard);
+    }
 }
 
 namespace {

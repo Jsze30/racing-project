@@ -1,0 +1,52 @@
+// Paint on the road, from a fresh line to its last crumbs. Metal is 0 for paint that nobody drives over and no metal at all
+// on a street: -1 minus the lane as Road.ush counts it, for a stroke whose picture runs from edge to edge, and 20 less for
+// any other shape. There Rough tells how old the street is. Place is the world in meters and Marks the wear map laid over it.
+bool Driven = Metal < -0.5 && Metal > -40.0;
+bool Stroke = Driven && Metal > -20.0;
+float Pixel = max(length(ddx(Place)), length(ddy(Place)));
+float Grit = (SampleTile(GritMap, Place * 0.25).r - 0.671) * saturate(1.6 - Pixel / 0.03);
+float Chip = (SampleTile(RoughMap, Coord).r - 0.506);
+float3 Film = SampleTile(ColorMap, Coord).rgb * 0.34 + 0.54;
+// Broad clouds decide which meters were painted again last year and which have been left alone for ten.
+float Left = Marks.b;
+float Worn = 0.30 + 1.1 * (0.5 - Left) + 0.5 * Marks.g + 0.4 * Marks.r;
+float Rubber = 0.0, Age = Driven ? saturate((Rough - 0.42) / 0.4) : 0.0;
+[branch] if (Driven) {
+    Worn += 0.52 * Age - 0.12;
+    float Row = (Stroke ? -Metal : -Metal - 20.0) - 3.0;
+    float Off = (abs((frac(Row) - 0.5) * 3.2) - 0.79) / 0.34;
+    float Track = Row > -0.05 ? exp(-Off * Off) : 0.0;
+    Worn += (0.30 + 0.30 * Age) * Track;
+    // Tires print on it too, in thin lines along the road.
+    Rubber = Track * saturate(0.35 + 1.4 * (0.5 - Left) + 1.2 * Chip);
+}
+// The edge of a stroke frays where the stones stand up.
+[branch] if (Stroke) {
+    float Rim = 0.375 * min(Coord.x - 0.336, 0.738 - Coord.x);
+    float Fray = 0.012 + 0.03 * saturate(Worn - 0.2);
+    Worn += 0.75 * saturate(1.0 - Rim / Fray) * saturate(1.5 - Pixel / 0.03);
+}
+// It goes first from the tops of the stones, so far away only the share that is left shows.
+float Gone = saturate(0.5 + (Worn - 0.667 + 3.2 * Grit + 0.9 * Chip) * lerp(1.8, 3.4, saturate(1.6 - Pixel / 0.02)));
+Gone = 0.93 * smoothstep(0.0, 1.0, Gone);
+float3 Ink = Tint * Film * (0.80 + 0.34 * Left);
+// The sun bleaches its color, and dirt sits in what is left of it.
+Ink = lerp(Ink, dot(Ink, float3(0.3, 0.6, 0.1)), 0.35 * Age);
+Ink *= 1.0 - 0.16 * saturate(Worn) - 0.24 * Age - 0.55 * Rubber;
+float3 Paint = lerp(Ink, lerp(0.055, 0.095, Age) * lerp(1.0, 0.5, Wet) * (1.0 + 2.0 * Grit), Gone);
+Paint *= 1.0 - 0.22 * Wet;
+Finish.x = saturate(lerp(lerp(0.60, 0.86, Gone), lerp(0.24, 0.32, Gone), Wet) + 0.6 * Chip);
+Finish.y = (1.0 - Gone) * (1.0 - 0.6 * Rubber);
+Bump = UnpackNormalMap(SampleTile(NormalMap, Coord)).xyz;
+Bump = normalize(float3(Bump.xy * 0.46 * (1.0 - 0.5 * Wet), Bump.z));
+// From -40 on it is no paint but asphalt with a groove milled into it every 30 cm, to wake whoever drifts off a highway.
+[branch] if (Metal < -40.0) {
+    float Beat = Coord.y * 3.2 / 0.30, Close = saturate(1.6 - fwidth(Beat) * 2.5);
+    float Rim = min(Coord.x - 0.336, 0.738 - Coord.x) / 0.402;
+    float Groove = smoothstep(-0.15, 0.35, cos(6.2832 * Beat)) * smoothstep(0.0, 0.10, Rim + 0.05 * (Left - 0.5));
+    Groove = lerp(0.42, Groove, Close);
+    Paint = 0.060 * (0.8 + 0.4 * Left) * lerp(1.0, 0.5, Wet) * (1.0 + 2.0 * Grit) * (1.0 - 0.45 * Groove);
+    Finish = float2(lerp(0.84, 0.30 - 0.12 * Groove, Wet), 0.0);
+    Bump = normalize(float3(0.0, 0.45 * Close * sin(6.2832 * Beat), 1.0));
+}
+return Paint;

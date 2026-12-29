@@ -54,49 +54,58 @@ inline std::vector<std::uint8_t> roadWear() {
         }
     };
     // Rows differ: the outer lane has carried trucks for years, the inner ones less, the last one is the quiet edge.
-    const int sealed[] = {10, 7, 4, 6}, cuts[] = {9, 6, 2, 4};
+    const int sealed[] = {5, 4, 2, 3}, cuts[] = {8, 6, 3, 4};
     for (int row = 0; row < 4; ++row) {
         const float base = row * lane;
         // The joint between two passes of the paver, sealed for some lengths and left open for others.
         for (float x = 0; x < length;) {
             const float run = rng.range(5, 19), y = base + .03f;
-            if (rng.value() < .55f) wander(wander, tar, {x, y}, 0, run * .8f, rng.range(.018f, .034f), .9f, -1, 0);
+            if (rng.value() < .55f) wander(wander, tar, {x, y}, 0, run * .8f, rng.range(.013f, .024f), .9f, -1, 0);
             else line(crack, {x, y}, {x + run * .9f, y}, .012f, .55f, -1);
             x += run;
         }
         for (int i = 0; i < sealed[row]; ++i) {
             const V2 p{(i + rng.value()) * length / sealed[row], base};
-            if (rng.value() < .62f) wander(wander, tar, p, 1.57f + rng.range(-.16f, .16f), lane * rng.range(.75f, 1.1f), rng.range(.019f, .034f), 1, row, 1);
-            else wander(wander, tar, {p.x, base + rng.range(.5f, 2.7f)}, rng.range(-.06f, .06f), rng.range(4, 13), rng.range(.017f, .03f), 1, row, 2);
+            if (rng.value() < .62f) wander(wander, tar, p, 1.57f + rng.range(-.16f, .16f), lane * rng.range(.75f, 1.1f), rng.range(.013f, .023f), 1, row, 1);
+            else wander(wander, tar, {p.x, base + rng.range(.5f, 2.7f)}, rng.range(-.06f, .06f), rng.range(4, 13), rng.range(.012f, .021f), 1, row, 2);
         }
-        // Trenches and patches, with sawn edges that were sealed when they were filled.
+        // Patches laid by hand have round corners, frayed edges and a band of tar. Only a trench is sawn straight.
         for (int i = 0; i < cuts[row]; ++i) {
             const float x = (i + rng.range(.15f, .85f)) * length / cuts[row];
-            const int kind = rng.index(3);
-            const V2 half = kind == 0 ? V2{rng.range(.3f, .55f), lane * .5f} : kind == 1 ? V2{rng.range(2.5f, 7), rng.range(.28f, .5f)}
-                                                                                     : V2{rng.range(.8f, 2.4f), rng.range(.6f, 1.2f)};
-            const V2 c{x, base + (kind == 0 ? lane * .5f : rng.range(half.y + .1f, lane - half.y - .1f))};
-            const float tone = rng.value() < .7f ? rng.range(.12f, .3f) : rng.range(.68f, .82f), skew = rng.range(-.05f, .05f);
-            for (int y = int((c.y - half.y) / stepY); y < int((c.y + half.y) / stepY); ++y)
-                for (int k = int((c.x - half.x) / stepX); k < int((c.x + half.x) / stepX); ++k) {
-                    const int at = k + int(skew * (y * stepY - c.y) / stepX);
-                    repair[std::size_t(y * width + (at % width + width) % width)] = tone;
+            const int kind = rng.index(5);
+            const bool sawn = kind < 2;
+            const V2 half = kind == 0 ? V2{rng.range(.25f, .4f), lane * .5f} : kind == 1 ? V2{rng.range(5, 11), rng.range(.22f, .36f)}
+                          : kind == 2 ? V2{rng.range(2.5f, 6), rng.range(.9f, 1.35f)} : V2{rng.range(.45f, 1.7f), rng.range(.4f, 1.05f)};
+            const V2 c{x, base + (kind == 0 ? lane * .5f : rng.range(half.y + .16f, lane - half.y - .16f))};
+            const float tone = rng.value() < .72f ? rng.range(.08f, .27f) : rng.range(.68f, .82f), skew = sawn ? rng.range(-.02f, .02f) : rng.range(-.16f, .16f);
+            const float corner = sawn ? .01f : rng.range(.12f, .34f), fray = sawn ? .012f : rng.range(.05f, .11f);
+            const float seal = sawn ? .016f : rng.range(.03f, .055f), reach = .2f + fray;
+            for (int y = int((c.y - half.y - reach) / stepY); y < int((c.y + half.y + reach) / stepY); ++y) {
+                if (y < row * height / 4 || y >= (row + 1) * height / 4) continue;
+                for (int k = int((c.x - half.x - .8f) / stepX); k < int((c.x + half.x + .8f) / stepX); ++k) {
+                    const V2 at{(k + .5f) * stepX, (y + .5f) * stepY}, wrapped{std::fmod(at.x + length, length), at.y};
+                    const V2 off{std::abs(at.x - c.x - skew * (at.y - c.y)) - half.x + corner, std::abs(at.y - c.y) - half.y + corner};
+                    const float rim = night::len(V2{std::max(off.x, 0.f), std::max(off.y, 0.f)}) + std::min(std::max(off.x, off.y), 0.f) - corner
+                                    + fray * (1.3f * noise(wrapped, 190, 19, 51) + .7f * noise(wrapped, 640, 64, 52) - 1);
+                    const std::size_t texel = std::size_t(y * width + (k % width + width) % width);
+                    const float in = night::sat(.5f - rim / .02f), keep = 1 - in;
+                    repair[texel] = night::lerp(repair[texel], tone, in);
+                    tar[texel] *= keep; // What it covers is gone.
+                    const float band = night::sat((seal * (.5f + noise(wrapped, 340, 34, 53)) - std::abs(rim)) / .02f + .5f);
+                    tar[texel] = std::max(tar[texel], (sawn ? .7f : .85f) * band * night::smooth(.18f, .45f, noise(wrapped, 60, 12, 54)));
                 }
-            const V2 u{half.x, 0}, v{skew * half.y, half.y};
-            const float seal = rng.value() < .75f ? rng.range(.014f, .026f) : 0;
-            if (seal > 0) for (auto [a, b] : {std::pair{c - u - v, c + u - v}, {c + u - v, c + u + v}, {c + u + v, c - u + v}, {c - u + v, c - u - v}})
-                line(tar, a, b, seal, .85f, row);
+            }
         }
     }
     // Open cracks go where they like, and where the ground gives way they close into a net.
-    for (int i = 0; i < 95; ++i)
-        wander(wander, crack, {rng.range(0, length), rng.range(0, across)}, rng.range(0, night::Tau), rng.range(.8f, 4.5f), .011f, rng.range(.35f, .85f), -1, 2);
+    for (int i = 0; i < 60; ++i)
+        wander(wander, crack, {rng.range(0, length), rng.range(0, across)}, rng.range(0, night::Tau), rng.range(.8f, 5), rng.range(.006f, .012f), rng.range(.25f, .95f), -1, 2);
     constexpr int netX = 640, netY = 64; // Plates of 20 cm.
     std::vector<std::uint8_t> texels(std::size_t(width * height * 4));
     for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
         const std::size_t i = std::size_t(y * width + x);
         const V2 at{(x + .5f) * stepX, (y + .5f) * stepY};
-        const float weak = night::smooth(.70f, .84f, .55f * noise(at, 26, 5, 31) + .45f * noise(at, 110, 14, 32));
+        const float weak = night::smooth(.76f, .88f, .55f * noise(at, 26, 5, 31) + .45f * noise(at, 110, 14, 32));
         if (weak > 0) {
             const V2 warped = at + V2{noise(at, 900, 90, 33) - .5f, noise(at, 900, 90, 34) - .5f} * .10f;
             const float px = warped.x / length * netX, py = warped.y / across * netY;
@@ -110,6 +119,7 @@ inline std::vector<std::uint8_t> roadWear() {
             }
             crack[i] = std::max(crack[i], weak * .75f * night::sat(1 - (second - first) * .20f / .02f));
         }
+        crack[i] *= 1 - night::sat(3 * (std::abs(repair[i] - .5f) - .1f) * 2); // A patch is younger than the cracks around it.
         // Clouds of dirt, streaks that tires and rain have drawn along the road, and drops of oil.
         const float cloud = .42f * noise(at, 32, 4, 41) + .3f * noise(at, 85, 9, 42) + .28f * noise(at, 256, 26, 43);
         const float streak = .55f * noise(at, 24, 40, 44) + .45f * noise(at, 60, 96, 45);

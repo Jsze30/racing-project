@@ -100,7 +100,16 @@ Keep B.HC and the first pylon visible and sign the route via (-900,1020) west to
 
 Tidemark Drive follows the original seawall from the north end of Lantern, around the basin to Helix.
 The newest stretch of North Bank Boulevard cuts straight across the reclaimed ground behind it.
-Keep the water side of Tidemark open so the driver can look back at the Exchange while turning through the three long curves.
+Keep the water side of Tidemark low so the driver can look back at the Exchange while turning through the three long curves.
+The ground between the sidewalk and the quay wall is one connected park: a planted edge with a row of trees along the street, lawns, and a walk with a rail, lamps and benches at the water.
+Every 200 m the row of trees opens for a view, a curved gravel way leads through to the water every 100 to 125 m, and nothing solid stands within 10 m of the asphalt.
+The park changes every 100 to 250 m between a wood, a meadow with single broad trees, blossom, and birches.
+Where it is deep, uneven groves with seats and picnic tables stand between the lawns and the water.
+Put no ordinary building there, and leave the rail out where a jump or a deck crosses the quay.
+About every 130 m a place breaks the lawns: a ball court or a pitch, pools, a cafe, a playground, a kiosk, a square with water jets, steps to sit on, a boat hire or a small stage.
+At night the lamps along the ways and in the grass light the trees, and strings of bulbs or paper lanterns hang between some of them.
+Lamps every 24 m on the walk at the water draw the shore as one line of lights from across the harbor, and a lit name at the street shows the way to each cafe and stage.
+Give each shore its own stones and plants: wood and red cloth in Lantern, polished stone and clipped hedges in Crown, pale paving, grasses and teal light in Helix.
 Bourse Road and Campus Road join the two ends at Y -180.
 
 West of the survey grid, Cinder Cut follows the former boiler tramway to Market Street.

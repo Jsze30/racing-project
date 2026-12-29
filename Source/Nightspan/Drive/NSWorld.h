@@ -205,7 +205,7 @@ struct Lot : Footprint {
     Landmark landmark=Landmark::None;
     std::uint32_t seed=1;
     std::array<bool,2> streetSides{}; // Cross street visible from the -Y and +Y walls.
-    enum class Use : std::uint8_t { Building, Loading, Parking, Court, Alley, Infill, Green, Works }; // Green is planted: woods, parks and gardens. Works are port and industry.
+    enum class Use : std::uint8_t { Building, Loading, Parking, Court, Alley, Infill, Green, Works, Streetside }; // Green is planted: woods, parks and gardens. Works are port and industry. Streetside is what stands in front of the houses.
     Use use=Use::Building;
     bool beneath=false; // Under or beside a viaduct. Nothing on it is taller than its height.
     // What a car at this height runs into. Shop windows stand a metre out from the wall at street level.
@@ -447,6 +447,7 @@ struct City {
     std::vector<Road> roads;
     std::vector<Junction> nodes;
     std::vector<Lot> lots;
+    std::vector<Lot> civic; // Public places with a front on a street. They claim their land before the lots.
     std::unordered_map<int,Cell> cells;
     std::unordered_map<int,std::vector<Span>> nearby;
     Spawn garage{};

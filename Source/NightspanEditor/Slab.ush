@@ -17,11 +17,16 @@ float Pixel = max(length(ddx(Place)), length(ddy(Place)));
     float2 Knot = floor(At), Way = smoothstep(0.0, 1.0, At - Knot);
     float4 Dice = frac(sin(float4(Knot, Knot + 1.0) * 12.9898) * 43758.5453);
     float2 Rubbed = lerp(Dice.xy, Dice.zw, Way);
-    float Smear = smoothstep(0.52, 0.74, 0.65 * Rubbed.x + 0.35 * Rubbed.y) * smoothstep(0.12, 0.35, Silt) * (0.6 + 0.8 * Rough);
-    Slab = lerp(Slab, float3(0.016, 0.016, 0.017), 0.8 * saturate(Smear));
+    float Smear = smoothstep(0.58, 0.90, 0.65 * Rubbed.x + 0.35 * Rubbed.y) * smoothstep(0.12, 0.45, Silt) * smoothstep(0.35, 0.75, Rough + 0.6 * (Rubbed.y - 0.5));
+    Slab = lerp(Slab, 0.028, 0.75 * saturate(Smear));
 } else if (Silt > 0.004) {
-    float Sand = smoothstep(0.30, 0.62, Drift + 1.6 * (Rough - 0.46));
-    Slab = lerp(Slab, float3(0.110, 0.088, 0.062) * lerp(1.0, 0.42, Wet) * (0.7 + 0.6 * Cloud), 0.85 * Sand);
+    // A channel of concrete, cast in lengths of 3 m. Every one has settled and soiled a little differently.
+    float Cast = Count.x * 0.8, Thin = max(2.4 * (abs(CountX.x) + abs(CountY.x)), 0.001);
+    float Gap = 3.0 * (0.5 - abs(frac(Cast) - 0.5));
+    Slab *= (1.0 + 0.22 * (frac(sin(floor(Cast) * 12.9898) * 43758.5453) - 0.5)) * (1.0 - 0.25 * exp(-Gap / 0.10)) *
+            (1.0 - 0.70 * saturate((0.007 - Gap) / Thin + 0.5) * saturate(0.014 / Thin));
+    float Sand = smoothstep(0.52, 0.95, Drift + 1.6 * (Rough - 0.46));
+    Slab = lerp(Slab, float3(0.104, 0.092, 0.074) * lerp(1.0, 0.42, Wet) * (0.7 + 0.6 * Cloud), 0.78 * Sand);
     Gloss = lerp(Gloss, lerp(0.92, 0.5, Wet), Sand);
 
     // Water stands at the curb and ends in a sharp line.

@@ -417,6 +417,12 @@ Hit City::sample(V3 p, int preferred) const {
         const V2 across = p.xy() - center.xy();
         const float distance2 = len2(across);
         if (distance2 >= best * best) return;
+        // A side street's center can be closer than the far lane's edge at
+        // a wide intersection. Keep its unsupported arm behind a paved walk.
+        const float distance = std::sqrt(distance2);
+        const float beside = distance > road.edgeRadius() ? 2.f * QueryMargin
+                           : distance > road.halfWidth ? QueryMargin : 0.f;
+        if (distance + beside >= best) return; // Height and bias only add to this.
 
         const float s = lerp(road.arc[i], road.arc[i + 1], t);
         const V3 tangent = spanTangent(road, i, t);
@@ -427,11 +433,7 @@ Hit City::sample(V3 p, int preferred) const {
         // The edge of the mainline can be closer to a ramp's axis than its own.
         // Keep actual pavement under the wheels before comparing centerlines.
         const float dz = std::abs(p.z - ground);
-        const float distance = std::sqrt(distance2);
-        // A side street's center can be closer than the far lane's edge at
-        // a wide intersection. Keep its unsupported arm behind a paved walk.
-        const float penalty = dz > 1.f || distance > road.edgeRadius() ? 2.f * QueryMargin
-                            : distance > road.halfWidth ? QueryMargin : 0.f;
+        const float penalty = dz > 1.f ? 2.f * QueryMargin : beside;
         // Ignore normal suspension travel when ranking spans on the same slope.
         const float separation = 3.f * std::max(0.f, dz - 0.3f);
         // A clamped span must compete on distance alone. Holding its endpoint

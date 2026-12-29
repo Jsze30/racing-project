@@ -43,6 +43,7 @@ static bool vacant(const City& city,V2 p,V2 half) {
         launchRoom(p,radius)) return false;
     for (const StuntPark& park:StuntParks)
         if (park.reserves(p,radius)) return false;
+    if (std::any_of(city.civic.begin(),city.civic.end(),[&](const Lot& lot) {return overlapsSite(p,half,lot);})) return false;
     // Lots are indexed by center. The station's half diagonal is just under
     // 80 m, also enough to reach the midpoint of a passing ridge span.
     constexpr float reach=80;

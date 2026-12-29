@@ -1,4 +1,4 @@
-#include "NSMesh.h"
+#include "NSPlaces.h"
 #include "NSSkyport.h"
 #include "NSSpeedway.h"
 
@@ -6,28 +6,8 @@
 // Nothing here adds a real lamp, those belong to the streets. A place paints
 // its light on the paving and bakes it into whatever stands there.
 namespace night {
-namespace {
+namespace places {
 
-constexpr float Lane=6.4f; // Two of these cross every place and stay free of solids.
-constexpr float Ring=9.4f; // From 30 m on they widen to this radius around a tall thing in the middle.
-
-constexpr Mat frameMetal{0x26363e,.39f,.58f,0,Surface::Metal};
-constexpr Mat brushed{0xa1adae,.32f,.71f,0,Surface::Metal};
-constexpr Mat stone{0xb7afa0,.64f,0,.02f,Surface::Concrete};
-constexpr Mat basalt{0x48545a,.47f,0,0,Surface::Concrete};
-constexpr Mat soil{0x5e4c39,.94f,0,0,Surface::Rock};
-constexpr Mat turf{0x40582f,.86f,0,0,Surface::Rock};
-constexpr Mat sand{0x9c8a62,.9f,0,0,Surface::Concrete};
-constexpr Mat bark{0x62564b,.82f};
-constexpr Mat dark{0x14191d,.72f};
-constexpr Mat white{0xdcdfdc,.5f,.05f,.05f};
-constexpr Mat netting{0x7d8b94,1,0,.09f,Surface::Shade};
-constexpr Mat water{0x1f6f86,.10f,.27f,.34f,Surface::Water};
-constexpr Mat paint{0xd9d9c9,.51f,0,.05f,Surface::Marking};
-constexpr Mat yellow{0xe9b248,.54f,0,.05f,Surface::Marking};
-constexpr Mat crane{0xe8a21f,.45f,.3f,.06f};
-
-struct Look {RGB paving,paint,glow,leaf;};
 Look lookOf(Zone zone) {
     switch (zone) {
     case Zone::Lantern: return {0xbb9780,0xaa3439,0xff9d5c,0x5f8a55};
@@ -43,44 +23,6 @@ Look lookOf(Zone zone) {
 }
 constexpr std::array<int,4> HotelRoom{13,2,4,7};
 
-// A rectangle on the land with its own axes. Corners are turned so that the
-// lanes always pass their -X and -Y sides.
-struct Plot {
-    Geo g;
-    const City& city;
-    V2 h; // Half size.
-    int detail;
-    std::vector<Lamp>& lamps; // Only for baking. Their power is a brightness, not lumens.
-    float ceiling=1e9f; // Under a viaduct nothing stands taller than this, and no tree grows.
-    bool covered() const {return ceiling<1e9f;}
-    bool draws() const {return !g.mesh.fixturesOnly();}
-    bool near() const {return draws() && !detail;}
-    V3 on(V2 p,float up=0) const {
-        return {p,city.landHeight(g.frame.point({p,0}).xy())-g.frame.origin.z+up};
-    }
-    Geo at(V2 p,float yaw=0) const {return g.local(on(p),yaw);}
-    Geo tilted(V2 p,float yaw=0) const {return onGrade(g,city,p,yaw);}
-    void lay(V2 p,V2 size,Mat m,float lift=.009f,float repeat=2) const {groundPatch(g,city,p,size,m,repeat,lift);}
-    void lamp(V2 p,float high,float reach,float power) const {
-        if (draws()) lamps.push_back({g.frame.point(on(p,high)),0xffffff,reach,power});
-    }
-    void glow(V2 p,float radius,RGB color,float power,float high=2.8f) const {
-        lamp(p,high,radius*1.4f,power*2.2f);
-        if (draws() && detail<2) lightPool(tilted(p),radius,color,power,detail ? 6 : 14);
-    }
-    Plot turned() const {return {g.local({},Pi*.5f),city,{h.y,h.x},detail,lamps,ceiling};}
-    Plot part(V2 center,V2 half) const {return {g.local({center,0}),city,half,detail,lamps,ceiling};}
-    float cut() const { // How far the ring reaches into a corner along the lanes.
-        return std::min(h.x,h.y)>=15 ? std::sqrt(Ring*Ring-Lane*Lane*.25f)-Lane*.5f : 0;
-    }
-    Plot corner(int i) const {
-        const V2 w=(h-V2{Lane,Lane}*.5f)*.5f;
-        const V2 p{(i==0 || i==3 ? 1.f : -1.f)*(Lane*.5f+w.x),(i<2 ? 1.f : -1.f)*(Lane*.5f+w.y)};
-        return {g.local({p,0},float(i)*Pi*.5f),city,i%2 ? V2{w.y,w.x} : w,detail,lamps,ceiling};
-    }
-};
-
-// A box without its underside, for shapes that stand on the ground.
 void block(Geo g,V3 foot,V3 size,Mat m) {
     const V3 center=foot+Up*(size.z*.5f);
     for (int i=0;i<4;++i) {
@@ -91,20 +33,19 @@ void block(Geo g,V3 foot,V3 size,Mat m) {
     g.quad(top-u-v,top+u-v,top+u+v,top-u+v,m,size.xy());
 }
 
-void line(const Plot& p,V2 a,V2 b,float width,Mat m,float lift=.013f) {
+void line(const Plot& p,V2 a,V2 b,float width,Mat m,float lift) {
     const V2 d=b-a;
     p.lay((a+b)*.5f,{std::max(std::abs(d.x),width),std::max(std::abs(d.y),width)},m,lift);
 }
 
-void outline(const Plot& p,V2 c,V2 h,float width,Mat m,float lift=.013f) {
+void outline(const Plot& p,V2 c,V2 h,float width,Mat m,float lift) {
     for (float s:{-1.f,1.f}) {
         line(p,c+V2{-h.x,s*h.y},c+V2{h.x,s*h.y},width,m,lift);
         line(p,c+V2{s*h.x,-h.y},c+V2{s*h.x,h.y},width,m,lift);
     }
 }
 
-// A flat ribbon along a circle, or a whole disc when it reaches the center.
-void arc(const Plot& p,V2 c,float inner,float outer,float from,float to,int steps,Mat m,float lift=.014f) {
+void arc(const Plot& p,V2 c,float inner,float outer,float from,float to,int steps,Mat m,float lift) {
     if (!p.draws()) return;
     Geo g=p.g;
     for (int i=0;i<=steps;++i) {
@@ -118,7 +59,7 @@ void arc(const Plot& p,V2 c,float inner,float outer,float from,float to,int step
     }
 }
 
-void kerb(const Plot& p,V2 a,V2 b,Mat m=stone,float rise=.09f) {
+void kerb(const Plot& p,V2 a,V2 b,Mat m,float rise) {
     if (!p.near()) return;
     Geo g=p.g;
     const V2 side=right(unit(b-a))*.08f;
@@ -126,15 +67,18 @@ void kerb(const Plot& p,V2 a,V2 b,Mat m=stone,float rise=.09f) {
     g.quad(a0,b0,b1,a1,m,{len(b-a),.16f});
     g.quad(a0+down,b0+down,b0,a0,m,{len(b-a),.13f});
     g.quad(b1+down,a1+down,a1,b1,m,{len(b-a),.13f});
+    g.quad(a1+down,a0+down,a0,a1,m,{.16f,.13f});
 }
 
-void kerbs(const Plot& p,V2 c,V2 h,Mat m=stone,float rise=.09f) {
+void kerbs(const Plot& p,V2 c,V2 h,Mat m,float rise) {
     const V2 q[]{c-h,c+V2{h.x,-h.y},c+h,c+V2{-h.x,h.y}};
-    for (int i=0;i<4;++i) kerb(p,q[i],q[(i+1)%4],m,rise);
+    for (int i=0;i<4;++i) { // Each stone covers the corner it starts from and ends at the next one.
+        const V2 back=unit(q[(i+1)%4]-q[i])*-.08f;
+        kerb(p,q[i]+back,q[(i+1)%4]+back,m,rise);
+    }
 }
 
-// Fill a corner up to the ring, with a kerb all the way round.
-void field(const Plot& c,float cut,Mat m,Mat edge=stone) {
+void field(const Plot& c,float cut,Mat m,Mat edge) {
     if (c.detail>=2) return;
     const V2 s=c.h*2;
     if (cut<=0) {
@@ -167,7 +111,6 @@ void field(const Plot& c,float cut,Mat m,Mat edge=stone) {
     kerb(c,{-c.h.x+.08f,c.h.y},{-c.h.x+.08f,-c.h.y+cut},edge);
 }
 
-// A park tree. Only the trunk is solid.
 void tree(Geo g,float height,RGB leaf,bool flowers,Rng rng,int detail) {
     if (g.fixture({.36f,.36f},height*.55f)) return;
     const float lean=rng.range(-.3f,.3f),crown=height*.31f;
@@ -194,7 +137,7 @@ void tree(Geo g,float height,RGB leaf,bool flowers,Rng rng,int detail) {
     g.leafCluster(top+Up*(height*.09f),{crown*.76f,crown*.76f,height*.20f},lean,leaf,rng,0,flowers);
 }
 
-void hedge(const Plot& p,V2 a,V2 b,RGB leaf,float height=.92f) {
+void hedge(const Plot& p,V2 a,V2 b,RGB leaf,float height) {
     const float length=len(b-a);
     if (length<1.5f) return;
     Geo g=p.tilted((a+b)*.5f,heading(b-a));
@@ -216,8 +159,7 @@ void hedge(const Plot& p,V2 a,V2 b,RGB leaf,float height=.92f) {
     }
 }
 
-// A post with a glowing head. It falls like a bench does, in one piece.
-void globe(const Plot& p,V2 at,RGB color,float height=3.3f) {
+void globe(const Plot& p,V2 at,RGB color,float height) {
     Geo g=p.at(at);
     if (g.fixture({.18f,.18f},height,{},Fixture::Bench) || p.detail>=2) return;
     if (p.detail) {
@@ -253,7 +195,6 @@ void crates(Geo g,Mat wood,int high,int detail) {
     }
 }
 
-// A table with stools, and a parasol when it has a color.
 void tableSet(Geo g,Mat top,RGB cloth,RGB glow,int detail) {
     if (g.fixture({1.2f,1.2f},.78f,{},Fixture::Bench) || detail>=2) return;
     if (cloth) {
@@ -277,7 +218,6 @@ void tableSet(Geo g,Mat top,RGB cloth,RGB glow,int detail) {
     }
 }
 
-// Bulbs or paper lanterns on a sagging wire.
 void lights(Geo g,V3 a,V3 b,float sag,int count,bool lanterns,RGB color,int detail) {
     if (g.mesh.fixturesOnly() || detail>=2) return;
     V3 last=a;
@@ -298,12 +238,11 @@ void lights(Geo g,V3 a,V3 b,float sag,int count,bool lanterns,RGB color,int deta
     }
 }
 
-void post(Geo g,float height,Mat m,int detail,float radius=.09f) {
+void post(Geo g,float height,Mat m,int detail,float radius) {
     if (g.fixture({radius*2,radius*2},height) || detail>=2) return;
     g.cone({0,0,-.05f},{0,0,height},radius,radius*.7f,m,detail ? 3 : 6,!detail);
 }
 
-// Floodlight heads on a mast, +X towards the field.
 void floodlight(Geo g,float height,int detail) {
     if (g.fixture({.44f,.44f},height)) return;
     g.cone({0,0,-.1f},{0,0,height},.19f,.10f,steel(0x5c6a74),detail>=2 ? 3 : detail ? 4 : 8,false);
@@ -422,7 +361,6 @@ void centerpiece(const Plot& p,Zone zone,const Look& k,Rng rng) {
     if (p.near()) arc(p,{},4.3f,4.42f,0,Tau,40,lit(k.glow,1.f));
 }
 
-// Paving, the light lines beside the lanes and the posts at their ends.
 void ground(const Plot& p,const Look& k,Mat paving,bool lanes) {
     if (p.detail>=2) { // From afar all its light is spread evenly.
         paving.glow=.3f;
@@ -648,11 +586,12 @@ void sports(const Plot& whole,Zone zone,const Look& k,Rng rng) {
     // Every side has a gate a car fits through. At the ends it lies beside the goal.
     const float gate=football ? 2.4f : .55f,height=4;
     const Mat rail=lit(k.glow,1.2f);
+    const V2 end=q-V2{.25f,.25f}; // A light stands in each corner.
     for (float s:{-1.f,1.f}) {
-        fence(p,c+V2{s*Lane*.5f,q.y},c+V2{s*q.x,q.y},height,rail);
-        fence(p,c+V2{s*Lane*.5f,-q.y},c+V2{s*q.x,-q.y},height,rail);
-        fence(p,c+V2{s*q.x,-q.y},c+V2{s*q.x,gate},height,rail);
-        fence(p,c+V2{s*q.x,gate+Lane},c+V2{s*q.x,q.y},height,rail);
+        fence(p,c+V2{s*Lane*.5f,q.y},c+V2{s*end.x,q.y},height,rail);
+        fence(p,c+V2{s*Lane*.5f,-q.y},c+V2{s*end.x,-q.y},height,rail);
+        fence(p,c+V2{s*q.x,-end.y},c+V2{s*q.x,gate},height,rail);
+        fence(p,c+V2{s*q.x,gate+Lane},c+V2{s*q.x,end.y},height,rail);
         for (float t:{-1.f,1.f}) {
             const V2 at=c+V2{s*q.x,t*q.y};
             if (p.detail<2 || s==t) floodlight(p.at(at,heading(c-at)),std::min({12.f,7.5f+f.x*.22f,p.ceiling-.7f}),p.detail);
@@ -679,12 +618,11 @@ void sports(const Plot& whole,Zone zone,const Look& k,Rng rng) {
         seat(p.at(c+V2{float(busy)*(Lane*.5f+2.4f),-q.y+.75f},Pi*.5f),p.city,timber,light,p.detail ? 2 : 0);
         collectionBin(p.at(c+V2{float(busy)*(Lane*.5f+4.4f),-q.y+.6f},Pi*.5f),k.paint,p.detail ? 2 : 0);
     }
-    if (p.h.x>=10 && !p.covered()) scoreboard(p.at(c+V2{-float(busy)*(Lane*.5f+2.6f),q.y+.05f+(rest>1.2f ? .45f : 0)},-Pi*.5f),k.glow,Rng{rng.next()},p.detail);
+    if (p.h.x>=10 && !p.covered()) scoreboard(p.at(c+V2{-float(busy)*(Lane*.5f+2.6f),q.y+(rest>1.2f ? .5f : .18f)},-Pi*.5f),k.glow,Rng{rng.next()},p.detail);
 }
 
 // ---- Night market ----
 
-// A cloth roof on four posts over a table of goods. Front at +X.
 void stall(Geo g,RGB cloth,RGB glow,Rng rng,int detail) {
     if (g.fixture({1.6f,2.7f},2.3f,{},Fixture::Counter)) return;
     const Mat stripe{cloth,.8f,0,.14f},pale{0xf1e4c8,.8f,0,.14f},light=lit(glow,2.8f);
@@ -934,7 +872,6 @@ void bar(Geo g,const Look& k,std::string_view name,int room,int detail) { // Cou
     for (int i=0;i<4;++i) g.local({.5f*d+.45f,-1.8f+1.2f*float(i),0}).cone({},{0,0,.72f},.12f,.17f,i%2 ? brushed : timber,6);
 }
 
-// A cloth stretched between three masts.
 void shadeSail(const Plot& p,std::array<V2,3> foot,std::array<float,3> height,RGB cloth,RGB glow) {
     std::array<V3,3> top;
     for (std::size_t i=0;i<3;++i) {
@@ -1316,7 +1253,7 @@ void swings(Geo g,RGB a,RGB glow,int detail) { // The beam runs along Y.
     }
 }
 
-void ropePyramid(Geo g,RGB rope,RGB glow,int detail,float reach=3.1f) {
+void ropePyramid(Geo g,RGB rope,RGB glow,int detail,float reach) {
     const float height=reach*2.4f;
     g.fixture({reach*1.35f,reach*1.35f},.9f);
     if (g.fixture({.3f,.3f},height)) return;
@@ -1604,7 +1541,6 @@ void workshops(const Plot& p,const Look& k,Rng rng) {
     for (float s:{-1.f,1.f}) mural(g.local({s*(h.x+.02f),0,.5f},s>0 ? 0 : Pi),deep-1.2f,height-1.2f,rng.next(),p.detail);
 }
 
-// A quarter pipe that rises towards +X from the origin, with a platform behind its edge.
 void quarterPipe(Geo g,float width,float height,unsigned seed,int detail) {
     const float run=height*1.2f,platform=1.3f;
     if (g.fixture({run*.5f+platform,width},height,{run*.75f+platform*.5f,0,0}) || detail>=2) return;
@@ -1685,7 +1621,6 @@ void skatePark(const Plot& p,const Look& k,Rng rng) {
     }
 }
 
-// Buses rest on both sides of a lane, as their drivers left them.
 void busYard(const Plot& p,const Look& k,Rng rng) {
     ground(p,k,{0x8c8f94,.5f,0,0,Surface::Asphalt},false);
     const bool both=p.h.y>=12.4f;
@@ -1780,7 +1715,6 @@ void sortingYard(const Plot& p,const Look& k,Rng rng) {
     }
 }
 
-// Slabs from a site to the street, with a low light every few steps.
 void footpath(const Plot& p,const Look& k) {
     p.lay({},p.h*2,{0x9c9484,.7f,0,0,Surface::Concrete},.008f,3);
     if (p.detail==2) return;
@@ -1796,7 +1730,6 @@ void footpath(const Plot& p,const Look& k) {
     }
 }
 
-// Ferns, stones and a lit path where it is too dark for lawn.
 void shadeGarden(const Plot& whole,const Look& k,Rng rng) {
     const Plot p=whole.h.y>whole.h.x ? whole.turned() : whole;
     ground(p,k,{0x8b8375,.85f,0,0,Surface::Rock},false);
@@ -1975,7 +1908,6 @@ void carPark(const Plot& whole,Zone zone,const Look& k,Rng rng) {
 
 // ---- The islands of the race track and the airport ----
 
-// Two campaigns side by side on a steel frame, for the traffic of both ways. Read from +X and -X.
 void billboard(Geo g,Rng ads,int detail) {
     constexpr float w=6.6f,h=6.4f,foot=3.4f;
     for (float s:{-1.f,1.f}) g.local({0,s*2.4f,0}).fixture({.4f,.4f},foot+h);
@@ -2003,7 +1935,6 @@ void billboard(Geo g,Rng ads,int detail) {
     }
 }
 
-// A name on two posts, high enough to find from the street. Read from +X and -X.
 void roadSign(Geo g,std::string_view name,std::string_view below,RGB color,float height,int detail) {
     const float letters=1.5f,w=.62f*letters*float(name.size())+1.2f,z=height-1.4f;
     for (float s:{-1.f,1.f}) g.local({0,s*w*.3f,0}).fixture({.3f,.3f},height);
@@ -2311,7 +2242,6 @@ void hoarding(const Plot& p,const Look& k,Rng rng) {
     p.glow({p.h.x-1.4f,0},5.5f,0xffe6c8,.8f,4);
 }
 
-// Rows of charging points under one flat roof, with a shop behind them. The street is at +X.
 void chargingStation(const Plot& p,const Look& k,Rng rng) {
     ground(p,k,{0x989690,.44f,0,0,Surface::Asphalt},false);
     const V2 roof{std::min(8.5f,p.h.x-7),std::min(17.f,p.h.y-4)},mid{p.h.x-roof.x-3.5f,0};
@@ -2510,23 +2440,24 @@ void airside(const Plot& p,Rng rng) {
     }
 }
 
-// Four red doors under a hose tower, with two engines on the apron. The street is at +X.
-void firehouse(const Plot& p,const Look& k,Rng rng) {
-    constexpr float deep=16,high=7.4f;
+void firehouse(const Plot& p,Zone zone,const Look& k,Rng rng) {
+    const bool town=zone!=Zone::Skyport; // In the city the crew lives over the engines.
+    constexpr float deep=16;
+    const float high=town ? 11.2f : 7.4f,mast=town ? 19.f : 16.f;
     constexpr RGB red=0xb3241c;
     ground(p,k,{0x8a8d8c,.6f,0,0,Surface::Concrete},false);
-    const Mat wall{0xd9d2c4,.75f,0,.05f,Surface::Concrete};
+    const Mat wall=town ? laid(Cover::Brick,0xa8644a,.85f,.05f) : Mat{0xd9d2c4,.75f,0,.05f,Surface::Concrete};
     const float width=2*p.h.y-3;
     Geo g=p.at({-p.h.x+.5f*deep+.6f,0});
     Geo hose=g.local({0,.5f*width-3,0});
     const bool solid=g.fixture({deep,width},high);
-    hose.fixture({5,5},16);
+    hose.local({0,0,high}).fixture({5,5},mast-high);
     if (!solid) {
         block(g,{},{deep,width,high},wall);
         g.box({0,0,high+.12f},{deep+.8f,width+.8f,.26f},dark);
-        block(hose,{0,0,high},{5,5,16-high},{red,.6f,0,.06f,Surface::Concrete});
-        hose.box({0,0,16.1f},{5.5f,5.5f,.3f},dark);
-        hose.box({0,0,16.6f},{.3f,.3f,.7f},lit(0xff3020,5));
+        block(hose,{0,0,high},{5,5,mast-high},{red,.6f,0,.06f,Surface::Concrete});
+        hose.box({0,0,mast+.1f},{5.5f,5.5f,.3f},dark);
+        hose.box({0,0,mast+.6f},{.3f,.3f,.7f},lit(0xff3020,5));
         const int doors=std::max(2,int((width-7)/5.6f));
         for (int i=0;i<doors;++i) {
             const float y=-.5f*width+3.4f+5.6f*float(i);
@@ -2536,8 +2467,21 @@ void firehouse(const Plot& p,const Look& k,Rng rng) {
             p.lay({-p.h.x+deep+.6f+2.4f,y},{4.4f,4.2f},{red,.7f,0,.05f,Surface::Concrete},.012f);
             p.glow({-p.h.x+deep+3,y},4,0xffe0b8,.7f,4.4f);
         }
-        g.text({.5f*deep+.06f,-.5f*(.5f*width-doors),high-1.25f},{0,-1,0},Up,"SKYPORT FIRE",1.35f,lit(0xff5a40,3.2f),.62f);
+        g.text({.5f*deep+.06f,-.5f*(.5f*width-doors),high-1.25f},{0,-1,0},Up,upper(zone)+" FIRE",1.35f,lit(0xff5a40,3.2f),.62f);
         if (p.detail<2) facePanel(g,{.5f*deep+.04f,0,high-.18f},width,.10f,lit(0xff5a40,3));
+        if (town) {
+            const unsigned seed=rng.next();
+            windows(g.local({.5f*deep,-2.6f,0}),width-7,5.6f,4,1,{1.7f,2.1f},2.8f,{4,5,6,7},white,seed,p.detail);
+            for (float e:{-1.f,1.f}) windows(g.local({0,e*.5f*width,0},e*Pi*.5f),deep-3,1.4f,4.2f,2,{1.7f,2.f},3.4f,{4,5,6,7},white,seed+7,p.detail);
+        }
+    }
+    if (town) {
+        for (V2 w:mouths(Kind::Firehouse,p.h,1)) {
+            const Hit street=p.city.sample(p.g.frame.point({p.h.x,0,0}));
+            const float room=street.distance-street.halfWidth-3.25f;
+            if (p.detail<2 && room>.3f && room<20) p.lay({p.h.x+room*.5f,w.x},{room,w.y},{0x8a8d8c,.6f,0,0,Surface::Concrete},.012f);
+        }
+        for (V3 at:{V3{p.h.x-4,-.5f*width+6.4f,2.4f},V3{p.h.x-4.8f,-.5f*width+7,-.8f},V3{p.h.x-8,-.5f*width+8.4f,1.2f}}) person(p.at(at.xy(),at.z),rng.next());
     }
     for (int i=0;i<2;++i) { // Nose to the street, ready to go.
         Geo at=p.tilted({p.h.x-10.5f,-.5f*width+3.4f+5.6f*float(i*2)},rng.range(-.02f,.02f));
@@ -2589,11 +2533,6 @@ void taxiRank(const Plot& p,const Look& k,Rng rng) {
     roadSign(p.at({p.h.x-1,-p.h.y+4}),"TAXI","CITY 20 MIN",0xffb52e,9,p.detail);
 }
 
-enum class Kind : std::uint8_t {
-    Garden,Sports,Market,Basins,Terrace,Containers,Scrap,Playground,Allotments,
-    Workshops,Skate,Buses,Sorting,Shade,Path, // Only under a viaduct.
-    Camp,Karts,Chargers,Motel,Hoarding,Front,Airside,Firehouse,Taxis // Only on the northern islands.
-};
 Kind kindOf(Zone zone,int roll) { // Roll runs from 0 to 99.
     const auto pick=[roll](std::initializer_list<std::pair<Kind,int>> shares) {
         int sum=0;
@@ -2612,7 +2551,6 @@ Kind kindOf(Zone zone,int roll) { // Roll runs from 0 to 99.
     }
 }
 
-// Everything but the paving, the lights and the glass takes the light of the lamps around it.
 void bake(Mesh& mesh,std::size_t first,const City& city,const std::vector<Lamp>& lamps) {
     for (std::size_t i=first;i<mesh.vertices.size();++i) {
         Vertex& v=mesh.vertices[i];
@@ -2634,7 +2572,8 @@ void bake(Mesh& mesh,std::size_t first,const City& city,const std::vector<Lamp>&
     }
 }
 
-} // namespace
+} // namespace places
+using namespace places;
 
 void placeGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     std::vector<Lamp> lamps;
@@ -2647,7 +2586,7 @@ void placeGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     const Rng rest{rng.next()};
     for (float s:{-.5f,.5f}) place.lamp({place.h.x+6,s*place.h.y},7,20,.9f); // The street's own light on what faces it.
     if (lot.use==Lot::Use::Parking) carPark(place,lot.zone,look,rest);
-    else switch (lot.beneath || lot.base.y>CityEdge ? static_cast<Kind>(lot.variant) : kindOf(lot.zone,roll)) {
+    else switch (lot.variant || lot.beneath || lot.base.y>CityEdge ? static_cast<Kind>(lot.variant) : kindOf(lot.zone,roll)) {
     case Kind::Garden: garden(place,lot.zone,look,rest); break;
     case Kind::Sports: sports(place,lot.zone,look,rest); break;
     case Kind::Market: market(place,lot,look,rest); break;
@@ -2669,8 +2608,16 @@ void placeGeometry(Tile& out,const City& city,const Lot& lot,int detail) {
     case Kind::Motel: motel(place,look,rest); break;
     case Kind::Hoarding: hoarding(place,look,rest); break;
     case Kind::Airside: airside(place,rest); break;
-    case Kind::Firehouse: firehouse(place,look,rest); break;
+    case Kind::Firehouse: firehouse(place,lot.zone,look,rest); break;
     case Kind::Taxis: taxiRank(place,look,rest); break;
+    case Kind::Fuel: fuelStation(place,lot.zone,look,turnOf(lot),rest); break;
+    case Kind::School: school(place,lot.zone,look,turnOf(lot),rest); break;
+    case Kind::Clinic: clinic(place,lot.zone,look,turnOf(lot),rest); break;
+    case Kind::Rising: buildingSite(place,lot.zone,look,turnOf(lot),rest); break;
+    case Kind::Chapel: chapel(place,lot.zone,look,turnOf(lot),rest); break;
+    case Kind::Hall: marketHall(place,lot.zone,look,turnOf(lot),rest); break;
+    case Kind::Coaches: busStation(place,lot.zone,look,turnOf(lot),rest); break;
+    case Kind::Football: footballGround(place,lot.zone,look,turnOf(lot),rest); break;
     case Kind::Front: place.lay({},lot.size,paved(Cover::Flags,0x94938a,.62f),.008f); break;
     }
     bake(out.mesh,first,city,lamps);
@@ -2965,7 +2912,7 @@ void viaductLots(const OpenLand& land) {
     };
     std::vector<Lot> placed;
     for (const Road& road:land.city.roads) {
-        if (road.deck!=Deck::Viaduct) continue;
+        if (road.deck!=Deck::Viaduct && road.deck!=Deck::HighBridge) continue;
         const float pitch=road.kind==Street::Ramp ? 32.f : 38.f,reach=road.halfWidth+14; // Between two piers, see supports().
         for (float s=0;s<=road.length();s+=pitch) {
             const V3 deck=road.at(s);

@@ -59,8 +59,8 @@ By day the eye opens in the shade of a street and closes on a sunlit one.
 How far it closes follows from the share of the next 55 m of road that the sun reaches, which short rays through [the surroundings](#light-of-the-surroundings) tell, so a bright square behind a bridge does not darken the road below it.
 What lies more than 1.3 stops above middle grey over a large area is then developed with half the contrast, by local exposure, which keeps the sky blue above a street in the shade and leaves the shade and sunlit ground as they are.
 By day the same happens to large areas more than one stop below middle grey, so the ground under a deck is a dark grey and not black, while small shadows keep their depth.
-At noon sunlit asphalt should land between 125 and 160 of 255, a white line between 215 and 235 and less than 1% of the picture over 240, under a clearly blue sky.
-No asphalt may return less than 2.3% of the light, not on a lot, in a yard or on a garage roof, because anything darker looks like a hole as soon as it lies in the shade.
+At noon sunlit asphalt should land between 125 and 160 of 255, a freshly painted white line between 215 and 235 and less than 1% of the picture over 240, under a clearly blue sky.
+Apart from tar and cracks no asphalt may return less than 2.3% of the light, not on a lot, in a yard or on a garage roof, because anything darker looks like a hole as soon as it lies in the shade.
 At night the range stays where the original design had it, so give a dark wall light from a lamp, a sign or the sky and not from the exposure.
 White balance shifts from 4300 K at night to 6500 K by day as bloom intensity falls from 0.54 to 0.31.
 After tonemapping, the [frost material](../../Source/NightspanEditor/PostEffects.h) blurs the scene only inside rounded menu panels.
@@ -106,6 +106,7 @@ The [road materials](../../Source/NightspanEditor/AuthorCityCommandlet.cpp) comb
 Wet asphalt darkens and loses roughness, and so does concrete that faces the sky.
 A broad runoff pattern flattens detail normals in pools while exposed grit and worn paint break up reflections.
 Wheel tracks are worn hollow, so they darken the dry road and hold the water longest on the wet one.
+Give every pool a shore, because a film that thins out evenly makes the whole road look like one sheet of plastic.
 
 Rain intensity controls falling streaks, while pavement wetness controls spray from traffic and [grip](../../Source/Nightspan/Drive/NSDynamics.cpp).
 In **After rain**, the drops stop but traffic still throws spray and painted lines remain slippery.

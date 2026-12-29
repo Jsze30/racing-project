@@ -715,6 +715,9 @@ Trees, bushes and grass sway in the wind.
 Houses stand in real brick, stone, tiles, plaster and corrugated steel, with rooms behind their windows and pipes, air conditioners, fire stairs, handbills and murals on their walls.
 Their windows mirror the sky and the houses across the street, lit rooms included, broken from pane to pane.
 From the elevated roads you look down on roofs of gravel, bitumen and pale sheets, with puddles after rain, machines, solar panels and gardens behind their parapets.
+Behind the houses lie lawns with winding paths in West Quay, Helix and Northline, planted courts in Crown and gravel yards with stacked goods in Kiln.
+Every street shows its age, from fresh dark asphalt to pale old lanes with cracks, tar and patches.
+Lantern's side streets are paved with setts, Kiln and the big bridges with concrete slabs, and Quay Boulevard and Foundry Avenue have dark red bus lanes.
 Roads stay slick after the rain stops and regain grip as they dry.
 Streets, walls and signs light one another, so a red shop front colors the pavement at night and a narrow street stays dim at noon.
 At noon the sun is warm, the shade cool and the next crossings are clear, and only the far skyline fades into haze.
@@ -918,6 +921,7 @@ To tune a ride, start with the [vehicle specifications](Source/Nightspan/Drive/N
 The simulation advances at 120 Hz, independently of display rate.
 Tire grip, weight transfer, suspension travel, motorcycle lean and collisions all use the same [road network](docs/design/roads.md).
 Street traffic and parked cars come in fourteen bodies, from small hatchbacks, pickups and vans to box trucks, cabs and shuttle buses, with new electric cars next to old, dusty ones.
+Between the houses stand places that every city needs: fuel and charging stations under lit canopies, schools, clinics, fire stations, chapels, a temple, market halls, bus stations, football pitches, skate parks, playgrounds and building sites under tower cranes.
 City buses with seats behind their windows, box trailers, tankers and container trucks stand in the depots and in the yards under the viaducts.
 On the sidings wait freight wagons on real bogies: closed ones with sliding doors, tank wagons and open ones full of coal, gravel, sand or ore.
 Shipping containers have folded walls, corner castings and door bars, and kiosks, parcel lockers and generators have doors, pipes and vents on the back too.
@@ -935,6 +939,7 @@ Sliding tires leave skid marks on the road.
 Shards and lost parts lie on the road for half a minute.
 A wrecked street car flashes its hazard lights, and the others drive around it, on a narrow street on the other side once nobody comes.
 They do the same around your own damaged car when you leave it standing.
+Cafes put tables out under parasols or paper lanterns, shops show fruit, books and flowers at the door, and rows of young trees, benches and bikes line the streets.
 People walk along the sidewalks alone, in twos and threes, wait at crossings, cross while the cars have red and line up at stalls and bus stops.
 Evenings in Lantern and Crown are crowded, four in the morning is quiet, and in the rain umbrellas and hoods go up.
 They glance at fast cars, and some step aside in time.
@@ -968,7 +973,7 @@ They get back on within three seconds, or at once when you hold Backspace or pul
 Drive off a quay and the car floats for a moment, then goes under by the nose before you are back on the road.
 Press your reset key if you do not want to wait.
 Stop signs, benches, meters, drinks and ice machines and most other street props break loose when you hit them.
-Trees, street-name signs, traffic signals and walls stay put.
+Tables, planters and the young trees along the streets fall too, but tall trees, street-name signs, traffic signals and walls stay put.
 Damaged traffic and broken props recover once you leave them out of view.
 Choose **Traffic** in the pause menu to switch between Off, Light, Moderate and Busy.
 Under **Handling**, set acceleration, braking, steering, crash damage, tire grip, stability assist and body roll from 0 to 200.

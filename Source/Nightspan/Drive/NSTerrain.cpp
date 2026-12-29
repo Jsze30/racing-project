@@ -1,3 +1,4 @@
+#include "NSPlanting.h"
 #include "NSMesh.h"
 #include "NSSkyport.h"
 #include "NSSpeedway.h"
@@ -376,6 +377,12 @@ bool hasClearance(const City& city,V2 p,bool low=false) {
             if (len2(closest-p)<radius*radius) return false;
         }
     }
+    auto inside=[&](const Lot& lot,float margin) {
+        V2 delta=rotate(p-lot.base.xy(),-lot.yaw);
+        return std::abs(delta.x)<lot.size.x*.5f+margin && std::abs(delta.y)<lot.size.y*.5f+margin;
+    };
+    for (const Lot& lot : city.civic)
+        if (inside(lot,4)) return false;
     for (int j=y-1;j<=y+1;++j) {
         for (int i=x-1;i<=x+1;++i) {
             auto near=city.cells.find(cellKey(i,j));
@@ -385,10 +392,6 @@ bool hasClearance(const City& city,V2 p,bool low=false) {
                 if (road.kind==Street::Ridge && len2(p-road.path[span.segment].xy())<27*27)
                     return false;
             }
-            auto inside=[&](const Lot& lot,float margin) {
-                V2 delta=rotate(p-lot.base.xy(),-lot.yaw);
-                return std::abs(delta.x)<lot.size.x*.5f+margin && std::abs(delta.y)<lot.size.y*.5f+margin;
-            };
             for (int id : near->second.lots)
                 if (city.lots[id].use!=Lot::Use::Infill && inside(city.lots[id],4)) return false;
             for (const Lot& lot : near->second.towers)
@@ -983,10 +986,14 @@ constexpr float WalkRise=.26f;
 constexpr float PavingStep=8.f;
 constexpr int PavingSteps=int(CellSize/PavingStep);
 
+} // namespace
+
 bool gradedDistrict(const Cell& cell) {
     const V2 center=cellCenter(cell.x,cell.y);
     return std::abs(center.x)>=896 && std::abs(center.x)<2176 && center.y>=128 && center.y<1024;
 }
+
+namespace {
 
 // Collapse only along level runs shared by both adjoining strips. Keep every
 // edge sample, the shoulder normals and the 32 m valley color samples.

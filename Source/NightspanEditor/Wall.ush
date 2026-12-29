@@ -25,25 +25,48 @@ float3 FineNormal = UnpackNormalMap(SampleWall(WallBump, float3(Coord, Cover))).
 float Stain = 3.0 * SampleWall(WallColor, float3(Run / (Cover == 7 ? float2(4.1, 58.0) : float2(7.3, 12.0)), 7)).g;
 float Dirt = lerp(1.0, Stain, Cover == 5 || Cover == 8 ? 0.3 : Cover == 4 ? 0.45 : 0.65);
 if (Cover == 8) FineNormal.xy *= 2.0; // The waves of the sheet are deeper than the photograph tells.
+float Weep = 0.0;
 if (Cover == 7) {
     // Large areas of concrete are calmer than the photograph. What one reads from the road are the plates of the
     // formwork, 1.2 by 2.4 m and no two of one tone, the holes of their ties, and the streaks below each joint.
     Photo.rgb = lerp(0.333, Photo.rgb, 0.35);
     float2 Texel = max(fwidth(Run), 0.001);
+    float Pixel = max(Texel.x, Texel.y);
     float2 Plate = float2(1.2, 2.4);
     float2 Number = floor(Run / Plate);
-    float Tone = frac(43.7 * sin(dot(Number, float2(12.99, 78.23))));
-    Dirt = lerp(1.0, min(Stain, 1.1), 0.15 + 0.5 * exp(-3.0 * frac(Run.y / Plate.y))) *
-           (1.0 + 0.12 * (Tone - 0.5) * saturate(0.4 / max(Texel.x, Texel.y)));
-    float2 Edge = (0.5 - abs(frac(Run / Plate) - 0.5)) * Plate;
+    float2 In = frac(Run / Plate);
+    float4 Dice = frac(sin(dot(Number, float2(12.99, 78.23))) * float4(43.7, 917.3, 5731.9, 13717.1));
+    float Below = exp(-3.0 * In.y);
+    Dirt = lerp(1.0, min(Stain, 1.1), (Laid ? 0.45 : 0.15) + 0.5 * Below) * (1.0 + 0.12 * (Dice.x - 0.5) * saturate(0.4 / Pixel));
+    float2 Edge = (0.5 - abs(In - 0.5)) * Plate;
     float2 Joint = saturate((0.008 - Edge) / Texel + 0.5) * saturate(0.03 / Texel);
-    float Tie = length(abs(abs(frac(Run / Plate) - 0.5) - float2(0.25, 0.25)) * Plate);
-    float Hole = saturate((0.022 - Tie) / max(Texel.x, Texel.y) + 0.5) * saturate(0.03 / max(Texel.x, Texel.y));
+    float Tie = length(abs(abs(In - 0.5) - float2(0.25, 0.25)) * Plate);
+    float Hole = saturate((0.022 - Tie) / Pixel + 0.5) * saturate(0.03 / Pixel);
     Dirt *= 1.0 - 0.4 * max(max(Joint.x, Joint.y), Hole);
+    // Water that seeps through a joint leaves lime below it, white at the crack and gone after a meter or two.
+    Weep = Laid && Steep ? step(0.84, Dice.y) * Below * saturate(1.0 - abs(In.x - 0.2 - 0.6 * Dice.z) * lerp(5.0, 16.0, Dice.w)) * saturate(1.7 * Stain - 0.9) : 0.0;
 }
 
 #if !HOUSING
+// The barrier beside a highway carries in its metal how far up a point is, from -1 at the foot, and in a finish above
+// 0.76 how often tires have scraped along it.
+float Low = saturate(-Metal), Rubbed = 0.0;
+[branch] if (Low > 0.01) {
+    // Too low for formwork. Rain runs off its top and wheels throw the road against its foot.
+    Weep = 0.0;
+    Dirt = lerp(1.0, min(Stain, 1.2), 0.75) * lerp(1.0, 0.62, smoothstep(0.35, 1.15, Low + 0.5 * (Stain - 1.0)));
+    float Often = saturate((Rough - 0.76) * 5.0);
+    Rough = min(Rough, 0.76);
+    [branch] if (Often > 0.01) {
+        // Long thin lines, each at the height of another bumper or wheel.
+        float Rise = Low + 0.05 * sin(0.9 * Run.x) + 0.04 * sin(0.37 * Run.x + 2.0);
+        float Scrape = 3.0 * SampleWall(WallColor, float3(Run.x / 46.0, 0.9 * Rise, 7)).g;
+        Rubbed = smoothstep(1.55 - 0.55 * Often, 1.85 - 0.55 * Often, Scrape) * saturate(3.0 * Often) *
+                 smoothstep(0.08, 0.30, Rise) * smoothstep(0.98, 0.80, Rise);
+    }
+}
 float3 Color = Tint * Photo.rgb * 2.4 * Dirt;
+Color = lerp(lerp(Color, 0.50, 0.6 * Weep), 0.035, 0.6 * Rubbed);
 // Tires and shoes throw the street against the foot of a wall.
 float Height = -Coord.y * Span;
 float Foot = Laid || !Steep ? 0.0 : saturate(1.1 - (Height + 0.7 * (Stain - 1.0)) / 0.7);

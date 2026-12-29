@@ -1,5 +1,8 @@
+#include "NSPlanting.h"
 #include "NSBoat.h"
 #include "NSGame.h"
+#include "NSStreetside.h"
+#include "NSPlaces.h"
 #include <map>
 
 namespace night {
@@ -12,6 +15,7 @@ void yardGeometry(Tile& tile,const City& city,const Lot& lot,int detail) {
         case Lot::Use::Alley: alleyGeometry(tile,city,lot,detail); break;
         case Lot::Use::Green: greenGeometry(tile,city,lot,detail); break;
         case Lot::Use::Works: worksGeometry(tile,city,lot,detail); break;
+        case Lot::Use::Streetside: streetsideGeometry(tile,city,lot,detail); break;
         case Lot::Use::Building:
         case Lot::Use::Infill: break; // Infill uses the existing building index.
     }
@@ -245,6 +249,7 @@ void indexFixtures(City& city) {
     for (Road& road:city.roads) road.driveways.clear();
     skyportKerbs(city); // Known before any lamp is placed.
     garageKerbs(city);
+    places::kerbs(city);
     stuntParkKerbs(city);
     rivetKerb(city);
     surveyKerb(city);
@@ -322,13 +327,16 @@ void indexFixtures(City& city) {
         if (owner!=city.cells.end() && owner->second.onPromenade(p.xy())) p.z+=6.f-Shelf;
     }
     fillOpenLand(city);
+    streetsideLots(city);
     for (auto& [key, cell] : city.cells) {
         Tile plan;
         plan.mesh.layout = &cell;
         yards(plan,city,cell,0);
         ridgeWalkGeometry(plan,city,cell,0);
+        promenadeGeometry(plan,city,cell,0);
         westsideGeometry(plan,city,cell,0);
         dock::dockGeometry(plan,city,cell,0);
+        openGroundGeometry(plan,city,cell,0);
         shoreRocks(city,cell); // Last, since nothing on land has to keep clear of them.
     }
 }
@@ -351,8 +359,10 @@ Tile buildTile(const City& city, const Cell& cell, int detail, std::span<const B
     ferryJumpGeometry(result,city,cell,detail);
     rivetGeometry(result,city,cell,detail);
     surveyGeometry(result,city,cell,detail);
+    promenadeGeometry(result, city, cell, detail);
     westsideGeometry(result, city, cell, detail);
     dock::dockGeometry(result, city, cell, detail);
+    openGroundGeometry(result, city, cell, detail);
     streetProps(result, city, cell, detail);
     yards(result,city,cell,detail);
     ridgeWalkGeometry(result,city,cell,detail);
