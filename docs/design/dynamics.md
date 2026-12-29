@@ -86,10 +86,12 @@ Solve `Iwheel Δω/dt = Tdrive − Tbrake − R Fx(ωnew)` implicitly with signe
 Below 1 m/s blend toward a rolling constraint within the combined μ Fz dt budget, except on wheels allowed to spin during a burnout or launch.
 With the throttle released, let the brakes stop the wheels and hold the vehicle only within the available brake force and tire grip.
 
-Slow wheels on a raised curb, on the walk and up to 1.85 m behind it, on the city's grass and on the grass and gravel of the Speedway with 0.026 g for each m/s of speed, up to 60 m/s.
+Slow wheels on a raised curb, on the walk and up to 1.85 m of paving behind it with 0.026 g for each m/s of speed, up to 60 m/s.
 Let the car pass on at most 1.9 g of its drive there at 4 m/s and only 0.2 g from 40 m/s on, so with all wheels up every car settles near 60 mph.
 Nitro keeps only a fifth of its push there, or it would carry a car along the walk at 90 mph and more.
 Scale both with the share of wheels that stand there, and let all wheels carry them together, so the car never pulls to one side.
+Let grass cost far less: 0.06 g plus 0.0024 g for each m/s, 0.15 g at 80 mph, with all of the engine and the nitro.
+Gravel holds a wheel with 0.30 g.
 Leave gutters, painted track kerbs, stunt parks and the airfield as they are, and let whoever turns into a driveway cross the walk for free.
 Let a prop that breaks loose take speed by its weight, and let a light one drag along as if it weighed about 36 kg.
 At 80 mph a cone then costs a car about 2 mph, a sign 3 and a street lamp 8.
