@@ -951,7 +951,7 @@ class StreamedScene final : public Scene {
             const float range=len2(car.p-game.player.p);
             const Spec& shape=spec(id);
             const V3 size{shape.length,shape.width,shape.bike ? shape.eye.z+.16f : shape.height};
-            const bool show=strength>0 && range<(high ? 1150.f*1150.f : 760.f*760.f) && !covers(car.body(),size,eye,.4f);
+            const bool show=strength>0 && car.wreck.drawn() && range<(high ? 1150.f*1150.f : 760.f*760.f) && !covers(car.body(),size,eye,.4f);
             const bool apart=slot.bare && (car.rider.off() || (car.rider.loose() && range<60.f*60.f));
             auto* const shell=apart ? slot.bare : slot.shell;
             if (auto* const other=apart ? slot.shell : slot.bare) other->SetVisibility(false);
@@ -1489,7 +1489,7 @@ class StreamedScene final : public Scene {
         const bool showPlane = game.showPlane(), showBoat = game.showBoat(), away = showPlane || showBoat;
         const bool showCar = !away && !lens.hideCar;
         const bool interior = showCar && game.cockpitView();
-        const bool exterior = showCar && !interior;
+        const bool exterior = showCar && !interior && car.wreck.drawn();
         const bool fromSaddle = interior && spec(car.model).seatHeight>0;
         const bool changed = !body || car.model != model || game.finish() != finish;
         const bool newShape = changed || car.damage.revision != damageRevision;
