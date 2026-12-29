@@ -455,19 +455,17 @@ float daring(bool track,const Spec& s,float skill) {
     return s.maxSpeed*(track ? 1.f-.25f*std::pow(1.f-skill,2.5f)-.025f*smooth(.55f,.46f,skill) : std::sqrt(skill));
 }
 
-// 1 for whoever brakes late and then loses their time in the bend, 0 for whoever is a little slower everywhere. On a race track the lower levels are of the first kind,
-// or they would coast to a bend from far away, and whoever drives the same lap in another way would run into them. From Sport on everybody is of the second.
-float abruptness(bool track,float skill) {
-    return track ? 1.f-smooth(.6f,.74f,skill) : 0.f;
-}
+// On a race track the levels up to Club brake late and then lose their time in the bend, or they would coast there from far away, and whoever drives the same lap in another way would run into them.
+// From Sport on, and in the streets, everybody is a little slower everywhere.
+bool abruptly(bool track,int level) {return track && level<3;}
 
 // Share of the brakes that a driver uses before a bend, and of the grip in it.
-float braking(float abrupt,float skill) {
-    return .97f*lerp(skill,lerp(.7f,1.f,skill),abrupt);
+float braking(bool abrupt,float skill) {
+    return .97f*(abrupt ? lerp(.7f,1.f,skill) : skill);
 }
-float slowness(float abrupt) {return 1.f+.8f*abrupt;}
-float cornering(float abrupt,float skill) {
-    return .98f*std::pow(skill,slowness(abrupt));
+constexpr float Slow=1.8f;
+float cornering(bool abrupt,float skill) {
+    return .98f*std::pow(skill,abrupt ? Slow : 1.f);
 }
 
 // Seconds by which a driver brakes too early.
@@ -657,15 +655,17 @@ struct Grip {
     bool bike;
     float ease=0; // Hardest braking before a bend.
     float calm=0,soft=1; // In a steep turn the slow ones dare less, at most this much, and a share of what the car can do.
-    float slow=1; // See slowness().
+    float slow=1; // See cornering().
     float air,drive; // Drag per squared speed, and traction for each m/s² that presses the tires on the road.
     float bold=1; // 1 for whoever uses all of the gas that a turn leaves, 0 for whoever lifts there.
-    Grip(const Spec& s,const Handling& handling,float water,float skill,float abrupt,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
+    Grip(const Spec& s,const Handling& handling,float water,float skill,bool abrupt,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
         air(car.air),drive(driveLimit(s,handling,0,water)/Gravity) {
-        calm=lerp(lerp(12.f,20.f,abrupt),42.f,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
-        ease=lerp(calm,lerp(20.f,42.f,smooth(.35f,.9f,skill)),abrupt);
-        soft=lerp(1.f,skill/lerp(.7f,1.f,skill),abrupt);
-        slow=slowness(abrupt);
+        ease=calm=lerp(12.f,42.f,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
+        if (!abrupt) return;
+        ease=lerp(20.f,42.f,smooth(.35f,.9f,skill));
+        calm=lerp(20.f,42.f,smooth(.7f,1.f,skill));
+        soft=skill/lerp(.7f,1.f,skill);
+        slow=Slow;
     }
     float stopping(float speed) const {return car.stopping(speed);}
     float brakes(float able,float slope) const {return lerp(std::min(ease,able),soft*std::min({calm,ease,able}),smooth(.03f,.1f,std::abs(slope)));}
@@ -1056,7 +1056,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const auto shift=[&](float gap) {return line*(groove.offset(distance+gap)-lineHere);};
     // Look far enough ahead to brake for every bend within stopping range.
     // Racing leaves a little in hand. The hardest stop is kept for traffic.
-    const float abrupt=abruptness(closed,talent);
+    const bool abrupt=abruptly(closed,game.race.skill);
     Grip grip(performance,rules,game.weather.wet,skill,abrupt);
     grip.bold=boldness(game.race.skill);
     // With street cars before the corner, brake early enough to drop in behind one.
@@ -2077,11 +2077,12 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
 
 // Seconds that a driver of this pace needs for the race on this line. With nitro where the line knows its best places. The speed and the share of the grip in use at each place of the last lap on request.
 float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const Handling& handling,float wet,float pace,float grid,
-                 std::vector<float>* clock,bool rough,std::vector<float>* speeds=nullptr,std::vector<float>* shares=nullptr,float bold=1,const Hand& hand={},bool track=false) {
+                 std::vector<float>* clock,bool rough,std::vector<float>* speeds=nullptr,std::vector<float>* shares=nullptr,int level=int(Race::levels.size())-1,const Hand& hand={},bool track=false) {
     track|=course.closed();
-    const float wide=track ? 1.f : commitment(course,pace),line=wide*(1.f-hand.apex),skill=nerve(pace),abrupt=abruptness(track,skill),share=cornering(abrupt,skill),slowing=braking(abrupt,skill);
+    const bool abrupt=abruptly(track,level);
+    const float wide=track ? 1.f : commitment(course,pace),line=wide*(1.f-hand.apex),skill=nerve(pace),share=cornering(abrupt,skill),slowing=braking(abrupt,skill);
     Grip grip(s,handling,wet,skill,abrupt,rough);
-    grip.bold=bold;
+    grip.bold=boldness(level);
     const float top=daring(track,s,skill),most=1.2f*s.maxSpeed,top2=most*most; // Only nitro goes beyond the first.
     float slowest=1e6f;
     for (float v=0;v<most;v+=CarLimits::Interval) slowest=std::min(slowest,grip.car.turning(v));
@@ -2271,7 +2272,7 @@ float raceSeconds(const Course& course,const Spec& s,const Handling& handling,fl
 // The same for the drivers of a level.
 float levelSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,int level,bool track) {
     const Hand& hand=hands[std::size_t(std::max(0,level))];
-    return lapSeconds(course,honedFor(course,s,handling,wet,hand.line),s,handling,wet,pace,grid,nullptr,false,nullptr,nullptr,boldness(level),hand,track);
+    return lapSeconds(course,honedFor(course,s,handling,wet,hand.line),s,handling,wet,pace,grid,nullptr,false,nullptr,nullptr,level,hand,track);
 }
 
 // To compare many cars, on the plain line and with their numbers taken on trust.

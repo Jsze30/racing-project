@@ -852,7 +852,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     for (float s=0;s<c.length();s+=10) if (const Hit at=c.at(s);at.road>=0 && city->roads[at.road].narrow()) narrow+=10/c.length();
     const auto share=[&](int i) {
         const float lost=levelSeconds(c,mine,rules,weather.wet,Race::pace(race.skill,i),place(0),race.skill,true)/paces.seconds(Race::Perfect)-1;
-        return 1+lost+.12f*smooth(.5f,.85f,narrow)*sat(10*lost);
+        return 1+lost+.08f*smooth(.5f,.85f,narrow)*smooth(.1f,.3f,lost);
     };
     const float quickest=share(0),slowest=share(Race::Field-2);
     // In a room the host has already chosen.
