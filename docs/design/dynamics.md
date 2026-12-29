@@ -89,17 +89,22 @@ With the throttle released, let the brakes stop the wheels and hold the vehicle 
 ## Steering and assists
 
 At the default setting of 100, double the drive torque and vary braking assistance with speed.
-The 0.6.3 car grip curve is tuned for game feel so drivers can take tight city turns and still adjust their line at highway speeds.
-Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor, which stays at 2.8 through 27 m/s (60 mph) and falls to 1 by 87 m/s (195 mph).
-For horizontal speed `v` in m/s, the factor is `2.8 - 1.8 × t² × (3 - 2t)` where `t = clamp((v - 27) / 60, 0, 1)`.
+The car grip curve is tuned for game feel so drivers can take tight city turns and still adjust their line at highway speeds.
+Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor, which stays at 2.8 through 27 m/s (60 mph) and falls to 1.9 by 87 m/s (195 mph).
+For horizontal speed `v` in m/s, the factor is `2.8 - 0.9 × t² × (3 - 2t)` where `t = clamp((v - 27) / 60, 0, 1)`.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
 Give cars up to 42° of steering lock for parking and 34° at speed.
 Set the turn radius from speed, tire grip and road bank, then steer the inside front wheel more than the outside one.
 At speed, let cars turn tighter on a bank when `bankedGrip` allows it.
-When tire grip limits the turn, full steering asks for 1.18 times the estimated sustainable curvature up to 14 m/s, rising to 1.5 times at 42 m/s.
-A key starts with a small correction and winds the front tires toward their peak, then beyond it if held.
+When tire grip limits the turn, full steering asks for 1.18 times the estimated sustainable curvature up to 14 m/s, toward 1.32 times at 27 m/s (60 mph) and back to 1.02 times from 45 m/s (100 mph) on.
+So on a fast road full steering is the tightest line, and too much speed is what spoils it.
+A key starts with a small correction and winds the front tires toward their peak, then beyond it in town if held.
+Fade the following rules in from 27 m/s, so nothing changes in town.
+Off the throttle give the front tires up to 12% more bite, so lifting tightens the line and power widens it.
+Under full braking let the same steering ask for 70% of the turn, because the front tires have less left for it.
+From 45% of their peak slip on, let the front tires sing and the controller hum, so the driver hears and feels how much is left.
 
 At a given speed, the same steering input requests the same curvature in forward and reverse.
 Steering right in reverse swings the car's nose left, and stability assist helps it straighten as the wheel centers.
@@ -116,6 +121,8 @@ Only motorcycle overlean builds a timed loss of rear grip.
 
 Multiply available wheel torque by front share for the front axle and its complement for the rear, splitting each axle equally between its driven wheels before assist corrections.
 Split service demand `1.2 mg × brake` by measured front and rear normal loads, then by wheel load within each axle, skipping unloaded wheels.
+At speed, let the part of a car's braking that the game adds act at its mass center along its course, as it does for bikes.
+At the wheels it would turn every ripple, bent wheel or patch of poor grip into a twist, which made cars wobble under braking at 200 mph.
 Blend lift-off linearly to zero by 15% throttle and below 2 m/s, and fade it out in proportion to brake pressure so the first touch of the pedal still slows the car.
 Give car tires 1.08 times their dry μ along the tread, and another 1.11 under drive.
 Give motorcycle tires 2.3 times their μ under drive, so that they get away before any car.

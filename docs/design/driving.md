@@ -91,7 +91,7 @@ Use the [drivetrain reverse limits](dynamics.md) and keep steering relative to t
 In drive near a stop, hold gas and brake together for a burnout with W + S or both triggers.
 Ignore any overlap caused by the keyboard ramps after a pedal is released.
 On fast models, a quick move from rest to full gas on a trigger or transmitter stick can briefly spin the driven tires.
-At speed, pushing the stick past the [front tires' grip limit](dynamics.md#steering-and-assists) can make the car run wider.
+At speed, all of the stick is the [tightest line](dynamics.md#steering-and-assists) the car can hold.
 
 ## Jumps
 

@@ -31,9 +31,8 @@ Select **Highbank** and press **F**, **X** or **Square** for directions.
 Close the map and follow the route to the old beacon.
 
 Slow down before a tight turn.
-At highway speeds the front tires lose grip sooner and the car runs wide if you steer too hard.
-To hold your line, use short taps on **A / D** or small movements of the stick.
-If the front tires start to slide, ease back on the steering until they grip again.
+At highway speeds full steering is the tightest line the car can hold, so too much speed runs it wide.
+Lift off the gas or touch the brake to tighten your line, and add power to let it out again.
 Even at full lock, the rear of the car stays in line unless you pull the handbrake.
 
 For a burnout, stop and hold gas and brake together with **W + S**, **RT + LT** or **R2 + L2**.
