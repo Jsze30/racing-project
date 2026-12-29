@@ -1678,10 +1678,12 @@ class StreamedScene final : public Scene {
                 Vehicle shown=game.visibleRival(int(i));
                 const Spec& kind=spec(shown.model);
                 const float d2=len2(shown.p-eye.origin);
-                if (d2 < 95.f*95.f)
-                    contactPatch({motion.mesh,pose(shown.p,shown.yaw)},*city,kind.length,kind.width,&shown);
-                glare({motion.mesh},*city,kind,shown.damage,shown.body(),eye,shown.road,shown.braking,1-daylight,game.weather.wet);
-                nitroJet(motion,shown,eye,game.seconds);
+                if (shown.wreck.drawn()) {
+                    if (d2 < 95.f*95.f)
+                        contactPatch({motion.mesh,pose(shown.p,shown.yaw)},*city,kind.length,kind.width,&shown);
+                    glare({motion.mesh},*city,kind,shown.damage,shown.body(),eye,shown.road,shown.braking,1-daylight,game.weather.wet);
+                    nitroJet(motion,shown,eye,game.seconds);
+                }
                 // roomStep ends the observation when a friend leaves this street.
                 // Also wait until the corresponding body is actually visible.
                 const bool burning=shown.damage.onFire() && shown.damage.fireTicks>0;

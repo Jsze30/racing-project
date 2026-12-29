@@ -522,7 +522,8 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Sea& 
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
     if (!plane) {
-        if (!player.onLoop()) contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
+        const bool drawn = cockpit || player.wreck.drawn();
+        if (drawn && !player.onLoop()) contactPatch({out.mesh,pose(player.p,player.yaw)},city,s.length,s.width,&player);
         movingParts(body,player,daylight<.5f);
         if (cockpit || s.bike) liveCabin(body,player,cockpit);
         if (s.bike) bikeSuspension(body,player);
@@ -533,7 +534,8 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Sea& 
         if (player.exhaustPulse>0 && !s.electric && s.model!=Model::GoldWing && s.model!=Model::Kite &&
             s.model!=Model::Gannet && s.model!=Model::Tern)
             exhaust(body,player,time);
-        if (!cockpit) nitroJet(out,player,eye,time);
+        if (!drawn) hardware = {}; // Its lamps, mirrors and wings flash with the body.
+        if (!cockpit && drawn) nitroJet(out,player,eye,time);
         crashDebris({out.mesh},city,s,player.damage,body.frame,player.velocity,paintColor(player.model,finish),eye,time,detail == 0,daylight);
         if (const Lamp fire = fireLight(s,player.damage,body.frame,time,false); fire.power>0) out.lights.push_back(fire);
     }
