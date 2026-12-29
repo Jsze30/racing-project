@@ -2540,11 +2540,11 @@ void Game::roomFinish(int slot,float time) {
 
 void Game::roomTag() {
     const float clock=race.clock();
-    if (race.mode!=Race::Mode::Chase || race.finished() || clock<=0 || clock>race.limit()) return;
+    if (race.mode!=Race::Mode::Chase || race.finished() || clock<=0 || clock>race.limit() || player.wreck.safe()) return;
     for (int slot=0;slot<race.company;++slot) {
         auto& r=race.rivals[slot];
         const int seat=room.seat(slot);
-        if (!r.touched || !((room.event.atLarge()>>seat)&1)) continue;
+        if (!r.touched || r.car.wreck.safe() || !((room.event.atLarge()>>seat)&1)) continue;
         if (!room.guest()) {
             judge(*this,room.self,seat,clock);
             continue;
