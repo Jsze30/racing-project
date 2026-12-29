@@ -1418,7 +1418,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         // Go round a much slower car even if only the lane ahead leads into it.
         if (dv>6.f) separation=std::min(separation,std::abs(lateral-resting));
         if (finished || launching) return;
-        if (tow && margin>1.5f) { // The nearest calm air with enough room behind the bumper.
+        if (tow && !thrown && lead>15.f && margin>1.5f) { // The nearest calm air with enough room behind the bumper. A wreck or a slow car gives none, so go round it.
             if (margin<.7f*headway*v) crowd=std::min(crowd,lead);
             else if (std::abs(lateral-rival.offset)<std::abs(wake-rival.offset)) wake=lateral;
             if (!strike) return;
