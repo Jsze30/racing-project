@@ -96,7 +96,7 @@ void Ground::read(const City& city) {
         if (p.y<=CityEdge) return;
         if (city.garageCover({p,spot.z})>0) spot.z=Absent;
         const Zone zone=zoneAt(p);
-        spot.lawn=zone==Zone::Speedway ? speedway::grip(p)==speedway::TurfGrip : zone==Zone::Skyport ? airfieldGrass(city,p) : westside::lawn(p);
+        spot.lawn=zone==Zone::Speedway ? speedway::grip(p)==speedway::TurfGrip : zone!=Zone::Skyport && westside::lawn(p);
     });
     if (const auto near=city.nearby.find(cellKey(x,y)); near!=city.nearby.end()) for (const Span span:near->second) {
         const Road& road=city.roads[std::size_t(span.road)];
@@ -112,6 +112,12 @@ void Ground::read(const City& city) {
             // No way through an open cutting, nor under the low end of a deck.
             else if (road.deck==Deck::Cutting ? above<0 : above>0 && above-road.girder(on.z)<2.2f) spot.z=Absent;
         });
+    }
+    // Asking for the grass of the Skyport is slow, so one answer does for four spots.
+    for (int j=Rim;j<Rim+Rows;j+=2) for (int i=Rim;i<Rim+Side;i+=2) {
+        const V2 p=corner+V2{float(i)+.5f,float(j)+.5f}*Step;
+        if (p.y<=CityEdge || zoneAt(p)!=Zone::Skyport || !airfieldGrass(city,p)) continue;
+        for (int k=0;k<4;++k) if (Spot& spot=spots[std::size_t((j+k/2)*Row+i+k%2)]; !spot.street) spot.lawn=true;
     }
     // The same footprints that stop a bumper, without the light things that break right away.
     const auto stand=[&](const Footprint& box) {
