@@ -36,6 +36,7 @@ struct SweepBody {
     bool ours = true; // Driven on this Mac.
     bool struck = false; // Run into by the player.
     bool loose = false; // A rival whom a hit has thrown off its line.
+    int target = Wreck::Nobody; // Whom this rival attacks.
     Knock knock{}; // What that gave it.
     Contact wall{}; // The scenery ahead, known until the body moves or turns aside.
     bool swept = false;
@@ -750,7 +751,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             if (a.correction < 0) continue;
             // Rival drivers manage their own spacing. The player and ordinary
             // traffic sweep against them, and traffic can also hit one another.
-            // In a room a friend can bump them as well, and whoever slides hits everyone in the way.
+            // In a room a friend can bump them as well, and whoever slides or attacks hits the others.
             if (i != 0 && !a.car && !a.rival) continue;
             if (i == 0 || (a.car && a.ours && (a.touched || a.car->hold < 0))) {
                 if (!a.swept) {
@@ -768,7 +769,9 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             for (int j = i + 1; j < count; ++j) {
                 const SweepBody& b = bodies[j];
                 if (b.correction < 0) continue;
-                if (i != 0 && !a.car && !(b.rival && (a.loose || b.loose)) && (a.driver == b.driver || b.driver == SweepBody::Driver::None)) continue;
+                const bool meet = a.rival && b.rival && (a.loose || b.loose || a.target == b.racer || b.target == a.racer) &&
+                                  !a.rival->wreck.safe() && !b.rival->wreck.safe();
+                if (i != 0 && !a.car && !meet && (a.driver == b.driver || b.driver == SweepBody::Driver::None)) continue;
                 if (elsewhere(a, b)) continue;
                 const V3 d = a.start - b.start;
                 const V3 move = (a.end - b.end) - d;
@@ -1036,7 +1039,8 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
         body.racer = int(i);
         body.ours = !rival.remote();
         body.out = rival.progress.finish > 0;
-        body.loose = rival.loose > 0 || rival.car.wreck.out();
+        body.loose = rival.loose > 0;
+        if (rival.attack != Race::Rival::Attack::None) body.target = rival.target;
         if (grid->company && rival.driver != Race::Rival::Driver::Host)
             body.driver = rival.remote() ? SweepBody::Driver::Friend : SweepBody::Driver::Computer;
     }
