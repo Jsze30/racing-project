@@ -967,7 +967,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const Groove::Point& now=groove.points[groove.index(cellHere)];
     // Tires that hold a bend or a light car have less left to brake with, whoever is in front.
     const float held=std::min(1.f,v*v*grip.busy(v,curve(now,line,rival.offset),now.fall(rival.offset),now.crest));
-    const float brakes=brakeLimit(performance,rules,v,game.weather.wet)*grip.weight(v,now.crest)*std::sqrt(std::max(.1f,1.f-held*held));
+    const float brakes=grip.stopping(v)*grip.weight(v,now.crest)*std::sqrt(std::max(.1f,1.f-held*held));
     const bool worth=worthNitro(now,std::max(0,course.laps-1-int(rival.progress.splits.size())),rival.car.nitro,
                                 (course.length()*float(course.laps)-distance)/std::max(20.f,v),rival.car.burn>0);
     // Behind others the bottle fills by itself. What no longer fits in is lost, so then every good place will do.
