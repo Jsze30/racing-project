@@ -973,7 +973,8 @@ They get back on within three seconds, or at once when you hold Backspace or pul
 Drive off a quay and the car floats for a moment, then goes under by the nose before you are back on the road.
 Press your reset key if you do not want to wait.
 Stop signs, benches, meters, drinks and ice machines and most other street props break loose when you hit them.
-Tables, planters and the young trees along the streets fall too, but tall trees, street-name signs, traffic signals and walls stay put.
+Tables and planters fall too, but trees, street-name signs, traffic signals and walls stay put.
+Nothing brings a tree down, not even an explosion.
 Damaged traffic and broken props recover once you leave them out of view.
 Choose **Traffic** in the pause menu to switch between Off, Light, Moderate and Busy.
 Under **Handling**, set acceleration, braking, steering, crash damage, tire grip, stability assist and body roll from 0 to 200.

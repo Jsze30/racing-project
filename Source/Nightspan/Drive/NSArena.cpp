@@ -1019,10 +1019,11 @@ void groundLines(Tile& out,const Cell& cell,int detail) {
     }
 }
 
-// Blossom trees behind the lakes, lit from the ground. Nothing gets that far from the paving in a race, so they are only drawn.
+// Blossom trees behind the lakes, lit from the ground.
 void blossom(Geo g,unsigned seed,int detail) {
     Rng rng{seed};
     const float h=rng.range(6.f,8.f),turn=rng.range(0,Tau);
+    if (g.fixture({.45f,.45f},h*.6f)) return;
     const V3 lean{dir(rng.range(0,Tau))*.35f,h*.60f};
     lightPool(g,7.5f,0xff4fa0,.55f,detail==2 ? 6 : detail ? 9 : 16);
     constexpr Mat bark{0x5b4038,.8f,0,.12f};
@@ -1077,7 +1078,6 @@ void archLight(Geo g,const Arch& arch,int parts,float off,float half,Mat lamp) {
 }
 
 void lakeside(Tile& out,const Cell& cell,int detail) {
-    if (out.mesh.fixturesOnly()) return;
     Geo g{out.mesh};
     unsigned seed=0;
     for (const auto& lake:speedway::Lakes) for (float s=lake.s.from+40;s<lake.s.to-30;s+=20) {
@@ -1085,6 +1085,7 @@ void lakeside(Tile& out,const Cell& cell,int detail) {
         seed=mixBits(seed+7300u);
         if (owns(cell,p.xy())) blossom(g.local(p),seed,detail);
     }
+    if (out.mesh.fixturesOnly()) return;
     const int parts=detail==0 ? 28 : detail==1 ? 14 : 8;
     const float w=detail==2 ? .42f : .26f,h=detail==2 ? .5f : .4f;
     for (const Arch& arch:arches()) if (owns(cell,(arch.foot+arch.over*.5f).xy())) {
@@ -1291,6 +1292,7 @@ void table(Geo g,unsigned seed,int detail) {
 }
 
 void planter(Geo g,unsigned seed,int detail) {
+    g.fixture({.3f,.3f},4);
     if (g.fixture({3,3},.8f) || g.mesh.fixturesOnly()) return;
     g.cone({0,0,0},{0,0,.72f},1.3f,1.55f,paleConcrete,detail==2 ? 6 : detail ? 8 : 20);
     g.cone({0,0,.7f},{.15f,.1f,5},.16f,.08f,{0x5f4a38,.8f},detail ? 4 : 7,false);
