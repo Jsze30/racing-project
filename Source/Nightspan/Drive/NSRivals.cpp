@@ -590,12 +590,18 @@ namespace {
 
 constexpr int Farthest=4000; // Cells of the groove. No search goes on for longer, whatever the numbers say.
 
+// Staying on the gas in a steep or wet turn is worth many seconds to a fast car, but a beginner lifts there. Every level does it more than the one below.
+float boldness(int level) {
+    return sat(float(level)/float(Race::levels.size()-1));
+}
+
 // Those limits in the hands of one driver.
 struct Grip {
     const CarLimits& car;
     bool bike;
     float ease=0;
     float wet,air,drive; // Water on the road, drag per squared speed, and traction for each m/s² that presses the tires on the road.
+    float bold=1; // 1 for whoever stays on the gas in steep and in wet turns, 0 for whoever lifts there.
     Grip(const Spec& s,const Handling& handling,float water,float skill,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
         wet(water),air(.61f*s.drag/s.mass),drive(driveLimit(s,handling,0,water)/Gravity) {
         ease=lerp(12.f,42.f,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
@@ -627,7 +633,7 @@ struct Grip {
         // A bank helps to turn, not to pull. Near the limit the tires scrub off speed as well, and more of it in a steep turn at full speed.
         const float level=std::min(1.f,aside/(car.turning(speed)*left));
         const float dry=(push>0 ? push*std::sqrt(1.f-level*level) : push)-lerp(.1f,.22f,sat(std::abs(slope)/.3f)*smooth(70.f,90.f,speed))*aside*used*used*used*used;
-        const float inward=std::copysign(slope,slope*bend),other=std::max(wet,smooth(.06f,.3f,inward));
+        const float inward=std::copysign(slope,slope*bend),other=bold*std::max(wet,smooth(.06f,.3f,inward));
         if (other<=0) return dry;
         // On a wet road and on a bank that takes away far too much. As in integrateVehicle: the closer the tires are to what they hold on the level,
         // the less gas they get, the driven ones share their grip with the turn, and all of them scrub off a little speed.
@@ -978,6 +984,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     // Look far enough ahead to brake for every bend within stopping range.
     // Racing leaves a little in hand. The hardest stop is kept for traffic.
     Grip grip(performance,rules,game.weather.wet,skill);
+    grip.bold=boldness(game.race.skill);
     // With street cars before the corner, brake early enough to drop in behind one.
     for (const Hazard& car:hazards) if (car.gap>0 && car.gap<v*v/24.f) grip.ease=std::min(grip.ease,18.f);
     const float share=.98f*skill,slowing=.97f*skill;
@@ -1788,9 +1795,10 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
 
 // Seconds that a driver of this pace needs for the race on this line. With nitro where the line knows its best places. The speed and the share of the grip in use at each place of the last lap on request.
 float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const Handling& handling,float wet,float pace,float grid,
-                 std::vector<float>* clock,bool rough,std::vector<float>* speeds=nullptr,std::vector<float>* shares=nullptr) {
+                 std::vector<float>* clock,bool rough,std::vector<float>* speeds=nullptr,std::vector<float>* shares=nullptr,float bold=1) {
     const float line=commitment(pace),skill=nerve(pace),share=.98f*skill,slowing=.97f*skill;
-    const Grip grip(s,handling,wet,skill,rough);
+    Grip grip(s,handling,wet,skill,rough);
+    grip.bold=bold;
     const float top=daring(s,skill),most=1.2f*s.maxSpeed,top2=most*most; // Only nitro goes beyond the first.
     float slowest=1e6f;
     for (float v=0;v<most;v+=CarLimits::Interval) slowest=std::min(slowest,grip.car.turning(v));
@@ -1907,6 +1915,11 @@ V2 rivalRoom(const Course& course,bool bike,float distance) {
 float raceSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,
                   std::vector<float>* clock) {
     return lapSeconds(course,honedFor(course,s,handling,wet),s,handling,wet,pace,grid,clock,false);
+}
+
+// The same for the drivers of a level.
+float levelSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,int level) {
+    return lapSeconds(course,honedFor(course,s,handling,wet),s,handling,wet,pace,grid,nullptr,false,nullptr,nullptr,boldness(level));
 }
 
 // To compare many cars, on the plain line and with their numbers taken on trust.

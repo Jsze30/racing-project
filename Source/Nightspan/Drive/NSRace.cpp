@@ -402,6 +402,8 @@ float runOut(const Course& c,V3 p,float distance) {
 
 } // namespace
 
+float levelSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,int level); // In NSRivals.cpp.
+
 float Race::par(int skill,int place) {
     constexpr std::array<float,levels.size()> quickest{1.167f,1.112f,1.072f,1.038f,1.028f,1.019f,1.009f,1.f},spread{.06f,.05f,.04f,.03f,.025f,.02f,.015f,.01f};
     const auto level=std::size_t(std::max(0,skill));
@@ -786,9 +788,9 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     race.wet=weather.wet;
     if (!weather.fixed) for (float wet:{0.f,1.f}) limitsOf(mine,rules,wet); // So that nobody has to find them out when the rain comes.
     // From the first box. Those behind it need longer in step with the distance.
-    Paces paces{[&](float pace) {return raceSeconds(c,mine,rules,weather.wet,pace,place(0));}};
+    Paces paces{[&](float pace) {return levelSeconds(c,mine,rules,weather.wet,pace,place(0),race.skill);}};
     raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.
-    const float best=raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1));
+    const float best=levelSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),race.skill);
     // In a room the host has already chosen.
     const auto entries=race.event || race.skill<=Race::Off ? std::vector<Model>{} : opponents(id,model,race.skill);
     for (int slot=0;slot<int(race.rivals.size());++slot) {
