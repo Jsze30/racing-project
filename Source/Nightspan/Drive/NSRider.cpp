@@ -286,6 +286,7 @@ void advanceBody(Rider& r,const Pose& sit,const City& city,std::span<const std::
         const Pose from=x;
         std::array<V3,Joints> hit{}; // Where each joint touches something, and how fast it came.
         V3 slip{};
+        float rise=0;
         float energy=0,pushed=0;
         for (int i=0;i<Joints;++i) {
             V3& u=r.velocity[i];
@@ -404,8 +405,10 @@ void advanceBody(Rider& r,const Pose& sit,const City& city,std::span<const std::
             if (i<=Head) r.landed=std::max(r.landed,len(hit[i]));
             r.velocity[i]=(x[i]-from[i])/h+slip*(9*h);
             if (const float speed=len(hit[i]); speed>1.5f) r.velocity[i]+=hit[i]*std::min(.12f,2.f/speed);
-            if (!shells.empty()) r.velocity[i].z=std::min(r.velocity[i].z,11.5f); // However fast the car is, nobody flies over the houses.
+            rise+=Mass[i]/mass*r.velocity[i].z;
         }
+        // However fast the car is, nobody flies over the houses.
+        if (!shells.empty() && rise>10) for (V3& u:r.velocity) u.z-=rise-10;
         // Flesh and muscle are no springs.
         Pose loose=r.velocity;
         balance(x,loose);

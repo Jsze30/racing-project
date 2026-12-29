@@ -140,7 +140,7 @@ On the way they follow the edge of whatever is parked in front of them, and wait
 Whoever walks by steps around a body on the sidewalk.
 Whoever was hit harder stays down until the player is 200 m away, and does not come back for ten minutes.
 Take from the vehicle only what it costs to carry a body of 91 kg along, and never damage it.
-Let no vehicle throw anybody up faster than 11.5 m/s, about 7 m high, because at 150 mph a steep windshield would send them over the houses.
+Let no vehicle throw anybody up faster than 10 m/s, about 6 m high, because at 150 mph a steep windshield would send them over the houses.
 Whoever lies across the front of a motorcycle slips off to one side, because it is too narrow to carry anybody.
 Let an umbrella, a crate or a case fly off on its own and stay where it lands.
 Rest a body that lies still, so that a street full of them costs nothing.
