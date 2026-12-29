@@ -471,7 +471,8 @@ bool wreckStep(Vehicle& v, float place, bool crowded, float dt) {
         if (spec(v.model).bike && !v.freeMotion() && !v.overboard) startTumble(v); // Nobody stays on a motorcycle in that.
         return false;
     }
-    w.blow = std::max(0.f, w.blow - 105.f * dt); // Leaning on something for long never adds up to a crash.
+    // Leaning on something for long never adds up to a crash, and what it hits while it flashes never counts, not even right after.
+    w.blow = w.shielded() ? 0.f : std::max(0.f, w.blow - 105.f * dt);
     w.shield = std::max(crowded && w.shield > 0 ? dt : 0.f, w.shield - dt);
     return false;
 }
