@@ -517,14 +517,15 @@ struct Trial {
         }
         collect(corner,sums);
         sums={};
-        for (Vehicle v=rolling(top);;) {
+        Vehicle v=rolling(top);
+        for (int n=0;n<int(60/FixedDt);++n) { // Brakes that hold nothing would never get there.
             const float before=len(v.velocity.xy()),now=step(v,0,0,1);
             if (now<4) break;
             sums[cell(now)]+=V2{(before-now)/FixedDt/brakeLimit(s,rules,now,wet),1};
         }
         collect(brake,sums);
         sums={};
-        Vehicle v=rolling(0);
+        v=rolling(0);
         for (int n=0;n<int(25/FixedDt) && len(v.velocity.xy())<top;++n) {
             const float before=len(v.velocity.xy()),now=step(v,0,1,0);
             if (n>=12) sums[cell(now)]+=V2{now-before,FixedDt*driveLimit(s,rules,now,wet)}; // The start has its own delay.
@@ -1100,7 +1101,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         if (std::abs(gap)<60.f) company.push_back({gap,place,otherSpeed,.5f*(s.length+length)+.4f,.5f*(s.width+width)+.12f});
         float separation=std::abs(lateral-rival.offset);
         if (std::abs(gap)<.5f*(s.length+length)+.5f) {
-            const float body=.5f*(s.width+width)+.12f;
+            const float body=driver ? space : .5f*(s.width+width)+.12f; // A person gets the whole margin.
             if (lateral>rival.offset) touchRight=std::min(touchRight,lateral-body);
             else touchLeft=std::max(touchLeft,lateral+body);
         }
