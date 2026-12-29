@@ -1983,9 +1983,9 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
             break;
         }
     }
-    // Nitro pushes the chassis, not the tires, so it also helps where grip or gearing runs out.
+    // Nitro pushes the chassis, not the tires, so it also helps where grip or gearing runs out. Most of it is lost on a walk or the grass.
     const bool lit = controls.nitro && controls.brake < .1f && v.gear > 0;
-    const float nitro = burnNitro(v, s, lit, dt, totalLoad > .3f * s.mass * Gravity);
+    const float nitro = burnNitro(v, s, lit, dt, totalLoad > .3f * s.mass * Gravity) * lerp(1.f, .2f, bumps);
     force.x += s.mass * nitro;
     // Thrust winds down on release, but only a live button press can change the path.
     const float nitroPull = lit && !v.spent && v.brakeDemand == 0.f ? nitro : 0.f;
