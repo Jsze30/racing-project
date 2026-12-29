@@ -718,6 +718,15 @@ static bool curbSupport(const City& city,V3 p,const Hit& hit,float radius,float&
     return false;
 }
 
+// Whether a spot is on the asphalt of this street, out to the curb where the corner of a junction is rounded.
+// Behind the walk the ground is often on a level with the street, so its height does not tell.
+bool onAsphalt(const City& city,V3 p,const Hit& street) {
+    if (!street.valid() || std::abs(p.z-street.groundZ)>1.f) return false;
+    const bool over=street.distance<=street.halfWidth;
+    if (over && street.s>0 && street.s<city.roads[street.road].length()) return true;
+    float height; // Beyond the end of a street its width can reach over the walk across from it.
+    return (over || onReturn(city,p,street)) && !(curbSupport(city,p,street,0,height,nullptr) && height>street.groundZ+.04f);
+}
 
 // A wheel may reach past the lip. A vehicle on a road underneath may not
 // climb into a crossing simply because its XY projection overlaps the deck.
