@@ -874,9 +874,9 @@ static void putBack(Game& game,const Spawn& spawn,float speed,float most) {
 
 void Game::chaseRecover() {
     const Spawn local=backOnRoad();
-    const float speed=regained(player,20);
+    const float most=race.finished() ? 0.f : 20.f,speed=regained(player,most); // Nobody drives on behind the results.
     // A viaduct overhead can be closer in plan than the street below it.
-    putBack(*this,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad,speed,20);
+    putBack(*this,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad,speed,most);
     for (auto& r:race.rivals) r.reroute=0;
     race.chaseNav={};
     needResetRelease=true;
