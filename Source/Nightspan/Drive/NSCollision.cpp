@@ -395,8 +395,11 @@ static void loadSuspension(Vehicle& v, const Spec& s, const Contact& hit, V2 del
     const V2 kick = bodyKick(s, f, height, delta);
     v.pitchRate += kick.x;
     v.rollRate += kick.y;
-    // A hard one turns the car over the wheels on that side, which lifts the others off the road.
-    v.heaveRate += .5f * (s.wheelbase * std::abs(kick.x) + s.track * std::abs(kick.y)) * smooth(8.f, 19.f, len(delta));
+    // A hard one turns the car over the wheels on that side, which lifts the others off the road. A crash of many blows
+    // lifts it once, and never further than it turns. Otherwise it would rise level when two of them turn it opposite ways.
+    const auto over = [&](float pitching, float rolling) { return .5f * (s.wheelbase * std::abs(pitching) + s.track * std::abs(rolling)); };
+    const float lift = over(kick.x, kick.y) * smooth(8.f, 19.f, len(delta));
+    v.heaveRate = std::max(v.heaveRate, std::min({v.heaveRate + lift, over(v.pitchRate, v.rollRate), over(1.3f, 1.3f)}));
 }
 
 static float inverseAt(const SweepBody& body, V2 arm, V2 axis) {
