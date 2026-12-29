@@ -377,7 +377,7 @@ static float fastBite(const Spec& s, float speed) {
     if (!s.bike) {
         // With the same bite at every speed a car that slows down darts into the bend, because it turns as fast as it is slow.
         // So the bite grows through town, and the nose swings round only a little faster on the way from 70 to 20 mph.
-        const float town = lerp(1.15f, 3.95f, smooth(0.f, 28.f, speed));
+        const float town = lerp(1.45f, 3.95f, smooth(0.f, 28.f, speed));
         // Above 195 mph a highway bend is still a decision, not a wall.
         return lerp(town, lerp(2.8f, 1.6f, smooth(27.f, 87.f, speed)), smooth(30.f, 44.7f, speed));
     }
