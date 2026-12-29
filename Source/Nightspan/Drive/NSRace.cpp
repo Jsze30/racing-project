@@ -223,13 +223,16 @@ void slideOn(Game& game,Race::Rival& r,float dt) {
 void recoverChaser(Game& game,Race::Rival& r,float dt) {
     Race& race=game.race;
     if (race.ending() || race.elapsed<r.reaction) return;
-    if (r.car.spilled()) return;
+    // A wreck is over after the same time for everybody. Whoever is only stuck gets out of it as before.
+    const bool out=wreckStep(r.car,0,r.car.wreck.shielded() && game.crowded(r.car),dt);
+    if (!out && r.car.wreck.out()) r.blocked=0;
+    if (!out && (r.car.wreck.out() || r.car.spilled())) return;
     const V3 player=game.player.p;
     const bool hunting=race.mode==Race::Mode::Escape,sunk=r.car.overboard;
     // On its side or on the way down from a deck, no driver can do anything any more. Only the body falls, on its springs.
     const bool lost=!sunk && (r.car.tumbling || !(std::abs(r.car.roll)<1.2f) || r.car.heave<-5.f);
     // Rocking to and fro is no headway, coming round is. Crawling only counts in part.
-    if (!sunk && !lost && (len2(r.car.p-r.headway.p)>8.f*8.f || std::abs(wrapAngle(r.car.yaw-r.headway.yaw))>1.f)) {
+    if (!out && !sunk && !lost && (len2(r.car.p-r.headway.p)>8.f*8.f || std::abs(wrapAngle(r.car.yaw-r.headway.yaw))>1.f)) {
         r.headway={r.car.p,r.car.yaw,r.car.road};
         r.blocked=std::min(r.blocked,r.car.speed()>5.f ? 0.f : 1.5f);
         if (r.car.speed()>12.f) r.repeats=0;
@@ -237,13 +240,13 @@ void recoverChaser(Game& game,Race::Rival& r,float dt) {
     }
     r.blocked+=dt;
     // The water has it for one second, unless the way down took too long already.
-    if (r.blocked<2.5f && !lost && !(sunk && r.car.waterTime>=1.f)) return;
-    const V3 here=lost || sunk ? r.headway.p : r.car.p;
+    if (!out && r.blocked<2.5f && !lost && !(sunk && r.car.waterTime>=1.f)) return;
+    const V3 here=out || lost || sunk ? r.headway.p : r.car.p;
     const float gap=len(here-player);
     // A player who is about to reach a trapped runner gets the tag.
-    if (!hunting && !sunk && !lost && gap<25.f && dot(game.player.velocity,here-player)>gap) return;
-    if (!lost && int(r.blocked*8)==int((r.blocked-dt)*8)) return; // Looking around costs too much to do on every step.
-    const bool urgent=sunk || lost || r.blocked>2.9f;
+    if (!out && !hunting && !sunk && !lost && gap<25.f && dot(game.player.velocity,here-player)>gap) return;
+    if ((out ? r.blocked>dt : !lost) && int(r.blocked*8)==int((r.blocked-dt)*8)) return; // Looking around costs too much to do on every step.
+    const bool urgent=out || sunk || lost || r.blocked>2.9f;
     r.repeats+=chaseLane(game,r,here,urgent ? 3+int(r.blocked) : 1,[&](const Spawn& lane) {
         const V3 there=lane.p-player,way=lane.p-here;
         const float far=len(there),gain=hunting ? gap-far : far-gap;
@@ -892,7 +895,7 @@ void Game::chaseStep(float dt) {
         rival.previous=rival.car;
         if (adrift(*city,rival.car)) enterWater(rival.car);
         if (rival.car.overboard) advanceOverboard(rival.car,dt);
-        else if (rival.car.tumbling) slideOn(*this,rival,dt);
+        else if (rival.car.tumbling || rival.car.wreck.out()) slideOn(*this,rival,dt);
         else if (race.finished() || rival.progress.finish>0) {
             // Both vehicles keep their solved velocity and angular impulse from
             // the contact, then pull up.
