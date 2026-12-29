@@ -385,8 +385,8 @@ static float fastBite(const Spec& s, float speed) {
     // Bikes need more of it to support the rider's assisted lean.
     if (s.bike) return keen(speed) * winged;
     // With the same bite at every speed a car that slows down darts into the bend, because it turns as fast as it is slow.
-    // So the bite grows through town, and the nose swings round only a little faster on the way from 70 to 20 mph.
-    const float town = lerp(1.45f, 3.95f, smooth(0.f, 28.f, speed));
+    // So the bite grows through town: the turn rate stays level from 45 to 15 mph, and the bend tightens evenly.
+    const float town = lerp(.9f, 3.95f, smooth(1.5f, 25.f, speed));
     return lerp(town, 3.f * HighwayTurn * winged, smooth(31.f, 47.f, speed));
 }
 // Launch-warmed tires pull harder still, as test-track starts show. A motorcycle gets away before any car.
@@ -1728,7 +1728,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
 
     // The aspect ratio keeps the longitudinal limit independent of the sideways bite.
     // Turning broadside at speed must not bring back the low-speed help.
-    const float steering = s.bike ? fastBite(s, speed) : TireBite * fastBite(s, slidingSpeed);
+    // With the handbrake and in reverse the tires hold on in town, or turning round there would need more room.
+    const float steering = s.bike ? fastBite(s, speed) : TireBite * std::max(fastBite(s, slidingSpeed), 2.4f * (v.gear < 0 ? 1.f : slide));
     const float aspect = tread * longitudinal / steering;
     const float rollGain = s.bike ? 1.f / cling(s, speed) : handling.gain(Handling::RollRow) / std::max(1.f, steering);
     float totalLoad = 0.f, mu = s.mu;
