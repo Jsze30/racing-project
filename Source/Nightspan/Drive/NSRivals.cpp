@@ -1025,6 +1025,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const float top2=limit2;
     const V2 chord=axleChord(*game.city,course,groove,distance,rival.offset,line,.5f*s.wheelbase);
     float lean=clamp(std::tan(wrapAngle(rival.car.yaw-heading(chord))),-1.5f,1.5f); // Sideways metres per metre ahead.
+    // After a contact they go on with the sideways speed that it left them. Only their tires bring back what it took, and no hit is undone for nothing.
+    if (const V2 along=unit(chord),travel=rival.car.velocity.xy(); rival.car.clean<1.5f*dt) lean=clamp(cross(along,travel)/std::max(.5f,dot(along,travel)),-1.5f,1.5f);
     float bound=top2,beyond=top2,rightward=0,leftward=0; // How much tighter than the line to turn from here on, to stay on the road all the way.
     bool runway=charged;
     for (int i=last;i>=0;--i) {
