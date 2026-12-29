@@ -2,6 +2,7 @@
 #include "NSMesh.h"
 #include "NSSpeedway.h"
 #include "NSWestside.h"
+#include <queue>
 
 namespace night {
 
@@ -1360,6 +1361,61 @@ std::optional<V3> cutOff(const Game& game,const Race::Rival& rival,const Hit& th
     return {};
 }
 
+// The shortest way by any street, against the arrows as well: for whoever is so near that the legal way round is no chase.
+Route anyWay(const City& city,const Hit& from,const Hit& to,float most,bool& against) {
+    struct Stop {float run;int road;};
+    std::unordered_map<int,Stop> known; // The nodes on the way, and the street that leads there.
+    std::priority_queue<std::pair<float,int>,std::vector<std::pair<float,int>>,std::greater<>> open;
+    const auto reach=[&](int node,float run,int road) {
+        if (node<0 || run>most) return;
+        const auto [at,fresh]=known.try_emplace(node,Stop{run,road});
+        if (!fresh && at->second.run<=run) return;
+        at->second={run,road};
+        open.emplace(run,node);
+    };
+    const Road& start=city.roads[from.road];
+    const Road& last=city.roads[to.road];
+    reach(start.a,from.s,from.road);
+    reach(start.b,start.length()-from.s,from.road);
+    const bool same=from.road==to.road;
+    float best=same ? std::abs(to.s-from.s) : most;
+    int end=-1;
+    while (!open.empty()) {
+        const auto [run,node]=open.top();
+        open.pop();
+        if (run>=best) break;
+        if (run>known.at(node).run) continue;
+        if (last.a==node && run+to.s<best) { best=run+to.s; end=node; }
+        if (last.b==node && run+last.length()-to.s<best) { best=run+last.length()-to.s; end=node; }
+        for (const int arm:city.nodes[node].roads) if (const Road& road=city.roads[arm]; !city.apron(road))
+            reach(road.a==node ? road.b : road.a,run+road.length(),arm);
+    }
+    Route route;
+    if (end<0 && !same) return route;
+    std::vector<std::pair<int,int>> legs; // From the last back to the first: the street and the node it leads to.
+    for (int node=end;node>=0;) {
+        const int id=known.at(node).road;
+        const Road& road=city.roads[id];
+        const float run=known.at(node).run;
+        legs.emplace_back(id,node);
+        const int before=road.a==node ? road.b : road.a;
+        if (id==from.road && run<=(road.a==node ? from.s : road.length()-from.s)) break;
+        node=before;
+    }
+    route.line.push_back(from.p);
+    for (auto leg=legs.rbegin();leg!=legs.rend();++leg) {
+        const Road& road=city.roads[leg->first];
+        const float whole=road.length();
+        const bool along=road.b==leg->second;
+        against|=road.oneWay && !along;
+        appendRouteSpan(route,road,leg==legs.rbegin() ? from.s : along ? 0.f : whole,along ? whole : 0.f);
+    }
+    const float in=end<0 ? from.s : last.a==end ? 0.f : last.length();
+    against|=last.oneWay && to.s<in;
+    appendRouteSpan(route,last,in,to.s);
+    return route;
+}
+
 // Where another car will be this far down the road, as whoever follows it reads it: from the way it turns, from the side
 // of the street it swings out to and from the brakes. Without a sign it goes straight on.
 V3 bound(const City& city,const Hit& on,const Vehicle& car,V3 before,float far,float dt) {
@@ -1367,7 +1423,7 @@ V3 bound(const City& city,const Hit& on,const Vehicle& car,V3 before,float far,f
     const float pace=len(car.velocity.xy()),slowing=clamp(-dot((car.velocity-before).xy(),way)/dt,0.f,14.f);
     int road=on.road;
     float s=on.s,run=0;
-    bool along=city.roads[road].oneWay || dot(on.tangent.xy(),way)>=0;
+    bool along=dot(on.tangent.xy(),way)>=0;
     for (int leg=0;;++leg) {
         const Road& street=city.roads[road];
         const float left=along ? street.length()-s : s;
@@ -1526,16 +1582,26 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
                 if (const float t=time(outer); t<ahead) { ahead=t; plan=std::move(outer); }
                 swing=0;
                 // Or turn round on the spot, when that is quicker than the way round.
-                if (!jammed && !road.oneWay && road.kind!=Street::Express && road.kind!=Street::Ramp && range>12.f && skill>.4f) {
-                    Route home=ask(start.p,car.yaw+Pi,0.f);
-                    if (home.line.size()>1 && dot((home.line[1]-home.line[0]).xy(),forward)<0) {
-                        // A narrow street takes a reverse in the middle of it.
-                        const float back=speed/limits.braking+lerp(6.f,3.f,skill)+(road.halfWidth<3.6f ? 2.f : 0.f)+speed*speed/(2*limits.braking)/25.f+
-                                         journey(ground,home,4.f,limits,s.maxSpeed,soft);
-                        if (back+.5f+12.f*(1-skill)*(1-skill)<ahead) {
-                            swing=1;
-                            plan=std::move(home);
-                        }
+                // A narrow street takes a reverse in the middle of it.
+                const auto round=[&](Route way,float extra) {
+                    if (way.line.size()<2) return;
+                    const bool back=dot((way.line[1]-way.line[0]).xy(),forward)<0;
+                    const float seconds=extra+(back ? speed/limits.braking+lerp(6.f,3.f,skill)+(road.halfWidth<3.6f ? 2.f : 0.f)+speed*speed/(2*limits.braking)/25.f+.5f+12.f*(1-skill)*(1-skill) : 0.f)+
+                                        journey(ground,way,back ? 4.f : speed,limits,s.maxSpeed,soft);
+                    if (seconds>=ahead) return;
+                    ahead=seconds;
+                    swing=back;
+                    plan=std::move(way);
+                };
+                if (!jammed && range>12.f && skill>.4f) {
+                    if (!road.oneWay && road.kind!=Street::Express && road.kind!=Street::Ramp) round(ask(start.p,car.yaw+Pi,0.f),0);
+                    // Near the player no detour round a red light is worth it, and even the arrows count for little,
+                    // or a wrong turn on the expressway would end the chase.
+                    if (const Hit there=city.sample(door,player.road); range<500.f && there.valid()) {
+                        bool against=false;
+                        Route any=anyWay(city,here,there,1400.f,against);
+                        any.roads.assign(any.line.size(),0);
+                        round(std::move(any),std::max(against ? 2.f : 0.f,4.f*(1-mind.art)));
                     }
                 }
             }
@@ -1574,7 +1640,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     // Keep throttle fully open through the drivetrain's own rev and speed limiter.
     const float cruise=std::max(s.maxSpeed,speed)+4.f;
     float limit=cruise*cruise;
-    const bool along=road.oneWay || dot(here.tangent.xy(),forward)>=0;
+    const bool along=dot(here.tangent.xy(),forward)>=0;
     V3 aim=road.at(clamp(here.s+(along ? look : -look),0.f,road.length()));
     float distance=0,abreast=-1,nearest=20.f*20.f; // How far along the line the player is.
     V2 passes=forward;
