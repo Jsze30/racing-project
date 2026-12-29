@@ -197,8 +197,8 @@ The capture settings disable dynamic resolution, anti-aliasing, motion blur and 
 Unreal's `-NoWrite` option keeps the recording resolution out of the player's settings.
 
 The desktop cut uses 3840×2160 captures for 2560×1440 video.
-The 1536×1728 phone cut uses separate 2160×2430 captures for `rosso`, `fastbend`, `metropolis`, `speedway`, `pursuit` and `ledger` to keep the action in view.
-For the other nine shots, it crops the center 1920×2160 from the desktop capture.
+The 1536×1728 phone cut uses separate 2160×2430 captures for `rosso`, `fastbend`, `metropolis`, `speedway`, `pursuit`, `glasswater` and `ledger` to keep the action in view.
+For the other eight shots, it crops the center 1920×2160 from the desktop capture.
 Both versions of `pursuit` use a tighter crop to keep the guardrail posters out of frame.
 Both cuts use identical frame numbers.
 

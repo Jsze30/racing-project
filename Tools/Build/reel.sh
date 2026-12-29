@@ -177,7 +177,7 @@ shot() {
     fi
     # Capture a wider field of view where a center crop would cut off the action.
     case "$1" in
-        rosso|fastbend|metropolis|speedway|pursuit|ledger)
+        rosso|fastbend|metropolis|speedway|pursuit|glasswater|ledger)
             record wide "$@"
             record portrait "$@" ;;
         *) record both "$@" ;;
@@ -206,8 +206,8 @@ shot tunnel road 210 57 146 210 21 15 -NightVehicle=6 -NightCamera=nose -NightRo
     -NightPace=350 -NightTime=12:55 -NightWeather=Clear -NightFinish=3 -NightTraffic=0
 shot capstan launch 0 258 150 438 21 14 -NightLaunch=4 -NightVehicle=3 -NightTraffic=0 -NightCamera=chase \
     -NightWeather=Clear -NightTime=17:35 -NightKeys=8.W.429
-shot harbor garage 0 303 150 468 18 12 -NightGarage=8 -NightBoat=6,-200,505,0 -NightTraffic=1 \
-    -NightTime=18:13 -NightWeather=Clear -NightKeys=1.W.466,64.SpaceBar.233
+shot glasswater garage 0 54 150 218 18 12 -NightCamera=chase -NightGarage=8 -NightBoat=5,-385,86,16 -NightTraffic=1 \
+    -NightTime=17:14 -NightWeather=Clear -NightKeys=1.W.216,55.SpaceBar.142,117.A.29,34.Gamepad_RightX.26.57,60.Gamepad_RightX.122.25
 shot daybreak road 319 118 126 244 20 14 -NightRoad=259 -NightStation=2772 -NightForward=1 -NightLane=0 -NightVehicle=37 \
     -NightPace=108 -NightCamera=cockpit -NightTraffic=0 -NightWeather=Clear -NightTime=06:14
 shot ledger race 616 158 150 308 16 11 -NightRace=42 -NightSkill=4 -NightTraffic=0 -NightVehicle=33 \

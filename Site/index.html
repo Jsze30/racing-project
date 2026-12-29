@@ -56,9 +56,47 @@
     const drive = document.querySelector('video');
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const portrait = matchMedia('(orientation: portrait)');
+    const reducedData = matchMedia('(prefers-reduced-data: reduce)');
     const showPoster = () => drive.classList.remove('ready');
+    let intro, warmed = false;
+
+    function releaseIntro() {
+      if (!intro) return;
+      intro.onabort = intro.onerror = null;
+      intro.removeAttribute('src');
+      intro.load();
+      intro = null;
+    }
+
+    // The browser can evict the opening bytes even when the full reel is buffered.
+    function warmIntro() {
+      const remaining = drive.duration - drive.currentTime;
+      if (remaining > 2.85) {
+        if (!drive.seeking && drive.currentTime >= 0.2) {
+          releaseIntro();
+          warmed = false;
+        }
+        return;
+      }
+      if (document.hidden || reducedData.matches || navigator.connection?.saveData) return releaseIntro();
+      if (warmed || remaining <= 0.5 || motion.matches || !drive.loop || drive.paused ||
+          drive.seeking || drive.error || drive.currentSrc !== drive.src) return;
+      const buffered = drive.buffered;
+      const last = buffered.length - 1;
+      if (last < 0 || buffered.start(last) > drive.currentTime || buffered.end(last) < drive.duration - 1 / 60) return;
+
+      warmed = true;
+      intro = document.createElement('video');
+      intro.muted = true;
+      intro.playsInline = true;
+      intro.preload = 'metadata';
+      intro.onabort = intro.onerror = releaseIntro;
+      intro.src = drive.currentSrc;
+    }
 
     function syncMotion() {
+      releaseIntro();
+      warmed = false;
       showPoster();
       if (motion.matches) {
         drive.removeAttribute('src');
@@ -67,12 +105,16 @@
       }
 
       const time = drive.currentTime;
-      drive.src = portrait.matches ? 'drive-mobile.mp4?v=airlock-loop' : 'drive.mp4?v=airlock-loop';
+      drive.src = portrait.matches ? 'drive-mobile.mp4?v=glasswater-loop' : 'drive.mp4?v=glasswater-loop';
       drive.currentTime = time;
     }
 
     drive.addEventListener('playing', () => drive.classList.add('ready'));
     drive.addEventListener('error', showPoster);
+    drive.addEventListener('timeupdate', warmIntro);
+    for (const type of ['pause', 'abort', 'emptied', 'error']) drive.addEventListener(type, releaseIntro);
+    document.addEventListener('visibilitychange', releaseIntro);
+    window.addEventListener('pagehide', releaseIntro);
     motion.addEventListener('change', syncMotion);
     portrait.addEventListener('change', syncMotion);
 
