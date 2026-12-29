@@ -556,9 +556,11 @@ struct Race {
     static constexpr int Off=-1; // Leaves only people on the grid.
     int lowest()const{return tag() ? 0 : Off;}
     static constexpr float Perfect=1.5f; // The pace of a driver who uses all that the car has.
-    // How long the opponent from this place on the grid takes, as a share of the best that the player's own car can do.
+    // How long the opponent from this place on the grid takes on a street course, as a share of the best that the player's own car can do.
     // The quickest one starts in front, so they are met one after the other.
     static float par(int skill,int place);
+    // On a race track a level is how much of the car its drivers use, the same in every car.
+    static float pace(int skill,int place);
     struct Progress {
         float distance=0; // Cumulative metres. Negative behind the stripe on the grid.
         int next=0;
@@ -851,7 +853,8 @@ struct Game {
     const Handling& tuning()const{return race.active && race.event ? race.rules : handling;} // Of the player's car.
     Handling grounded()const{Handling now=tuning(); now.tread=player.damage.tread(); return now;} // The same on its tires as they are.
     void lineUp(Race next,const Spawn& box={},bool late=false);
-    std::vector<Model> opponents(int course,Model mine,int skill)const; // For each place on the grid.
+    // For each place on the grid, by how long its driver takes as a share of the best that the player's own car can do.
+    std::vector<Model> opponents(int course,Model mine,const std::array<float,Race::Field-1>& par)const;
     void advanceChase(Race::Rival& rival,float dt);
     void chaseStep(float dt);
     void chaseRecover();

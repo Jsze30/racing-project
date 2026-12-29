@@ -301,16 +301,16 @@ const Groove& grooveFor(const Course& course,bool bike) {
     return groove;
 }
 
-// Rookies hold a lane. Experts use the whole road.
-float commitment(float pace) {
-    return smooth(.6f,1.32f,pace);
+// Rookies hold a lane, experts use the whole road. A race track has no lanes.
+float commitment(const Course& course,float pace) {
+    return course.closed() ? 1.f : smooth(.6f,1.32f,pace);
 }
 // The pace of a driver at this point of the race.
 float form(const Race::Rival& rival,const Course& course) {
     return lerp(rival.pace,rival.late,sat(rival.progress.distance/(course.length()*float(course.laps))));
 }
 float commitment(const Race::Rival& rival,const Course& course) {
-    return rival.progress.finish>0 ? 0.f : commitment(form(rival,course));
+    return rival.progress.finish>0 ? 0.f : commitment(course,form(rival,course));
 }
 
 // Off the grid everybody goes straight ahead in their own column.
@@ -675,8 +675,7 @@ struct Grip {
         bound2=std::min(200.f*200.f,bound2); // Faster than anything drives. Some ask without any bound, and the search below comes down from here.
         const float inward=std::copysign(slope,slope*bend);
         // A long steep turn is easy to hold, so every driver gets closer to the limit there than in a street corner.
-        const float all=.98f,steep=smooth(.06f,.3f,inward),brave=lerp(all,std::sqrt(all),steep);
-        share=lerp(share,std::sqrt(share),steep);
+        share=lerp(share,std::sqrt(share),smooth(.06f,.3f,inward));
         if (bike && crest==0) {
             const float radius=1.f/std::max(.0001f,std::abs(bend));
             float speed2=held(20.f,inward,share,0)*radius;
@@ -690,8 +689,6 @@ struct Grip {
         const auto at=[&](float speed2) {return End{speed2,held(std::sqrt(speed2),inward,share,crest)-speed2*curvature};};
         End high=at(bound2);
         if (high.left>=0) return bound2;
-        // There it holds better again beyond 200 mph. Whoever dares less goes a little slower than the best, not all the way back to where their share holds.
-        if (inward>.06f && share<brave) return std::min(bound2,carry(bend,slope,crest,all,130.f*130.f)*share/brave);
         End low=at(0);
         // A steep bank holds better again beyond 200 mph. Come down from the top to the fastest speed that holds.
         if (inward>.06f) for (float speed=std::sqrt(bound2)-5.f,tries=40;tries>0 && speed>60.f && low.speed2==0;speed-=5.f,--tries) {
@@ -1935,7 +1932,7 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
 // Seconds that a driver of this pace needs for the race on this line. With nitro where the line knows its best places. The speed and the share of the grip in use at each place of the last lap on request.
 float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const Handling& handling,float wet,float pace,float grid,
                  std::vector<float>* clock,bool rough,std::vector<float>* speeds=nullptr,std::vector<float>* shares=nullptr,float bold=1,const Hand& hand={}) {
-    const float line=commitment(pace)*(1.f-hand.apex),skill=nerve(pace),share=.98f*skill,slowing=.97f*skill;
+    const float line=commitment(course,pace)*(1.f-hand.apex),skill=nerve(pace),share=.98f*skill,slowing=.97f*skill;
     Grip grip(s,handling,wet,skill,rough);
     grip.bold=bold;
     const float top=daring(s,skill),most=1.2f*s.maxSpeed,top2=most*most; // Only nitro goes beyond the first.
@@ -1962,7 +1959,7 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
         }
     }
     const float whole=course.length()*float(course.laps);
-    float speed=0,seconds=0,driven=0,charge=clock ? 0.f : startNitro(0)*commitment(pace);
+    float speed=0,seconds=0,driven=0,charge=clock ? 0.f : startNitro(0)*commitment(course,pace);
     bool burning=false;
     Vehicle flame;
     flame.yaw=0;
