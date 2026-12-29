@@ -75,6 +75,7 @@ struct Groove {
     float straight=0; // Metres from the line to the first bend.
     float around=0; // Seconds of a lap at the speeds that the line was made for.
     bool bike=false,circuit=false;
+    bool foot=false; // Round the foot of the banking.
 
     int index(int i) const {
         const int n=int(points.size())-1;
@@ -206,11 +207,12 @@ struct Groove {
         around=all;
         points[n].lap=circuit ? points[0].lap : all;
     }
-    void build(const Course& course,bool rider,bool foot) {
+    void build(const Course& course,bool rider,bool low) {
         source=course.route.line.data();
         length=course.length();
         bike=rider;
         circuit=course.circuit;
+        foot=low;
         const int n=std::max(8,int(length/Step));
         step=length/float(n);
         points.assign(n+1,{});
@@ -2095,7 +2097,7 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
     return seconds+lapsed*float(std::max(0,course.laps-2)); // From the second lap on they are all the same.
 }
 
-// The line for the car that the field drives, or a share of the way to it from the plain one. Every round starts from the times of the last one.
+// The line for the car that the field drives, or a share of the way to it from the plain one in the same lane. Every round starts from the times of the last one.
 const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,float wet,float known=1) {
     enum class Road {Dry,Damp,Wet};
     struct Entry {const V3* source=nullptr;float length=0;Model model{};Handling rules;Road road{};float known=1;Groove groove;};
@@ -2107,33 +2109,34 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
     Groove found=known<1 ? honedFor(course,s,rules,wet) : grooveFor(course,s.bike);
     std::vector<float> speeds(found.points.size()),shares(speeds);
     const auto time=[&](const Groove& groove) {return lapSeconds(course,groove,s,rules,road==Road::Wet ? 1.f : 0.f,Race::Perfect,0,nullptr,false,&speeds,&shares);};
-    float fastest=1e9f;
-    // Only a race track has two ways round a turn: high, where the banking holds the most, and low, where it is short.
-    // On a damp road the weather is about to change, and the high one is good in any.
     if (known<1) {
-        const Groove& plain=grooveFor(course,s.bike);
+        Groove plain=grooveFor(course,s.bike);
+        if (found.foot && !plain.foot) plain.build(course,s.bike,true);
         for (std::size_t i=0;i<found.points.size();++i) found.points[i].offset=lerp(plain.points[i].offset,found.points[i].offset,known);
         found.settle();
-    } else for (const bool low:{false,true}) {
-        if (low && (s.bike || !course.closed() || road==Road::Damp)) break;
-        Groove kept=grooveFor(course,s.bike);
-        if (low) kept.build(course,s.bike,true);
-        float best=time(kept),part=.3f;
-        Groove aim=kept;
+    } else {
+        // Only a race track has two ways round a turn: high, where the banking holds the most, and low, where it is short.
+        // On a damp road the weather is about to change, and the high one is good in any.
+        if (!s.bike && course.closed() && road!=Road::Damp) {
+            Groove low=found;
+            low.build(course,s.bike,true);
+            if (time(low)<time(found)) found=std::move(low);
+        }
+        float best=time(found),part=.3f;
+        Groove aim=found;
         aim.hone(speeds,shares);
         // All the way is too far: other places reach their limit on the way there. Go as far as it saves time.
         for (int round=0;round<12 && part>.05f;++round) {
-            Groove next=kept;
-            for (std::size_t i=0;i<next.points.size();++i) next.points[i].offset=lerp(kept.points[i].offset,aim.points[i].offset,part);
+            Groove next=found;
+            for (std::size_t i=0;i<next.points.size();++i) next.points[i].offset=lerp(found.points[i].offset,aim.points[i].offset,part);
             next.settle();
             if (const float now=time(next);now<best) {
                 best=now;
-                kept=aim=next;
+                found=aim=next;
                 aim.hone(speeds,shares);
                 part=std::min(1.f,1.5f*part);
             } else part*=.3f;
         }
-        if (best<fastest) {fastest=best;found=kept;}
     }
     time(found);
     found.rate(speeds,s.maxSpeed);
