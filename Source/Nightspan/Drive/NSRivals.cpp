@@ -206,7 +206,7 @@ struct Groove {
         around=all;
         points[n].lap=circuit ? points[0].lap : all;
     }
-    void build(const Course& course,bool rider) {
+    void build(const Course& course,bool rider,bool foot) {
         source=course.route.line.data();
         length=course.length();
         bike=rider;
@@ -247,8 +247,8 @@ struct Groove {
             points[n].high=std::min(points[n].high,points[0].high);
             points[n].low=std::max(points[n].low,points[0].low);
         }
-        // Below its middle the Speedway's banking is flatter and carries less speed. Only a bike is quicker on the short way round its foot.
-        const auto inner=[&](const Point& p) {return p.oval && !bike ? std::max(p.low,0.f) : p.low;};
+        // Below its middle the Speedway's banking is flatter and carries less speed, but the way round its foot is short.
+        const auto inner=[&](const Point& p) {return p.oval && !foot ? std::max(p.low,0.f) : p.low;};
         // Relax the bends from the longest wavelength down to one step.
         const int last=circuit ? n-1 : n;
         for (int stride=32;stride>0;stride/=2) {
@@ -297,7 +297,7 @@ struct Groove {
 const Groove& grooveFor(const Course& course,bool bike) {
     thread_local std::array<Groove,2> grooves;
     Groove& groove=grooves[bike];
-    if (groove.source!=course.route.line.data() || groove.length!=course.length()) groove.build(course,bike);
+    if (groove.source!=course.route.line.data() || groove.length!=course.length()) groove.build(course,bike,bike);
     return groove;
 }
 
@@ -627,20 +627,21 @@ struct Grip {
         // A bank helps to turn, not to pull. Near the limit the tires scrub off speed as well, and more of it in a steep turn at full speed.
         const float level=std::min(1.f,aside/(car.turning(speed)*left));
         const float dry=(push>0 ? push*std::sqrt(1.f-level*level) : push)-lerp(.1f,.22f,sat(std::abs(slope)/.3f)*smooth(70.f,90.f,speed))*aside*used*used*used*used;
-        if (wet<=0) return dry;
-        // On a wet road that takes away far too much on a bank. As in integrateVehicle: the closer the tires are to what they hold on the level,
+        const float inward=std::copysign(slope,slope*bend),other=std::max(wet,smooth(.06f,.3f,inward));
+        if (other<=0) return dry;
+        // On a wet road and on a bank that takes away far too much. As in integrateVehicle: the closer the tires are to what they hold on the level,
         // the less gas they get, the driven ones share their grip with the turn, and all of them scrub off a little speed.
-        const float inward=std::copysign(slope,slope*bend),load=Gravity+car.lift*speed2,force=std::max(0.f,push+air*speed2);
+        const float load=Gravity+car.lift*speed2,force=std::max(0.f,push+air*speed2);
         const float pressed=std::max(.3f,1.f+((Gravity+aside*inward)/std::hypot(1.f,inward)-Gravity)/load),share=aside/(car.turning(speed)*std::pow(pressed,LoadFade));
         const float engine=force*(1.f-.8f*smooth(.55f,.95f,lerp(.96f,.91f,smooth(25.f,60.f,speed))*share)),taken=std::min(.965f,used);
         const float soaked=std::min(engine,std::max(force,drive*load)*left*std::sqrt(1.f-taken*taken))-air*speed2-aside*(.015f+.04f*used*used*used*used);
-        return lerp(dry,soaked,wet);
+        return lerp(dry,soaked,other);
     }
     // What a signed bend leaves for crossing the road, to the right for 1 and to the left for -1. Below 0 for who is too fast for it and runs wide.
     float spare(float way,float speed,float bend,float slope,float crest) const {
         const float aside=way*speed*speed*bend,hold=held(speed,std::abs(slope)<.06f ? 0.f : std::copysign(slope,slope*bend),1.f,crest);
-        // Whoever pushes down a wet bank takes weight off the tires. In the dry they get away with it.
-        const float down=wet*std::max(0.f,way*slope)/std::hypot(1.f,slope),load=Gravity/std::hypot(1.f,slope)+std::max(0.f,aside)*down+car.lift*speed*speed;
+        // Whoever pushes down a bank takes weight off the tires.
+        const float down=std::max(0.f,way*slope)/std::hypot(1.f,slope),load=Gravity/std::hypot(1.f,slope)+std::max(0.f,aside)*down+car.lift*speed*speed;
         return clamp((hold-aside)/(1.f+hold*down/load),-hold,2.f*hold);
     }
     // Square of the speed some metres before a point that is passed at speed2.
@@ -1689,7 +1690,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const float next=rival.offset+(lean*speed+drawn)*dt;
     const float offset=clamp(next,std::min(touchLeft,rival.offset),std::max(touchRight,rival.offset));
     // Whoever crosses against the drift of the line gets further along the course at the same speed, and whoever crosses with it less far.
-    const float advance=straight-grip.wet*cross(unit(axis.tangent.xy()),unit(chord))*(offset-rival.offset-drawn*dt)/run;
+    const float advance=straight-cross(unit(axis.tangent.xy()),unit(chord))*(offset-rival.offset-drawn*dt)/run;
     decision.speed=speed;
     decision.offset=offset+kept*(groove.offset(distance+advance)-groove.offset(distance+straight)); // move() takes the line at the same place.
     decision.station=advance;
@@ -1868,16 +1869,24 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
     e={course.route.line.data(),course.length(),s.model,rules,rain,grooveFor(course,s.bike)};
     std::vector<float> speeds(e.groove.points.size()),shares(speeds);
     const auto time=[&](const Groove& groove) {return lapSeconds(course,groove,s,rules,rain ? 1.f : 0.f,Race::Perfect,0,nullptr,false,&speeds,&shares);};
-    Groove next=e.groove;
-    float best=time(next);
-    for (int round=0;round<6;++round) {
-        next.hone(speeds,shares);
-        if (const float now=time(next);now<best) {best=now;e.groove=next;}
-        else {
-            for (std::size_t i=0;i<next.points.size();++i) next.points[i].offset=.5f*(next.points[i].offset+e.groove.points[i].offset);
-            next.settle();
-            time(next);
+    float fastest=1e9f;
+    // Only a race track has two ways round a turn: high, where the banking holds the most, and low, where it is short.
+    for (const bool low:{false,true}) {
+        if (low && (s.bike || !course.closed())) break;
+        Groove next=e.groove;
+        if (low) next.build(course,s.bike,true);
+        Groove kept=next;
+        float best=time(next);
+        for (int round=0;round<6;++round) {
+            next.hone(speeds,shares);
+            if (const float now=time(next);now<best) {best=now;kept=next;}
+            else {
+                for (std::size_t i=0;i<next.points.size();++i) next.points[i].offset=.5f*(next.points[i].offset+kept.points[i].offset);
+                next.settle();
+                time(next);
+            }
         }
+        if (best<fastest) {fastest=best;e.groove=kept;}
     }
     time(e.groove);
     e.groove.rate(speeds,s.maxSpeed);
