@@ -1666,11 +1666,22 @@ void Rig::followWreck(const Vehicle& v,const City& city,bool begin,float dt) {
             ++rank;
         }
         camLength=reach(followYaw,tilt);
-        height=v.p.z;
+        // With no room beside it, say below a deck, the lens stays where it was and turns after the car.
+        if (camLength<2.4f) camLength=0;
+        lens.roll=0;
+        lens.hideCar=false;
+        lens.shift={};
+    }
+    if (camLength<=0) {
+        const V3 look=focus-lens.p;
+        lens.yaw=heading(look.xy());
+        lens.pitch=std::atan2(look.z,len(look.xy()));
+        cut=false;
+        return;
     }
     followYaw+=side*.10f*dt; // A slow drift keeps the picture alive.
     const float free=reach(followYaw,tilt);
-    camLength=std::min(free,camLength+3.f*dt);
+    camLength=std::max(.3f,std::min(free,camLength+3.f*dt));
     const V3 out=toward(followYaw,tilt);
     lens={focus+out*camLength,heading(-out.xy()),-tilt,0,50};
     if (v.overboard) lens.p.z=std::max(lens.p.z,v.splashOrigin.z+1.2f);
