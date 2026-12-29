@@ -36,9 +36,11 @@ struct Paces {
         return std::exp(at->second);
     }
     float of(float wanted) {
-        if (seconds(Race::Perfect)>=wanted) return Race::Perfect;
-        if (seconds(.1f)<=wanted) return .1f;
         const float aim=std::log(wanted);
+        // Not by the seconds: rounding could leave nobody on one side of the time.
+        for (float end:{Race::Perfect,.1f}) seconds(end);
+        if (std::prev(known.end())->second>=aim) return Race::Perfect;
+        if (known.begin()->second<=aim) return .1f;
         for (int n=0;;++n) {
             const auto quick=std::ranges::find_if(known,[&](const auto& e) {return e.second<=aim;}),slow=std::prev(quick);
             const float pace=lerp(slow->first,quick->first,(slow->second-aim)/(slow->second-quick->second));
