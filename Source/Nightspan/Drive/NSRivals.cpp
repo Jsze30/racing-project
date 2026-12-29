@@ -959,10 +959,11 @@ V2 axleChord(const City& city,const Course& course,const Groove& groove,float s,
 }
 
 // How the drivers of a level go for another car: the seconds they leave everybody alone after it, how good the moment has to be,
-// from 0 to 1, and how much faster than the car in front they run into it, in m/s. Rookies never do.
+// from 0 to 1, how much faster than the car in front they run into it, in m/s, and how full the bottle has to be to pass somebody with it out of
+// their slipstream, 2 for those who never do. Rookies leave everybody alone.
 constexpr bool Feud=false; // Whether rivals also go for each other.
-struct Temper {float rest,moment,tap;};
-constexpr std::array<Temper,Race::levels.size()> tempers{{{0,1,0},{45,.3f,3},{36,.38f,3.5f},{29,.42f,4},{23,.44f,4.5f},{18,.46f,5},{15,.48f,5.5f},{12,.5f,6}}};
+struct Temper {float rest,moment,tap,bottle;};
+constexpr std::array<Temper,Race::levels.size()> tempers{{{0,1,0,2},{45,.3f,3,2},{36,.38f,3.5f,2},{29,.42f,4,.8f},{23,.44f,4.5f,.5f},{18,.46f,5,.3f},{15,.48f,5.5f,.12f},{12,.5f,6,.12f}}};
 
 // Predict the usable lane and following speed before moving anyone. A car
 // already alongside owns its strip of road until both bumpers have cleared.
@@ -1013,15 +1014,30 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     // Tires that hold a bend or a light car have less left to brake with, whoever is in front.
     const float held=std::min(1.f,v*v*grip.busy(v,curve(now,line,rival.offset),now.fall(rival.offset),now.crest));
     const float brakes=grip.stopping(v)*grip.weight(v,now.crest)*std::sqrt(std::max(.1f,1.f-held*held));
+    // The next driver in front, until we are clear of them. Behind them the air is calm. That counts near top speed, where the engine has little left to give.
+    struct {const Vehicle* car=nullptr;float gap=1e6f,speed=0,halves=0;} front;
+    const float bottle=tempers[level].bottle;
+    const auto sight=[&](const Vehicle& car,float where) {
+        float gap=where-distance;
+        if (course.circuit) gap=std::remainder(gap,course.length());
+        const float halves=.5f*(s.length+spec(car.model).length);
+        if (gap>-halves-2.f && gap<front.gap && gap<v+10.f && std::abs(car.p.z-rival.car.p.z)<6.f) front={&car,gap,len(car.velocity.xy()),halves};
+    };
+    if (bottle<=1.f && v>.75f*performance.maxSpeed && hazards.empty() && !finished && !launching && (!course.jump || rival.progress.launched)) {
+        if (game.race.player.finish<=0) sight(game.player,playerAt);
+        for (const auto& other:game.race.rivals) if (&other!=&rival && other.racing() && other.progress.finish<=0) sight(other.car,other.progress.distance);
+    }
     const bool worth=worthNitro(now,std::max(0,course.laps-1-int(rival.progress.splits.size())),rival.car.nitro,
                                 (course.length()*float(course.laps)-distance)/std::max(20.f,v),rival.car.burn>0);
     // Behind others the bottle fills by itself. What no longer fits in is lost, so then every good place will do.
-    const bool brimming=draft>0 && rival.car.nitro>(rival.car.burn>0 ? .6f : .8f) && now.lap<.6f*groove.around;
+    const bool brimming=(draft>0 || front.car) && rival.car.nitro>(rival.car.burn>0 ? .6f : .8f) && now.lap<.6f*groove.around;
     const bool charged=!finished && v>12.f && (wise ? (brimming || worth) && rival.car.nitro>(rival.car.burn>0 ? 0.f : NitroMinimum) :
                                                rival.car.nitro>(rival.car.burn>0 ? 0.f : .3f));
     const float rush=(wise ? .5f : 1.2f*care)*v/groove.step,gain=14.f*groove.step/std::max(1.f,v); // Cells in that time, and what each of them adds.
     if (charged) last+=int(std::min(float(Farthest),1.5f*rush));
+    if (front.car) last+=int(std::min(float(Farthest),3.f*v/groove.step));
     if (!course.circuit) last=std::min(last,int(groove.points.size())-1-cellHere);
+    float flat=front.car ? groove.step*float(last-first) : 0.f,steady=flat; // Metres until the next bend asks for the brakes, for somebody who goes flat out from here and at this speed.
     const float top2=limit2;
     const V2 chord=axleChord(*game.city,course,groove,distance,rival.offset,line,.5f*s.wheelbase);
     float lean=clamp(std::tan(wrapAngle(rival.car.yaw-heading(chord))),-1.5f,1.5f); // Sideways metres per metre ahead.
@@ -1039,9 +1055,46 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         bound=grip.carry(bent,fall,point.crest,share,i<last ? grip.before(bound,bent,fall,point.crest,metres,slowing) : top2);
         if (i==first) limit2=std::min(top2,lerp(bound,beyond,at-float(first)));
         if (const float faster=v+gain*float(i-first); i>first && float(i-first)<rush) runway&=bound>=std::min(top2,faster*faster);
+        if (const float faster=std::min(v+8.f*groove.step/std::max(1.f,v)*float(i-first),1.1f*performance.maxSpeed); front.car && i>first && bound<std::min(top2,faster*faster)) flat=groove.step*float(i-first);
+        if (front.car && i>first && bound<.94f*v*v) steady=groove.step*float(i-first);
         beyond=bound;
     }
     limit2=std::min(limit2,bound);
+    // Is the road long enough to get past somebody who goes on as now? In the wind beside them, with the speed from the tow, and with the bottle or without.
+    const auto gains=[&](float need,bool flame) {
+        thread_local Vehicle push;
+        push.yaw=0;push.burn=1;
+        constexpr float beat=.25f;
+        const float haste=clamp(front.car->ax,0.f,12.f);
+        float mine=v,theirs=front.speed,charge=rival.car.nitro,run=0;
+        for (int i=0;i<18;++i) {
+            float faster=grip.driven(pull(performance,rules,game.weather.wet,mine,skill),mine,0,0,0)-Gravity*axis.tangent.z;
+            if (flame) {
+                push.velocity={mine,0,0};
+                faster+=nitroPush(push,performance);
+                if ((charge-=beat/NitroSeconds)<0) return false;
+            }
+            const float next=mine+faster*beat;
+            theirs=std::max(theirs,std::min(performance.maxSpeed,theirs+haste*beat));
+            run+=.5f*(mine+next)*beat;
+            need-=(.5f*(mine+next)-theirs)*beat;
+            mine=next;
+            if (run+std::max(0.f,mine*mine-top2)/(1.8f*brakes)>flat) return false;
+            if (need<=0) return true;
+        }
+        return false;
+    };
+    bool tow=false,strike=false,flame=false; // Stay in the calm air, pull out and go past, and the bottle for it.
+    if (front.car) {
+        const float need=front.gap+front.halves+lerp(9.f,2.f,craft(game.race)); // The best see a chance that is just long enough.
+        const bool ready=rival.car.nitro>(rival.car.burn>0 ? .02f : bottle);
+        strike=gains(need,false);
+        if (!strike && ready) strike=flame=gains(need,true);
+        tow=steady>3.f*v; // Closer to the brakes go beside them, as anywhere else.
+        // About to lose the calm air: hold on with the bottle.
+        const float clear=front.gap-front.halves;
+        if (!strike && tow && ready && front.speed>v+.5f && clear+front.speed-v>22.f) flame=true;
+    }
     const float cruise=std::sqrt(limit2);
     const float parade=closed ? 32.f : 18.f; // A fast track needs room to slow down in front of those still racing.
     float target=finished ? std::min(cruise,parade) : cruise;
@@ -1220,6 +1273,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const bool hunting=rival.attack!=Attack::None;
     // Before a slow bend, whoever is ready for a tap closes up first.
     const float heel=able && !hunting && turn.pace<.67f*v && turn.brakes>0 ? .35f : 1.f;
+    const Vehicle* met=nullptr; // Whose car consider() looks at.
+    float wake=1e6f; // Where the calm air is, across the road.
     const auto consider=[&](float gap,float place,float otherSpeed,float length,float width,bool driver,bool stopped=false) {
         const float lateral=place-shift(gap),merged=clamp(place,-tight,tight)-shift(gap);
         const float reach=.5f*(s.length+length)+.75f+turnGap;
@@ -1273,7 +1328,11 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         if (dv>6.f) separation=std::min(separation,std::abs(lateral-resting));
         if (finished || launching || margin>=passGap || separation>=space+.22f) return;
         if (bend>.3f && lead>2.f && separation<.4f*space) return;
-        if (dv<.35f && (margin>.48f*v+4.f || cruise<otherSpeed-.5f)) return;
+        if (met && met==front.car && margin>1.5f && tow) {
+            // Who closes in fast stays in the tow for as long as they can still get clear of the bumper.
+            const float out=std::max(0.f,space-std::abs(lateral-rival.offset))/3.f+.35f;
+            if (!strike || (dv>2.f && margin-dv*out-(flame ? 3.5f*out*out : 0.f)>1.5f)) {wake=lateral;return;}
+        } else if (dv<.35f && (margin>.48f*v+4.f || cruise<otherSpeed-.5f)) return;
         passGap=margin;
         passStopped=stopped;
         // Keep the pack two abreast through junctions. A third line
@@ -1290,6 +1349,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     struct {float room=1e6f,place=0,width=0;} stander; // Someone right ahead who leaves only one side of the road open, and how close.
     const auto person=[&](const Vehicle& player,float where,const Hit& at) {
         const V3 delta=player.p-at.p;
+        met=&player;
         followed|=len2(delta)<100.f && gapTo(where)<0;
         const V2 forward=unit(at.tangent.xy());
         if (std::abs(delta.z+std::tan(at.bank)*cross(forward,delta.xy()))>=2.5f || std::abs(dot(forward,delta.xy()))>=12.f) return;
@@ -1338,6 +1398,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         if (hunting && &other.car==prey.car) continue;
         const Spec& shape=spec(other.car.model);
         const std::size_t known=company.size();
+        met=&other.car;
         consider(gapTo(other.progress.distance),other.offset,other.speed,shape.length,shape.width,false);
         if (company.size()>known) {
             int cell;
@@ -1355,6 +1416,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     if (canLeft && (!canRight || std::abs(passLeft-rival.offset)<std::abs(passRight-rival.offset)))
         goal=std::min(home,passLeft);
     else if (canRight) goal=std::max(home,passRight);
+    if (passGap>1e5f && wake<1e5f) goal=wake;
     if (std::max(left,low)<=std::min(rightEdge,high)) goal=clamp(goal,std::max(left,low),std::min(rightEdge,high));
     else goal=clamp(rival.offset,low,high);
     if (stretched<=0 && launching) goal=clamp(rival.offset,low,high);
@@ -1777,7 +1839,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     }
 
     // Forecast with the current flame, then apply the same button response as the player on this step.
-    const bool nitro=runway && !evading && target>=cruise && (v<cruise || limit2>=top2);
+    const bool nitro=!evading && ((runway && target>=cruise && (v<cruise || limit2>=top2)) || (flame && target>v+.5f));
     const float push=unboosted+burnNitro(rival.car,performance,nitro,dt);
     const float desired=std::min({target,clearance/dt,bumper/dt});
     const float speed=std::max(std::min(0.f,v),std::max(v-dt*std::min(brake,brakes),std::min(desired,v+dt*push)));
