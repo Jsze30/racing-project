@@ -2104,9 +2104,10 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
     thread_local std::array<Entry,3> entries;
     thread_local std::size_t oldest=0;
     if (course.jump) return grooveFor(course,s.bike);
+    if (!course.closed()) known=0; // On the streets everybody still drives the plain line.
     const Road road=wet>.5f ? Road::Wet : wet>0 ? Road::Damp : Road::Dry;
     for (const Entry& e:entries) if (e.source==course.route.line.data() && e.length==course.length() && e.model==s.model && e.road==road && e.known==known && e.rules==rules) return e.groove;
-    Groove found=known<1 ? honedFor(course,s,rules,wet) : grooveFor(course,s.bike);
+    Groove found=known<1 && course.closed() ? honedFor(course,s,rules,wet) : grooveFor(course,s.bike);
     std::vector<float> speeds(found.points.size()),shares(speeds);
     const auto time=[&](const Groove& groove) {return lapSeconds(course,groove,s,rules,road==Road::Wet ? 1.f : 0.f,Race::Perfect,0,nullptr,false,&speeds,&shares);};
     if (known<1) {
