@@ -94,7 +94,7 @@ float regained(const Vehicle& v,float most) {return v.rider.off() ? std::min(mos
 
 // Back from a wreck. In a race at least this much of the bottle is full, for a way back to the others that takes skill.
 // It has to be worth less time than the wreck costs, or drivers with an empty one would crash on purpose.
-constexpr float Refill=.5f;
+constexpr float Refill=.3f;
 void goOn(const Race& race,Vehicle& v,const Wreck& wreck,float most) {
     goOn(v,wreck,most);
     if (!race.tag()) v.nitro=std::max(v.nitro,Refill);
