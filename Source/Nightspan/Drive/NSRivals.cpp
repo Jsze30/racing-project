@@ -584,8 +584,8 @@ struct Grip {
         if (!bike && inward==0) return std::max(.5f,level);
         const float bite=level/(Gravity+car.lift*speed*speed);
         const float banked=bankedCorner(bite,inward,level-bite*Gravity);
-        // Measured in the turns of the Speedway, this is what is left there of the formulas. Cars come closest at 185 mph.
-        const float off=(speed-83.f)/22.f,steep=bike ? .36f : std::max(.8f,.88f-.08f*off*off);
+        // Measured in the turns of the Speedway, this is what is left there of the formulas. Fast cars come closest.
+        const float steep=bike ? .36f : lerp(.8f,.91f,smooth(55.f,90.f,speed));
         const float real=lerp(1.f,steep,sat(inward/speedway::Oval::turnSlope));
         return std::max(.5f,real*(bike ? banked : bankedLock(level,banked,inward,speed)));
     }
@@ -601,7 +601,7 @@ struct Grip {
     float carry(float bend,float slope,float share,float bound2) const {
         const float inward=std::copysign(slope,slope*bend);
         // A long steep turn is easy to hold, so every driver gets closer to the limit there than in a street corner.
-        share=lerp(share,std::min(.93f,std::sqrt(share)),smooth(.06f,.3f,inward));
+        share=lerp(share,std::sqrt(share),smooth(.06f,.3f,inward));
         if (bike) {
             const float radius=1.f/std::max(.0001f,std::abs(bend));
             float speed2=held(20.f,inward,share)*radius;
