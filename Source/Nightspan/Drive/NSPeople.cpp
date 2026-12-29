@@ -215,7 +215,7 @@ Rider::Pose Astray::pose(float ahead) const {
         x[i].z=std::max(x[i].z,std::min({a.z,b.z,rises.origin.z+dot(slope,(x[i]-rises.origin).xy())+.05f}));
     }
     const Pose sound=fitted(x,bones);
-    if (t<.5f) for (std::size_t i=0;i<x.size();++i) x[i]=lerp(x[i],sound[i],2*t);
+    if (t<.12f) for (std::size_t i=0;i<x.size();++i) x[i]=lerp(x[i],sound[i],t/.12f);
     else x=sound;
     return x;
 }
@@ -461,12 +461,25 @@ void Game::meetPeople(float dt) {
                 v->impact=std::max(v->impact,.6f*sat(len(change)/1.5f));
             }
             a.stays=a.stays || a.body.struck>Astray::Stays || a.body.landed>11 || a.body.at[Head].z<a.body.floor-.5f;
-            if (a.body.rest>.5f || a.body.time>25) {
+            float quick=0;
+            for (V3 u:a.body.velocity) quick=std::max(quick,len2(u));
+            if ((a.body.rest>.5f && quick<.12f) || a.body.rest>2.5f || a.body.time>25) {
+                const V3 middle=(a.body.at[HipL]+a.body.at[HipR]+a.body.at[ShoulderL]+a.body.at[ShoulderR])*.25f;
+                const bool high=middle.z>a.body.floor+.55f;
+                if (high && !close.empty() && a.body.time<25) {
+                    // On top of a vehicle. They roll off over the nearer side.
+                    const Shell* below=&close.front();
+                    for (const Shell& s:close) if (len2(s.at.origin-middle)<len2(below->at.origin-middle)) below=&s;
+                    const V3 l=inside(below->at,middle);
+                    const bool ahead=l.x>.55f*below->shape->half.x;
+                    const V3 off=(ahead ? below->at.x : below->at.y*std::copysign(1.f,l.y))*1.6f+Up*.5f;
+                    for (std::size_t i=0;i<a.body.velocity.size();++i) a.body.velocity[i]+=off*(1+.5f*dot(a.body.at[i]-middle,Up));
+                    a.body.rest=0;
+                    continue;
+                }
                 a.asleep=true;
                 a.body.velocity.fill({});
-                // On top of something they stay as well.
-                const V3 middle=(a.body.at[HipL]+a.body.at[HipR]+a.body.at[ShoulderL]+a.body.at[ShoulderR])*.25f;
-                a.stays=a.stays || middle.z>a.body.floor+.75f || waterAt(middle.xy());
+                a.stays=a.stays || high || waterAt(middle.xy());
                 Rng rng{a.who.id};
                 a.wait=lerp(.5f,4.5f,sat(a.body.struck/Astray::Stays))+rng.range(0,.8f);
             }
