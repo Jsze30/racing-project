@@ -587,7 +587,9 @@ struct Grip {
     const CarLimits& car;
     bool bike;
     float ease=0;
-    Grip(const Spec& s,const Handling& handling,float wet,float skill,bool rough=false) : car(limitsOf(s,handling,wet,rough)),bike(s.bike) {
+    float wet,air,drive; // Water on the road, drag per squared speed, and traction for each m/s² that presses the tires on the road.
+    Grip(const Spec& s,const Handling& handling,float water,float skill,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
+        wet(water),air(.61f*s.drag/s.mass),drive(driveLimit(s,handling,0,water)/Gravity) {
         ease=lerp(12.f,42.f,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
     }
     float stopping(float speed) const {return car.stopping(speed);}
@@ -608,14 +610,30 @@ struct Grip {
     float busy(float speed,float bend,float slope,float crest) const {return bend==0 ? 0 : std::abs(bend)/held(speed,std::copysign(slope,slope*bend),1.f,crest);}
     // What a bend leaves of the push of the engine, m/s². Measured on a level pad and in the turns of the Speedway.
     float driven(float push,float speed,float bend,float slope,float crest) const {
-        if (push>0) push*=weight(speed,crest);
+        const float left=weight(speed,crest);
+        if (push>0) push*=left;
         if (bend==0) return push;
-        const float aside=speed*speed*std::abs(bend),used=std::min(1.f,speed*speed*busy(speed,bend,slope,crest));
+        const float speed2=speed*speed,aside=speed2*std::abs(bend),used=std::min(1.f,speed2*busy(speed,bend,slope,crest));
         // The rear tire of a leaning bike takes only so much, however strong the engine. The turn itself costs it nothing.
         if (bike) return lerp(push,std::min(push,4.5f+230.f/std::max(10.f,speed)),smooth(.28f,.5f,used));
         // A bank helps to turn, not to pull. Near the limit the tires scrub off speed as well, and more of it in a steep turn at full speed.
-        const float level=std::min(1.f,aside/(car.turning(speed)*weight(speed,crest)));
-        return (push>0 ? push*std::sqrt(1.f-level*level) : push)-lerp(.1f,.22f,sat(std::abs(slope)/.3f)*smooth(70.f,90.f,speed))*aside*used*used*used*used;
+        const float level=std::min(1.f,aside/(car.turning(speed)*left));
+        const float dry=(push>0 ? push*std::sqrt(1.f-level*level) : push)-lerp(.1f,.22f,sat(std::abs(slope)/.3f)*smooth(70.f,90.f,speed))*aside*used*used*used*used;
+        if (wet<=0) return dry;
+        // On a wet road that takes away far too much on a bank. As in integrateVehicle: the closer the tires are to what they hold on the level,
+        // the less gas they get, the driven ones share their grip with the turn, and all of them scrub off a little speed.
+        const float inward=std::copysign(slope,slope*bend),load=Gravity+car.lift*speed2,force=std::max(0.f,push+air*speed2);
+        const float pressed=std::max(.3f,1.f+((Gravity+aside*inward)/std::hypot(1.f,inward)-Gravity)/load),share=aside/(car.turning(speed)*std::pow(pressed,LoadFade));
+        const float engine=force*(1.f-.8f*smooth(.55f,.95f,lerp(.96f,.91f,smooth(25.f,60.f,speed))*share)),taken=std::min(.965f,used);
+        const float soaked=std::min(engine,std::max(force,drive*load)*left*std::sqrt(1.f-taken*taken))-air*speed2-aside*(.015f+.04f*used*used*used*used);
+        return lerp(dry,soaked,wet);
+    }
+    // What a signed bend leaves for crossing the road, to the right for 1 and to the left for -1. Below 0 for who is too fast for it and runs wide.
+    float spare(float way,float speed,float bend,float slope,float crest) const {
+        const float aside=way*speed*speed*bend,hold=held(speed,std::abs(slope)<.06f ? 0.f : std::copysign(slope,slope*bend),1.f,crest);
+        // Whoever pushes down a bank takes weight off the tires.
+        const float down=std::max(0.f,way*slope)/std::hypot(1.f,slope),load=Gravity/std::hypot(1.f,slope)+std::max(0.f,aside)*down+car.lift*speed*speed;
+        return clamp((hold-aside)/(1.f+hold*down/load),-hold,2.f*hold);
     }
     // Square of the speed some metres before a point that is passed at speed2.
     // Tires still busy with the bend have less left to brake with.
@@ -1250,9 +1268,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     };
     // Whoever crosses the road in a bend has only the grip that the bend leaves, positive to the right. Too fast for the bend, they run wide.
     const auto spare=[&](const Groove::Point& at,float place,float weight,float pace,float way) {
-        const float bend=curve(at,weight,place),fall=at.fall(place);
-        const float hold=grip.held(pace,std::abs(fall)<.06f ? 0.f : std::copysign(fall,fall*bend),1.f,at.crest);
-        return clamp(hold-way*pace*pace*bend,-hold,2.f*hold);
+        return grip.spare(way,pace,curve(at,weight,place),at.fall(place),at.crest);
     };
     // So they cross no faster than they can stop again, with the least that is left for it on the way there.
     const auto veer=[&](float lean,float away,float pace,const Groove::Point& at,float place,float weight,bool hurry,float time,float least=1e6f) {
