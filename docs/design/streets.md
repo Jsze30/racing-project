@@ -152,7 +152,8 @@ Give every shop its own quiet cloth, height and depth, keep stripes for the exce
 In Helix run a thin light along the stone of every bed and plant a second row on deep forecourts, because the wide campus is dark at night.
 Leave about every fourth stretch empty, because a busy one only shows next to a calm one.
 Draw what is thinner than a finger or hidden behind something, such as chair legs, spokes and cups, through `fine()`, which shows it only within 60 m of the eye.
-Use nothing solid here, not even a trunk: a car knocks over or rolls over all of it, no gap can trap it and the barricades of a race stay where they were.
+Use nothing solid here but the trunks of the trees, at least 3 m from the asphalt: a car knocks over or rolls over all the rest.
+A tree never breaks or falls, so leave one out where its trunk would shut the way behind it, and lay the barricades of a race as if no street tree stood there.
 
 ## People on the walks
 
