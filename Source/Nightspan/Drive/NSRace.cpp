@@ -1114,6 +1114,9 @@ void Game::raceStep(float dt) {
         if (!home || race.cut.total<=0) arrive(*this,c,clock+race.cut.total);
         race.missedTime=0;
         race.offCourse=false;
+    } else if (player.wreck.out()) { // Its place in the race waits where it crashed.
+        race.missedTime=0;
+        race.offCourse=false;
     } else {
         float distance;
         const float station=projectDriver(c,player.p,std::min(last,driver.distance-lapStart)-45.f,next+25.f,distance,flight);
@@ -1124,7 +1127,7 @@ void Game::raceStep(float dt) {
         race.offCourse=race.missedTime>.35f;
         if (!missed) driver.distance=lapStart+std::min(station,next-.001f);
     }
-    if (race.cut.home<=0) watchCuts(*this,c,dt);
+    if (race.cut.home<=0 && !player.wreck.out()) watchCuts(*this,c,dt);
     rank(race);
     raceMoments(dt);
 }

@@ -233,6 +233,10 @@ Show the abilities of the selected vehicle in the same strip as the setup of a r
 Cancel a reset hold on release or entry to a menu.
 Recovery looks for a clear lane on the current road, then a connecting road on the same deck, with West Quay Garage as the fallback.
 It clears dents, scrapes, wheel damage and power loss.
+In a race or Chase a vehicle is either as new or wrecked, by the one rule and the times in `Wreck` of [NSVehicle.h](../../Source/Nightspan/Drive/NSVehicle.h), the same for the player, friends and computer drivers.
+Measure a crash by the speed it takes, not by the speed driven, and leave out scrapes and whatever breaks loose.
+Show the player's own wreck slower than it happens from a recording, and never slow the race down for it.
+Put the vehicle back a little before the crash, never past a gate or ahead, and let it flash until it stands clear of every other one.
 Use Repair vehicle in free drive to clear the same damage without changing position or speed.
 A race or Chase has no repair for cars and motorcycles: no setting, no effect of the input, and no button or hint.
 

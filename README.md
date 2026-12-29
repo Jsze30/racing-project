@@ -969,7 +969,12 @@ Each new fire starts its own countdown.
 A burnt-out wreck stays black until you repair it, which also restores its power.
 
 A car that slides sideways into a curb tips over the held wheels, and a fast one rolls over.
-In a race or Chase, damage to your car or bike is cosmetic, and you cannot repair it there.
+In a race or Chase it is all or nothing, for you, your friends and the opponents alike.
+Small hits cost speed and leave marks, but your car or bike drives on as new.
+A crash that takes more than 50 km/h from it wrecks it, and so do a roll, a fall from a deck, the water, a rider thrown off, or a shove by another racer sideways into a curb.
+Scraping along a wall never does, and neither does anything that a car can knock over.
+You see your wreck in slow motion while the race goes on, and after two seconds you are back on the road just before that place, rolling and as good as new.
+For the next two seconds you flash: nobody can hit you, and you hit nobody.
 A crash that takes more than 70 km/h from a motorcycle throws its rider off.
 After a lighter touch, a hard landing or a hasty change of direction it only wobbles and loses some speed.
 They get back on within three seconds, or at once when you hold Backspace or pull the gas again.

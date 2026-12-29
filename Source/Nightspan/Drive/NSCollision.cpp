@@ -460,6 +460,7 @@ bool wreckStep(Vehicle& v, float place, bool crowded, float dt) {
         w.time = w.shield = 0;
         w.place = place;
         ++w.count;
+        if (spec(v.model).bike && !v.freeMotion() && !v.overboard) startTumble(v); // Nobody stays on a motorcycle in that.
         return false;
     }
     w.blow = std::max(0.f, w.blow - 105.f * dt); // Leaning on something for long never adds up to a crash.
