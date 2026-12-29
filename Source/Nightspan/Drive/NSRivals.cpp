@@ -65,6 +65,7 @@ struct Groove {
         float slope; // Cross fall, positive where the road falls to the right.
         bool oval; // The lower half of its banking is round.
         float crest=0; // How sharply the road falls away here, 1/m. That takes weight off the wheels.
+        float pace=0; // Speed on this line at the limit, m/s. Zero where nobody has worked it out.
         float rest=1e6f,lap=1e6f; // Seconds of this lap from here on, and of a whole one, in which nitro gains more than it does here.
         float fall(float at) const {return oval ? speedway::incline(slope,std::max(at,low)) : slope;} // Nobody leaves the road at its foot.
     };
@@ -184,7 +185,10 @@ struct Groove {
         }
         // The best places first. Those still to come in this lap are the ones already counted further along.
         std::vector<int> order(n);
-        for (int i=0;i<=n;++i) worth[i]=speed[i]*left[i];
+        for (int i=0;i<=n;++i) {
+            points[i].pace=speed[i];
+            worth[i]=speed[i]*left[i];
+        }
         std::iota(order.begin(),order.end(),0);
         std::ranges::sort(order,std::greater{},[&](int i) {return worth[i];});
         std::vector<float> counted(n+1);
@@ -1092,7 +1096,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     struct Racer {float gap,place,speed,length,width,body,slide=0;const Step* step=nullptr;}; // Body: how near our middle may come to theirs.
     thread_local std::vector<Racer> company;
     company.clear();
-    const auto consider=[&](float gap,float place,float otherSpeed,float length,float width,bool driver,bool stopped=false) {
+    const auto consider=[&](float gap,float place,float otherSpeed,float length,float width,bool driver,bool stopped=false,bool turnsIn=false) {
         const float lateral=place-shift(gap),merged=clamp(place,-tight,tight)-shift(gap);
         const float reach=.5f*(s.length+length)+.75f+turnGap;
         const float space=.5f*(s.width+width)+(s.bike ? (driver ? .9f : 1.35f) : .46f);
@@ -1129,6 +1133,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             blocks.push_back({lateral-space,lateral+space,std::max(0.f,margin)/std::max(1.f,dv),false});
         // Follow a car that has to move over ahead of a narrow street.
         if (margin>0) separation=lets ? 0.f : std::min(separation,std::abs(merged-rival.offset));
+        if (turnsIn) separation=0;
         if (gap<=0 || margin>std::max(12.f,.4f*v+std::max(stopping,2.f*dv))) return;
         if (separation<space-.08f) {
             const float free=std::max(0.f,margin),slack=std::max(0.f,margin-2.f*smooth(2.5f,0.f,lead));
@@ -1193,8 +1198,21 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             const float free=gap-.5f*(s.length+along*shape.length+sideways*shape.width);
             if (gap>0 && free<stander.room) stander={free,lateral,contact};
         } else {
+            // A person takes the line through a bend, and sees nobody who isn't level with them when they turn in. Can we be?
+            bool turnsIn=false;
+            const float extent=along*shape.length+sideways*shape.width,near=.5f*(s.length+extent)+.75f+turnGap,needed=contact+(s.bike ? .9f : .46f);
+            const auto limitAt=[&](float metres) {int i;groove.cell(distance+metres,i);const float most=groove.points[groove.index(i)].pace;return most>0 ? most : 1e3f;};
+            float mine=0,his=gap,ours=v,theirs=dot(forward,player.velocity.xy()),corner=theirs;
+            for (float metres=0;metres<60.f;metres+=groove.step) corner=std::min(corner,limitAt(gap+metres));
+            if (!stopped && gap>0 && theirs>2.f && theirs<v+1.f) for (float time=0;time<3.f && his>mine && !turnsIn;time+=.1f) {
+                turnsIn=his-mine<near && std::abs(lateral+groove.offset(distance+his)-groove.offset(distance+gap)-rival.offset-shift(mine))<needed;
+                mine+=.1f*ours;
+                his+=.1f*theirs;
+                ours=std::min(ours,.95f*limitAt(mine));
+                theirs=std::min(std::max(corner,theirs+.1f*std::min(0.f,player.ax)),limitAt(his));
+            }
             const std::size_t known=company.size();
-            consider(gap,lateral,dot(forward,player.velocity.xy()),along*shape.length+sideways*shape.width,width,true,stopped);
+            consider(gap,lateral,dot(forward,player.velocity.xy()),extent,width,true,stopped,turnsIn);
             if (company.size()>known) company.back().slide=cross(forward,player.velocity.xy());
         }
     };
