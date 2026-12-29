@@ -1192,7 +1192,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             if (going) {
                 prey=seen;
                 rival.attacking+=dt;
-                const bool hit=rival.touched && rival.attacking>.1f;
+                const bool hit=rival.car.wreck.by==who && rival.car.wreck.touched<rival.attacking;
                 if (rival.attacking>2.5f || hold<1.f ||
                     (rival.attack==Attack::Close && (seen.gap>-.8f*seen.halves || bumper>14.f || (rival.attacking>.6f && closing<-1.f) || hit)) ||
                     (rival.attack==Attack::Lean && (std::abs(seen.gap)>1.1f*seen.halves || apart>seen.widths+3.8f || (hit && rival.attacking>1.f))) ||
