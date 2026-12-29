@@ -960,6 +960,7 @@ V2 axleChord(const City& city,const Course& course,const Groove& groove,float s,
 
 // How the drivers of a level go for another car: the seconds they leave everybody alone after it, how good the moment has to be,
 // from 0 to 1, and how much faster than the car in front they run into it, in m/s. Rookies never do.
+constexpr bool Feud=false; // Whether rivals also go for each other.
 struct Temper {float rest,moment,tap;};
 constexpr std::array<Temper,Race::levels.size()> tempers{{{0,1,0},{45,.3f,2},{36,.4f,2.5f},{29,.45f,3},{23,.5f,3.5f},{18,.53f,4},{15,.56f,4.5f},{12,.6f,5}}};
 
@@ -1178,7 +1179,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         }
         const bool going=rival.attack!=Attack::None;
         float best=temper.moment;
-        for (int who=Race::Rival::Player;who<int(game.race.rivals.size());++who) {
+        for (int who=Race::Rival::Player;who<(Feud ? int(game.race.rivals.size()) : 0);++who) {
             if (going && who!=rival.target) continue;
             const Prey seen=look(who);
             if (!seen.car) continue;
