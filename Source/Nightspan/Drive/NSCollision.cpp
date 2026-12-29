@@ -398,7 +398,7 @@ static void loadSuspension(Vehicle& v, const Spec& s, const Contact& hit, V2 del
     // A hard one turns the car over the wheels on that side, which lifts the others off the road. A crash of many blows
     // lifts it once, and never further than it turns. Otherwise it would rise level when two of them turn it opposite ways.
     const auto over = [&](float pitching, float rolling) { return .5f * (s.wheelbase * std::abs(pitching) + s.track * std::abs(rolling)); };
-    const float lift = over(kick.x, kick.y) * smooth(8.f, 19.f, len(delta));
+    const float lift = over(kick.x, kick.y) * smooth(8.f, 19.f, len(delta)) * smooth(.35f, .1f, v.heave); // In the air nothing holds those wheels down.
     v.heaveRate = std::max(v.heaveRate, std::min({v.heaveRate + lift, over(v.pitchRate, v.rollRate), over(1.3f, 1.3f)}));
 }
 
@@ -471,7 +471,8 @@ bool wreckStep(Vehicle& v, float place, bool crowded, float dt) {
         if (spec(v.model).bike && !v.freeMotion() && !v.overboard) startTumble(v); // Nobody stays on a motorcycle in that.
         return false;
     }
-    w.blow = std::max(0.f, w.blow - 105.f * dt); // Leaning on something for long never adds up to a crash.
+    // Leaning on something for long never adds up to a crash, and what it hits while it flashes never counts, not even right after.
+    w.blow = w.shielded() ? 0.f : std::max(0.f, w.blow - 105.f * dt);
     w.shield = std::max(crowded && w.shield > 0 ? dt : 0.f, w.shield - dt);
     return false;
 }
