@@ -450,19 +450,24 @@ float nerve(float pace) {
     return std::min({.3f+.57f*pace,.91f+.06f*pace,1.f});
 }
 
-// Top speed a driver dares. In the streets it falls with the nerve as much as the speed in a corner does. A race track is wide and empty, there even beginners stay on the gas for most of it.
+// Top speed a driver dares. In the streets it falls with the nerve as much as the speed in a corner does. A race track is wide and empty, there even beginners stay on the gas for most of it, only the slowest lift on the long bends.
 float daring(bool track,const Spec& s,float skill) {
-    return s.maxSpeed*(track ? 1.f-.25f*std::pow(1.f-skill,2.5f) : std::sqrt(skill));
+    return s.maxSpeed*(track ? 1.f-.25f*std::pow(1.f-skill,2.5f)-.025f*smooth(.55f,.46f,skill) : std::sqrt(skill));
 }
 
-// Share of the brakes that a driver uses before a bend, and of the grip in it. On a race track everybody dares most of the brakes and the slow ones lose their time in the bend,
-// or they would coast there from far away, and whoever drives the same lap in another way would run into them.
-float braking(bool track,float skill) {
-    return .97f*(track ? lerp(.7f,1.f,skill) : skill);
+// 1 for whoever brakes late and then loses their time in the bend, 0 for whoever is a little slower everywhere. On a race track the lower levels are of the first kind,
+// or they would coast to a bend from far away, and whoever drives the same lap in another way would run into them. From Sport on everybody is of the second.
+float abruptness(bool track,float skill) {
+    return track ? 1.f-smooth(.6f,.74f,skill) : 0.f;
 }
-constexpr float Slow=1.8f;
-float cornering(bool track,float skill) {
-    return .98f*std::pow(skill,track ? Slow : 1.f);
+
+// Share of the brakes that a driver uses before a bend, and of the grip in it.
+float braking(float abrupt,float skill) {
+    return .97f*lerp(skill,lerp(.7f,1.f,skill),abrupt);
+}
+float slowness(float abrupt) {return 1.f+.8f*abrupt;}
+float cornering(float abrupt,float skill) {
+    return .98f*std::pow(skill,slowness(abrupt));
 }
 
 // Seconds by which a driver brakes too early.
@@ -652,17 +657,15 @@ struct Grip {
     bool bike;
     float ease=0; // Hardest braking before a bend.
     float calm=0,soft=1; // In a steep turn the slow ones dare less, at most this much, and a share of what the car can do.
-    float slow=1; // See cornering().
+    float slow=1; // See slowness().
     float air,drive; // Drag per squared speed, and traction for each m/s² that presses the tires on the road.
     float bold=1; // 1 for whoever uses all of the gas that a turn leaves, 0 for whoever lifts there.
-    Grip(const Spec& s,const Handling& handling,float water,float skill,bool track,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
+    Grip(const Spec& s,const Handling& handling,float water,float skill,float abrupt,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
         air(car.air),drive(driveLimit(s,handling,0,water)/Gravity) {
-        ease=calm=lerp(12.f,42.f,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
-        if (!track) return;
-        ease=lerp(20.f,42.f,smooth(.35f,.9f,skill));
-        calm=lerp(20.f,42.f,smooth(.7f,1.f,skill));
-        soft=skill/lerp(.7f,1.f,skill);
-        slow=Slow;
+        calm=lerp(lerp(12.f,20.f,abrupt),42.f,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
+        ease=lerp(calm,lerp(20.f,42.f,smooth(.35f,.9f,skill)),abrupt);
+        soft=lerp(1.f,skill/lerp(.7f,1.f,skill),abrupt);
+        slow=slowness(abrupt);
     }
     float stopping(float speed) const {return car.stopping(speed);}
     float brakes(float able,float slope) const {return lerp(std::min(ease,able),soft*std::min({calm,ease,able}),smooth(.03f,.1f,std::abs(slope)));}
@@ -1053,11 +1056,12 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const auto shift=[&](float gap) {return line*(groove.offset(distance+gap)-lineHere);};
     // Look far enough ahead to brake for every bend within stopping range.
     // Racing leaves a little in hand. The hardest stop is kept for traffic.
-    Grip grip(performance,rules,game.weather.wet,skill,closed);
+    const float abrupt=abruptness(closed,talent);
+    Grip grip(performance,rules,game.weather.wet,skill,abrupt);
     grip.bold=boldness(game.race.skill);
     // With street cars before the corner, brake early enough to drop in behind one.
     for (const Hazard& car:hazards) if (car.gap>0 && car.gap<v*v/24.f) grip.ease=std::min(grip.ease,18.f);
-    const float share=cornering(closed,talent)*lifted,slowing=braking(closed,talent)*lifted;
+    const float share=cornering(abrupt,talent)*lifted,slowing=braking(abrupt,talent)*lifted;
     const float hardest=std::min(15.f,.94f*grip.stopping(.6f*v)),firm=.87f*hardest;
     const float racing=slowing*std::min({grip.ease,grip.stopping(v),grip.stopping(.5f*v)}); // As for a bend, and no harder than the car still can when it is slower.
     const float dodge=.6f*cornerLimit(performance,rules,v,game.weather.wet,0);
@@ -2075,8 +2079,8 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
 float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const Handling& handling,float wet,float pace,float grid,
                  std::vector<float>* clock,bool rough,std::vector<float>* speeds=nullptr,std::vector<float>* shares=nullptr,float bold=1,const Hand& hand={},bool track=false) {
     track|=course.closed();
-    const float wide=track ? 1.f : commitment(course,pace),line=wide*(1.f-hand.apex),skill=nerve(pace),share=cornering(track,skill),slowing=braking(track,skill);
-    Grip grip(s,handling,wet,skill,track,rough);
+    const float wide=track ? 1.f : commitment(course,pace),line=wide*(1.f-hand.apex),skill=nerve(pace),abrupt=abruptness(track,skill),share=cornering(abrupt,skill),slowing=braking(abrupt,skill);
+    Grip grip(s,handling,wet,skill,abrupt,rough);
     grip.bold=bold;
     const float top=daring(track,s,skill),most=1.2f*s.maxSpeed,top2=most*most; // Only nitro goes beyond the first.
     float slowest=1e6f;
