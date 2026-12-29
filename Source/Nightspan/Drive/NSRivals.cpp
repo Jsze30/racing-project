@@ -411,8 +411,12 @@ float solitude(const Game& game,const Course& course,const Groove& groove,const 
         if (gap>200.f || std::abs(p.z-rival.car.p.z)>2.5f+.5f*aside) return;
         // Settle into a lane well before catching a slower car. One braking for the same corner a moment earlier isn't slower.
         // Whoever is in front keeps the line until somebody is about to come alongside.
-        const float dv=ahead>0 ? rival.speed-speed : speed-rival.speed;
-        const float closing=std::max(0.f,std::min(dv,dv+(ahead>0 ? car : rival.car).ax*gap/std::max(8.f,rival.speed)));
+        // Whoever is in the bend already isn't slower either: what counts is the speed that the one behind will have there.
+        const float dv=ahead>0 ? rival.speed-speed : speed-rival.speed,behind=ahead>0 ? rival.speed : speed;
+        const auto pace=[&](float at) {int i;groove.cell(at,i);return groove.points[std::size_t(i)].pace;};
+        const float first=pace(ahead>0 ? rival.progress.distance : distance),then=pace(ahead>0 ? distance : rival.progress.distance);
+        const float there=first>0 ? behind*std::min(1.f,then/first)-(ahead>0 ? speed : rival.speed) : dv;
+        const float closing=std::max(0.f,std::min({dv,there,dv+(ahead>0 ? car : rival.car).ax*gap/std::max(8.f,rival.speed)}));
         const float sure=craft(game.race);
         const float clear=(gap-.5f*(spec(rival.car.model).length+spec(car.model).length))*(ahead>0 ? 1.f : lerp(2.5f,8.f,sure));
         result=std::min(result,std::max(smooth(lerp(1.5f,.3f,sure)+1.2f*closing,lerp(8.f,2.f,sure)+2.5f*closing,clear),
@@ -959,6 +963,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     for (const Hazard& car:hazards) if (car.gap>0 && car.gap<v*v/24.f) grip.ease=std::min(grip.ease,18.f);
     const float share=.98f*skill,slowing=.97f*skill;
     const float hardest=std::min(15.f,.94f*grip.stopping(.6f*v)),firm=.87f*hardest;
+    const float racing=slowing*std::min({grip.ease,grip.stopping(v),grip.stopping(.5f*v)}); // As for a bend, and no harder than the car still can when it is slower.
     const float dodge=.6f*cornerLimit(performance,rules,v,game.weather.wet,0);
     // Nitro and calm air may carry the car beyond its own top speed. Afterwards it rolls out instead of braking.
     const float draft=slipstream(game,rival.car);
@@ -1127,7 +1132,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             if (!finished) side=rival.offset-lateral;
         }
         const float lead=std::max(0.f,otherSpeed);
-        const float slowdown=driver ? firm : std::max(firm,.5f*brakes); // Racers do not stop for nothing.
+        const float slowdown=std::max(firm,std::min(racing,brakes)); // Enough even if they brake to a standstill as hard as we can.
         const float stopping=std::max(0.f,v*v-lead*lead)/(2.f*slowdown);
         if (!hazards.empty() && gap>0 && margin<std::max(12.f,4.f*dv))
             blocks.push_back({lateral-space,lateral+space,std::max(0.f,margin)/std::max(1.f,dv),false});
