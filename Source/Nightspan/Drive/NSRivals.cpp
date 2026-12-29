@@ -585,7 +585,7 @@ struct Grip {
         const float bite=level/(Gravity+car.lift*speed*speed);
         const float banked=bankedCorner(bite,inward,level-bite*Gravity);
         // Measured in the turns of the Speedway, this is what is left there of the formulas. Fast cars come closest.
-        const float steep=bike ? .36f : lerp(.8f,.91f,smooth(55.f,90.f,speed));
+        const float steep=bike ? .36f : lerp(.8f,.91f,smooth(55.f,90.f,speed))+.04f*smooth(95.f,110.f,speed);
         const float real=lerp(1.f,steep,sat(inward/speedway::Oval::turnSlope));
         return std::max(.5f,real*(bike ? banked : bankedLock(level,banked,inward,speed)));
     }
@@ -595,8 +595,8 @@ struct Grip {
     float driven(float push,float speed,float bend,float slope) const {
         if (bend==0) return push;
         const float aside=speed*speed*std::abs(bend),used=std::min(1.f,speed*speed*busy(speed,bend,slope));
-        // The rear tire of a leaning bike takes a third of the drive. The turn itself costs it nothing.
-        if (bike) return push>0 ? push*lerp(1.f,.34f,smooth(.1f,.5f,used)) : push;
+        // The rear tire of a leaning bike takes only so much, however strong the engine. The turn itself costs it nothing.
+        if (bike) return lerp(push,std::min(push,4.5f+230.f/std::max(10.f,speed)),smooth(.28f,.5f,used));
         // A bank helps to turn, not to pull. Near the limit the tires scrub off speed as well.
         const float level=std::min(1.f,aside/car.turning(speed));
         return (push>0 ? push*std::sqrt(1.f-level*level) : push)-.1f*aside*used*used*used*used;
