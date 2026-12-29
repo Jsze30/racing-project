@@ -1465,6 +1465,7 @@ void Game::advance(float delta, Controls raw) {
                 continue;
             }
         }
+        if (!race.active) player.wreck={}; // The event can end while it lies there, with the room or for everybody.
         if (player.wreck.out()) {
             resetTime = 0;
             needResetRelease |= raw.reset; // It is on its way back already.

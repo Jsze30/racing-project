@@ -1721,7 +1721,7 @@ class StreamedScene final : public Scene {
         for (std::size_t i=0;i<friendPlanes.size() && i<visibleOpponents;++i)
             if (const auto& rival=game.race.rivals[i]; rival.out()==Mode::Plane && len2(rival.pilot.plane.p-eye.origin)<2500.f*2500.f)
                 game.drawPlaneWake(motion,rival.pilot,eye,1,daylight);
-        if (exterior && game.screen != Screen::Garage && !game.setup()) game.drawTireSmoke(motion.mesh,eye,detail,daylight);
+        if (showCar && !interior && game.screen != Screen::Garage && !game.setup()) game.drawTireSmoke(motion.mesh,eye,detail,daylight);
         if (game.screen==Screen::Drive && !away && !game.gridView()) airstream(motion.mesh,*city,car,eye,detail,daylight);
         if (raining)
             rainfall(motion.mesh,*city,car,eye,game.seconds,detail,game.weather.rain,daylight);
