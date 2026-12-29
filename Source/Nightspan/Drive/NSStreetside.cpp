@@ -402,7 +402,9 @@ void pallets(Geo g,unsigned seed,int detail) { // Goods in film on wood.
 
 constexpr V2 Passages[]{ // A trunk here would shut the only way behind it.
     {-1092.20f,452.51f},{-1342.50f,696.78f},{-1512.45f,1568.41f},{-1531.00f,263.16f},{-1624.73f,-948.23f},{-1823.00f,607.49f},
-    {-1891.52f,747.50f},{-1904.74f,747.50f},{-1918.43f,747.49f},{-907.51f,359.66f},{12.44f,1058.93f},{892.50f,-1726.18f}};
+    {-1891.52f,747.50f},{-1904.74f,747.50f},{-1918.43f,747.49f},{-907.51f,359.66f},{12.44f,1058.93f},{892.50f,-1726.18f},
+    {-907.50f,346.03f},{-907.50f,697.90f},{-1106.11f,452.51f},{-1258.98f,1027.50f},{-1618.19f,-948.23f},{-1836.22f,607.50f},
+    {-2858.59f,1273.90f},{907.50f,-1663.47f}};
 void streetTree(Geo g,const Species& kind,unsigned seed,int detail) {
     if (std::ranges::any_of(Passages,[&](V2 p) {return len2(p-g.frame.origin.xy())<.04f;})) return;
     Rng rng{mixBits(seed)};
