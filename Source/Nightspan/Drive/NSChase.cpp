@@ -512,14 +512,13 @@ float cornered(const Limits& limits,V2 in,V2 out,float room) {
 // Honest time to drive a route: full power between the corners, braking for each.
 // Open ground holds less, by this share. Also notes the time at every point.
 float journey(const Ground& ground,const Route& plan,float speed,const Limits& limits,float topSpeed,float soft,std::vector<float>* clock=nullptr) {
-    constexpr int Most=240;
     constexpr float Longest=60;
     struct Leg {float length,carried,hold;bool point;};
-    std::array<Leg,Most> legs;
+    std::vector<Leg> legs; // All the way there, or a way with more points in it looks shorter than it is.
     const auto& line=plan.line;
     const float top=topSpeed*topSpeed;
-    int n=0;
-    for (int i=0;i+1<int(line.size()) && n<Most;++i) {
+    legs.reserve(2*line.size());
+    for (int i=0;i+1<int(line.size());++i) {
         const V2 leg=(line[i+1]-line[i]).xy();
         float carried=top;
         if (i+2<int(line.size())) {
@@ -529,9 +528,10 @@ float journey(const Ground& ground,const Route& plan,float speed,const Limits& l
                                                                  off ? clamp((spot ? spot->room : 0.f)-1.5f,.5f,4.f) : 4.f));
         }
         const int parts=1+int(len(leg)/Longest);
-        for (int part=1;part<=parts && n<Most;++part)
-            legs[n++]={len(leg)/float(parts),part<parts ? top : carried,plan.roads[i]<0 ? Ground::share(ground.at(line[i+1].xy()),soft) : 1.f,part==parts};
+        for (int part=1;part<=parts;++part)
+            legs.push_back({len(leg)/float(parts),part<parts ? top : carried,plan.roads[i]<0 ? Ground::share(ground.at(line[i+1].xy()),soft) : 1.f,part==parts});
     }
+    const int n=int(legs.size());
     for (int i=n-1;i>0;--i) legs[i-1].carried=std::min(legs[i-1].carried,legs[i].carried+2*limits.braking*legs[i].hold*legs[i].length);
     float seconds=0,v=speed;
     if (clock) clock->assign(1,0.f);
