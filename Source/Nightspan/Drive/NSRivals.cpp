@@ -627,6 +627,11 @@ struct Grip {
         End high=at(bound2);
         if (high.left>=0) return bound2;
         End low=at(0);
+        // A steep bank holds better again beyond 200 mph. Come down from the top to the fastest speed that holds.
+        if (inward>.06f) for (float speed=std::sqrt(bound2)-5.f;speed>60.f && low.speed2==0;speed-=5.f) {
+            const End next=at(speed*speed);
+            (next.left>=0 ? low : high)=next;
+        }
         int stuck=0; // An end that stays for a second step counts half, or the other one would creep up to it.
         for (int i=0;i<10;++i) {
             const End next=at(lerp(low.speed2,high.speed2,low.left/(low.left-high.left)));
