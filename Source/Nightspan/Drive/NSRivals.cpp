@@ -448,9 +448,9 @@ float nerve(float pace) {
     return std::min({.3f+.57f*pace,.91f+.06f*pace,1.f});
 }
 
-// Top speed a driver dares. In the streets it falls with the nerve as much as the speed in a corner does. On a race track only beginners lift before that.
+// Top speed a driver dares. In the streets it falls with the nerve as much as the speed in a corner does. On a race track only beginners lift long before that.
 float daring(const Course& course,const Spec& s,float skill) {
-    return s.maxSpeed*(course.closed() ? lerp(.88f,1.f,smooth(.45f,.65f,skill)) : std::sqrt(skill));
+    return s.maxSpeed*(course.closed() ? std::pow(skill,.05f)*lerp(.88f,1.f,smooth(.45f,.65f,skill)) : std::sqrt(skill));
 }
 
 // Seconds by which a driver brakes too early.
