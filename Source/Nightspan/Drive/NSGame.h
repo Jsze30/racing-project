@@ -533,6 +533,7 @@ struct Race {
     static constexpr float Reward=30,Relief=45; // Seconds that a catch adds there, and until the next hunter joins.
     Traffic::Density traffic=Traffic::Density::Off, chaseTraffic=Traffic::Density::Off;
     bool closed=false; // The course is a race track of its own, which street traffic cannot enter.
+    float wet=0; // Of the road at the start. The opponents keep the line for it when the weather changes.
     Traffic::Density& density() {return tag() ? chaseTraffic : traffic;}
     Traffic::Density density() const {return tag() ? chaseTraffic : closed ? Traffic::Density::Off : traffic;}
     float limit()const{return craft ? craft->pursuit : !endless() ? 60.f*minutes[std::min(duration,Endless-1)] : mode==Mode::Chase ? 120+Reward*float(caught) : 1.e6f;}

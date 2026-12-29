@@ -783,6 +783,8 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     // The whole field plans against the same car it will drive with. Only
     // the body, line, reaction, grid position and skill vary by opponent.
     const Spec mine=race.performance();
+    race.wet=weather.wet;
+    if (!weather.fixed) for (float wet:{0.f,1.f}) limitsOf(mine,rules,wet); // So that nobody has to find them out when the rain comes.
     // From the first box. Those behind it need longer in step with the distance.
     Paces paces{[&](float pace) {return raceSeconds(c,mine,rules,weather.wet,pace,place(0));}};
     raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.

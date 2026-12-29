@@ -559,6 +559,7 @@ float CarLimits::stopping(float speed)const {return read(brakes,speed,Interval);
 float CarLimits::pulling(float speed)const {return read(gas,speed,Every);}
 
 const CarLimits& limitsOf(const Spec& s,const Handling& rules,float wet,bool rough) {
+    wet=std::round(20.f*wet)/20.f; // A road dries a little with every step.
     struct Entry {Model model;Handling rules;float wet;bool rough;CarLimits limits;};
     thread_local std::vector<std::unique_ptr<Entry>> known;
     for (const auto& e:known) if (e->model==s.model && e->wet==wet && e->rough==rough && e->rules==rules) return e->limits;
@@ -1830,7 +1831,7 @@ void advanceRivals(Game& game,float dt) {
     const Spec performance=race.performance();
     const Handling& rules=race.event ? race.rules : game.handling;
     const auto grooveOf=[&](const Race::Rival& rival)->const Groove& {
-        return honedFor(course,performance,rules,game.weather.wet,climbs(course,performance,rules,game.weather.wet,form(rival,course)));
+        return honedFor(course,performance,rules,race.wet,climbs(course,performance,rules,race.wet,form(rival,course)));
     };
     const Runout runout(*game.city,course);
     std::array<Step,Race::Field-1> steps{};
