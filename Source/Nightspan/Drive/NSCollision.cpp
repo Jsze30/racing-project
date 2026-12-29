@@ -1088,7 +1088,10 @@ void Traffic::resolveContacts(const City& city, Vehicle& player, V3 previous, fl
         // gain from a rear hit so it cannot launch the driver down the course.
         const V2 delta = body.velocity - car.velocity.xy();
         const float before=rival.speed;
-        rival.speed = std::max(0.f, before + std::min(Race::Rival::Shoved, dot(forward, delta)));
+        // More of a push to the side, or more of a spin, than tires can hold throws it off its line. From then on it slides, see regain().
+        if (!grid->tag() && !city.courses[grid->course].jump && (std::abs(cross(forward, delta)) > 2.5f || std::abs(body.spin - car.yawRate) > .6f))
+            rival.loose = std::max(rival.loose, dt);
+        rival.speed = std::max(0.f, before + (rival.loose > 0 ? dot(forward, delta) : std::min(Race::Rival::Shoved, dot(forward, delta))));
         if (before-rival.speed>9.f && rival.speed<1.5f)
             rival.blocked=std::max(rival.blocked,1.75f);
         car.p = car.freeMotion() ? V3{body.end.xy(),car.p.z} : body.end;

@@ -107,7 +107,7 @@ bool rejoin(Game& game,Race::Rival& r,const Spawn& spawn) {
     r.previous=r.car;
     r.speed=speed;
     r.remainder=0;
-    r.blocked=0;
+    r.blocked=r.loose=0;
     return true;
 }
 
@@ -402,7 +402,8 @@ float runOut(const Course& c,V3 p,float distance) {
 
 } // namespace
 
-float levelSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,int level); // In NSRivals.cpp.
+void regain(Game& game,Race::Rival& rival,float dt); // Both in NSRivals.cpp.
+float levelSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,int level);
 
 float Race::par(int skill,int place) {
     constexpr std::array<float,levels.size()> quickest{1.167f,1.112f,1.072f,1.038f,1.028f,1.019f,1.009f,1.f},spread{.06f,.05f,.04f,.03f,.025f,.02f,.015f,.01f};
@@ -994,9 +995,10 @@ void Game::raceStep(float dt) {
     race.quietest=std::min(race.quietest,race.density());
     for (auto& r:race.rivals) if (!r.remote()) r.previous=r.car;
     if (race.skill>Race::Off) advanceRivals(*this,dt);
-    for (auto& r:race.rivals) if (!r.remote() && r.here && (r.car.freeMotion() || r.car.overboard)) {
+    for (auto& r:race.rivals) if (!r.remote() && r.here && (r.car.freeMotion() || r.car.overboard || r.loose>0)) {
         if (adrift(*city,r.car)) enterWater(r.car);
-        if (r.car.overboard) {advanceOverboard(r.car,dt);continue;}
+        if (r.car.overboard) {r.loose=0;advanceOverboard(r.car,dt);continue;}
+        if (r.loose>0 && !r.car.freeMotion()) {regain(*this,r,dt);continue;}
         slideOn(*this,r,dt);
         auto& at=r.progress.distance;
         if (c.jump && r.progress.launched && !r.car.tumbling && !r.progress.next) {

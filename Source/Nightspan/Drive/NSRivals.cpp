@@ -1987,6 +1987,44 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
 
 } // namespace
 
+// A car that a hit has thrown off its line slides like the player's own. Its driver only brakes and steers against it,
+// and takes up the race again from wherever the car points along the road.
+void regain(Game& game,Race::Rival& rival,float dt) {
+    constexpr float Longest=4;
+    const City& city=*game.city;
+    const Course& course=city.courses[game.race.course];
+    Vehicle& car=rival.car;
+    const Spec& s=spec(car.model);
+    const V3 from=car.p;
+    Hit axis=axisAt(city,course,rival.progress.distance);
+    const auto away=[&](float aside) {return wrapAngle(heading(axis.tangent.xy())+aside-car.yaw);};
+    const float edge=.7f*room(axis,s),turn=away(clamp(.05f*(clamp(rival.offset,-edge,edge)-rival.offset),-.3f,.3f)),speed=car.speed();
+    Controls controls;
+    controls.steer=clamp(2.f*turn-.4f*car.yawRate,-1.f,1.f);
+    if (std::abs(speed)<4.f && std::abs(turn)>.3f) controls.throttle=.6f; // Come round.
+    else controls.brake=.7f;
+    integrateVehicle(car,controls,city,dt,game.weather.wet);
+    constrainVehicle(car,city,from,dt,&game.traffic.broken);
+    for (int i=0;i<3;++i) {
+        rival.progress.distance+=clamp(dot(unit(axis.tangent.xy()),(car.p-axis.p).xy()),-5.f,5.f);
+        axis=axisAt(city,course,rival.progress.distance);
+    }
+    const V2 along=unit(axis.tangent.xy());
+    rival.offset=cross(along,(car.p-axis.p).xy());
+    rival.speed=std::max(0.f,dot(along,car.velocity.xy()));
+    rival.remainder=0;
+    rival.loose+=dt;
+    if (car.freeMotion() || car.overboard) return;
+    const bool inside=std::abs(rival.offset)<axis.halfWidth && std::abs(car.p.z-axis.p.z)<3.f;
+    if (inside && rival.loose>.2f && std::abs(away(0))<.15f && std::abs(car.yawRate)<.6f && std::abs(cross(along,car.velocity.xy()))<1.5f) rival.loose=0;
+    else if (rival.loose>Longest) {
+        rival.loose=0;
+        if (inside && std::abs(away(0))<.5f) return;
+        rival.speed=0;
+        rival.blocked=3.f-.5f*dt; // recoverRival() puts it back on the road at once.
+    }
+}
+
 // How far left and right of the middle the computer drivers use the road there.
 V2 rivalRoom(const Course& course,bool bike,float distance) {
     const Groove& groove=grooveFor(course,bike);
@@ -2058,7 +2096,7 @@ void advanceRivals(Game& game,float dt) {
     for (const auto& rival:race.rivals)
         if (rival.remote() && rival.here && (rival.progress.finish>0 || !rival.racing())) parkCar(rival.car); // Home, or not in the race at all.
     const auto driving=[&](const Race::Rival& r) {
-        return r.here && !r.remote() && !r.car.freeMotion() && !r.car.overboard && race.elapsed>=r.reaction &&
+        return r.here && !r.remote() && !r.car.freeMotion() && !r.car.overboard && r.loose<=0 && race.elapsed>=r.reaction &&
             (!course.jump || r.progress.distance<course.jumpLip || r.progress.launched);
     };
     for (std::size_t i=0;i<race.rivals.size();++i) {
