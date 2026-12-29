@@ -79,7 +79,11 @@ They earn [nitro](#nitro) by the same rules as you.
 Rookies burn it at once, the best save it for the places where it gains the most.
 At [Sable Speedway](#skyport-and-sable-speedway) they fill it in the slipstream before they attack, and burn the last of it for the line.
 They use the oncoming lane to get past you or a slow car, and get themselves back on the road after a crash without skipping a checkpoint.
-A check marks each skill level you have won on a course, and the bar under its flag on the atlas fills up with them.
+The setup shows your best place on each skill level of a course.
+Every race you finish without friends adds a line to `Races.txt`, with your place and time, those of every rival and the conditions you raced in.
+A rival who is still driving when you leave the results has no time there.
+Find the file in `~/Library/Containers/com.racingproject.nightspan/Data/Library/Application Support/Epic/Nightspan/Saved/Records` and open it in any spreadsheet.
+It keeps your last 1,000 races, and the folder `Races` beside it has the path you drove in the last 20 on the road.
 Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
 On roads with a single lane each way, street cars only drive the way the race goes, and they stay off its one-lane ramps.
 On wider roads no two of them start side by side in your direction, so there is a way through.

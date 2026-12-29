@@ -2504,11 +2504,6 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
                 c.line(at+V2{1,-5},at+V2{6,0},2,chase);
                 c.line(at+V2{6,0},at+V2{1,5},2,chase);
             } else raceFlag(c,at,AtlasYellow,5);
-            // The bar below the flag fills up with the levels won there. Eight marks of their own would be thinner than a pixel.
-            if (const int won = game.records.beaten(game.mapCourses()[event.index]); won>=0) {
-                c.rect(at+V2{-4,3},{11,4},0x4b5662);
-                c.rect(at+V2{-4,3},{11.f*float(won+1)/float(Race::levels.size()),4},AtlasYellow);
-            }
         } else {
             const V2 forward = Jumps[event.index].direction, side = right(forward)*4;
             if (ring) {
@@ -3043,9 +3038,7 @@ void atlas(Canvas& c,const Game& game,bool stacked) {
             const auto face = event ? Typeface::Emphasis : Typeface::Label;
             c.text(notes,stop->name,std::min(21.f,notesWidth/textWidth(stop->name,1,face)),
                    mate>=0 ? Room::colors[mate] : chase ? 0xff896b : course>=0 ? AtlasYellow : garage>=0 ? Paper : event ? JumpOrange : SeaGlass,Align::Left,1,face);
-            const int won=course>=0 ? game.records.beaten(game.mapCourses()[course]) : -1;
-            const std::string detail = won>=0 ? std::string(Race::levels[won])+" won" : whole(stop->p.z/MetersPerFoot)+" ft";
-            c.text(notes+V2{0,30},blocked.empty() ? std::string(district)+"   /   "+detail : std::string(blocked),17,Silver);
+            c.text(notes+V2{0,30},blocked.empty() ? std::string(district)+"   /   "+whole(stop->p.z/MetersPerFoot)+" ft" : std::string(blocked),17,Silver);
         }
         if (route && !route->line.empty()) {
             const float y = levels ? 0.f : 30.f;

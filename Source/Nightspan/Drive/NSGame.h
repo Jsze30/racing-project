@@ -449,19 +449,24 @@ struct Records {
     };
     // Every vehicle and traffic level has its own best, so each car is worth coming back for.
     const Run* best(const Course& course,Model car,Traffic::Density traffic)const; // Null before the first finish.
-    int beaten(const Course& course)const; // The highest level won there, or -1.
+    int place(const Course& course,int level)const; // The best one there, or zero before the first finish.
     Path ghost(const Course& course,Model car,Traffic::Density traffic)const; // How the best run was driven, if it is known.
     float score(std::string_view name,int level)const; // Of Chase, say the quickest catch. Zero before the first.
     // Better results replace what is there and are on disk when these return.
     void finished(const Course& course,Model car,Traffic::Density traffic,const Run& run);
     void won(const Course& course,int level);
+    void placed(const Course& course,int level,int place);
     void scored(std::string_view name,int level,float value,bool least);
+    static constexpr int Logged=1000,Driven=20; // Races that Races.txt keeps, and those with a path of their own.
+    std::string version; // Of the game, for the log.
+    void log(std::string& entry,std::string line)const; // One race. The entry is its line so far, which this one replaces.
+    void drove(const std::string& date,const Run& run)const; // How that race was driven, in the folder Races.
     void open(const std::string& folder); // Without one nothing is kept.
 private:
     std::string folder;
     std::string file()const {return folder+"/Records.txt";}
     std::map<std::string,Run,std::less<>> runs; // By the names of the course, the car and the traffic.
-    std::map<std::string,float,std::less<>> marks; // Levels won and scores.
+    std::map<std::string,float,std::less<>> marks; // Levels won, best places and scores.
     std::set<std::string,std::less<>> later; // Rows that only another version uses stay in the file.
     bool read(std::string_view line);
     void load();
@@ -626,6 +631,10 @@ struct Race {
     Records::Run run{}; // The player's, so far.
     float best=0; // What the player has to beat here, or zero without an earlier result.
     bool record=false; // This result did.
+    int repairs=0;
+    Weather weather{}; // At GO.
+    int home=-1; // Rivals across the line when the log was last written.
+    std::string facts{},entry{}; // What the log says of the player, and the whole line.
     struct {
         bool on=true; // Chosen in the setup.
         Records::Path path; // Of the best run, empty without one or with anybody else on the course.
@@ -855,6 +864,7 @@ struct Game {
     void raceGate(float clock); // One gate further.
     void raceTrace(); // One step further, for the player's path and the ghost.
     void raceRecord(); // The result.
+    void raceLog(bool leaving=false); // The best place, and the whole result again whenever another rival is home.
     Vehicle visibleGhost()const;
     float ghostStrength(const Vehicle& car)const; // Zero where it would block the view, and at the end of its run.
     void raceContacts(V3 from,float dt);

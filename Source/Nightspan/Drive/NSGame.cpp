@@ -1354,6 +1354,7 @@ void Game::advance(float delta, Controls raw) {
     music.update(*this, delta);
     noticeTime = std::max(0.f, noticeTime - delta);
     if (race.finished() && !frozen()) {
+        raceLog();
         race.over += delta;
         if (!paused() && race.over >= Race::Results) show(*this, Screen::Race);
         // Hold the moment at the line, then let the world catch up. Friends share real time.
@@ -1380,6 +1381,7 @@ void Game::advance(float delta, Controls raw) {
         seconds += FixedDt;
         const bool brakeTap=transmitter.takeBrakeTap();
         weather.tick(FixedDt);
+        if (race.elapsed<=0) race.weather=weather;
         sea.tick(seconds+room.ahead,weather.cloud,weather.rain,FixedDt);
         // Whoever fell in during the last step leaves rings and foam.
         const auto fell=[&](const Vehicle& car) {
@@ -1984,6 +1986,7 @@ void press(Game& game,const Canvas& seen,const Canvas::Button& button,float plac
 static bool raceEnd(Game& game, Action command) {
     const Race& race=game.race;
     if (const auto rows=race.resultRows(); std::ranges::find(rows,command)==rows.end()) return false;
+    game.raceLog(true);
     if (command==Action::RestartRace) game.restartRace();
     else if (command==Action::NextLevel) game.nextRace(race.course,race.skill+1);
     else if (command==Action::NextRace) game.nextRace(game.courseBeside(1),race.skill);
@@ -2365,6 +2368,7 @@ void Game::action(Action command) {
             repair(skipper.boat);
             skipper.last.damage = skipper.boat.damage;
             skipper.last.flooded = 0;
+            race.repairs += damaged;
             notify(damaged ? "Boat repaired" : "No damage");
             return;
         }
@@ -2377,6 +2381,7 @@ void Game::action(Action command) {
             return;
         }
         player.damage.repair();
+        race.repairs += damaged;
         previous.damage = player.damage;
         player.crashAge = previous.crashAge = 1;
         player.crashSpeed = previous.crashSpeed = 0;

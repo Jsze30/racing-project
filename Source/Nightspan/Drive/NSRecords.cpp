@@ -1,13 +1,18 @@
 #include "NSGame.h"
 #include <charconv>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <unistd.h>
 
 namespace night {
+// NSRaceHud.cpp
+std::string raceSplit(float seconds);
+std::string raceSplit(float finish,float reference);
+
 namespace {
-constexpr std::string_view Title="Nightspan records 1", Won="Won", Catch="Catch", Escape="Escape", Caught="Endless chase", Lasted="Endless escape";
+constexpr std::string_view Title="Nightspan records 1", Won="Won", Place="Place", Catch="Catch", Escape="Escape", Caught="Endless chase", Lasted="Endless escape";
 constexpr std::string_view Scored="Score", Former="Mark";
 
 // The five levels of a Former row and the ones as hard today, where the same names can mean another level.
@@ -184,10 +189,8 @@ const Records::Run* Records::best(const Course& course,Model car,Traffic::Densit
     return run==runs.end() || !whole(course,run->second) ? nullptr : &run->second;
 }
 
-int Records::beaten(const Course& course) const {
-    int level=int(Race::levels.size())-1;
-    while (level>=0 && !marks.contains(row(Won,course.name,Race::levels[level]))) --level;
-    return level;
+int Records::place(const Course& course,int level) const {
+    return marks.contains(row(Won,course.name,Race::levels[level])) ? 1 : int(score(row(Place,course.name),level));
 }
 
 float Records::score(std::string_view name,int level) const {
@@ -222,11 +225,50 @@ void Records::won(const Course& course,int level) {
     save();
 }
 
+// A win keeps the row that older versions know.
+void Records::placed(const Course& course,int level,int place) {
+    if (level<0) return;
+    if (place==1) won(course,level);
+    else scored(row(Place,course.name),level,float(place),true);
+}
+
 void Records::scored(std::string_view name,int level,float value,bool least) {
     float& kept=marks[markKey(name,level)];
     if (!better(value,kept,least)) return;
     kept=value;
     save();
+}
+
+void Records::log(std::string& entry,std::string line) const {
+    constexpr std::string_view columns="Date\tVersion\tCourse\tVehicle\tHandling\tTraffic\tLevel\tWeather\tClock\tWet\tBarricades\tRepairs\tResets\tGrid\tPlace\tTime\tCut\tGap\tRivals\n";
+    line+='\n';
+    if (folder.empty() || line==entry) return;
+    const std::string path=folder+"/Races.txt";
+    std::string text=readFile(path);
+    std::error_code missing;
+    if (const auto size=std::filesystem::file_size(path,missing);!missing && size!=text.size()) return; // Unreadable right now. Leave the old races alone.
+    if (text.empty()) text=columns;
+    if (text.back()!='\n') text+='\n';
+    if (!entry.empty() && text.ends_with(entry)) text.resize(text.size()-entry.size());
+    text+=line;
+    const auto oldest=text.find('\n')+1;
+    auto kept=oldest;
+    for (auto extra=std::ranges::count(text,'\n')-1-Logged;extra>0;--extra) kept=text.find('\n',kept)+1;
+    text.erase(oldest,kept-oldest);
+    if (replaceFile(path,text)) entry=std::move(line);
+}
+
+void Records::drove(const std::string& date,const Run& run) const {
+    namespace fs=std::filesystem;
+    if (folder.empty()) return;
+    const std::string place=folder+"/Races";
+    std::error_code error;
+    fs::create_directories(place,error);
+    replaceFile(pathFile(place,date),writePath(run.path,run.time));
+    std::vector<fs::path> paths; // By date, the way they are named.
+    for (const auto& file:fs::directory_iterator(place,error)) if (file.path().extension()==".path") paths.push_back(file.path());
+    std::ranges::sort(paths);
+    for (std::size_t i=0;i+Driven<paths.size();++i) fs::remove(paths[i],error);
 }
 
 void Records::open(const std::string& place) {
@@ -394,8 +436,54 @@ void Game::raceRecord() {
         if (race.run.path.size()<Longest) race.run.path.push_back(last);
         if (laps.size()>1) race.run.lap=*std::min_element(laps.begin(),laps.end());
         records.finished(course,race.choice,race.quietest,race.run);
-        if (race.place==1) records.won(course,race.skill);
     }
     if (race.record) moment(Moment::Best,race.best>0 ? time-race.best : 0.f);
+}
+
+void Game::raceLog(bool leaving) {
+    if (race.tag() || race.event) return;
+    const int home=int(std::ranges::count_if(race.rivals,[](const Race::Rival& r) {return r.progress.finish>0;}));
+    if (home==race.home && !leaving) return;
+    const std::string_view none="-";
+    const auto vehicle=[&](const Vehicle& car,const Airfield::Pilot& flown,const Skipper& sailed) {
+        return flown.active ? skyport::airframe(flown.plane.craft).name : sailed.active ? hullOf(sailed.boat.vessel).name : spec(car.model).name;
+    };
+    const float time=race.player.finish;
+    if (race.home<0) {
+        const Course& course=race.craft ? *race.craft : city->courses[race.course];
+        records.placed(course,race.skill,race.place);
+        const std::time_t now=std::time(nullptr);
+        std::tm local{};
+        char date[24];
+        std::strftime(date,sizeof(date),"%Y-%m-%d %H:%M:%S",localtime_r(&now,&local));
+        if (!race.craft) records.drove(date,race.run);
+        std::string settings;
+        for (int i=0;i<Handling::Count;++i) settings+=(i ? "/" : "")+std::to_string(handling.at(i));
+        const auto wet=[](const Weather& w) {return std::to_string(std::lround(100*w.wet))+"%";};
+        race.facts=row(date,records.version,course.name,vehicle(player,pilot,skipper),race.craft ? std::string(none) : settings,
+            race.craft ? none : densities[int(race.quietest)],race.solo() ? "Off" : Race::levels[race.skill],
+            race.weather.name(),race.weather.fixed ? "fixed" : std::to_string(int(race.weather.phase)),wet(race.weather)+">"+wet(weather),
+            race.craft || race.closed ? none : race.barricades ? "On" : "Off",race.repair ? std::to_string(race.repairs) : "Off",
+            race.craft ? std::string(none) : std::to_string(std::ranges::count_if(race.run.path,&Records::Pose::cut)),
+            std::to_string(race.craft ? race.field() : race.grid.back()+1),std::to_string(race.place)+" of "+std::to_string(race.field()),
+            raceTime(time),raceSplit(race.cut.total));
+    }
+    race.home=home;
+
+    // In the order of the results. Whoever is still driving has no time there either.
+    std::vector<const Race::Rival*> field;
+    for (const auto& r:race.rivals) if (r.placed()) field.push_back(&r);
+    std::ranges::stable_sort(field,[](const auto* a,const auto* b) {
+        const auto& p=a->progress;
+        const auto& q=b->progress;
+        return p.finish>0 ? q.finish<=0 || p.finish<q.finish : q.finish<=0 && p.distance>q.distance;
+    });
+    const float first=field.empty() ? 0.f : field.front()->progress.finish;
+    std::string line=row(race.facts,first>0 ? raceSplit(time,first) : std::string(none));
+    for (int place=1;const auto* r:field) {
+        place+=place==race.place;
+        line+='\t'+std::to_string(place++)+' '+std::string(vehicle(r->car,r->pilot,r->skipper))+' '+(r->progress.finish>0 ? raceTime(r->progress.finish) : std::string(none));
+    }
+    records.log(race.entry,std::move(line));
 }
 } // namespace night

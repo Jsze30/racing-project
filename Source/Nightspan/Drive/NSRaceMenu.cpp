@@ -332,7 +332,7 @@ std::string timeLeft(const Game::Invitation& call) {
     return std::to_string(int(std::ceil(call.wait)))+"s";
 }
 
-constexpr float SetupRow=40;
+constexpr float SetupRow=40, PlacesRow=56; // The second one also has the best place on every level.
 
 // The way to the next and the previous choice, over the last button.
 void arrow(Canvas& c,V2 at,bool next,bool focus,bool end=false) {
@@ -357,22 +357,31 @@ void selector(Canvas& c,const Game& game,V2 p,V2 row,int index,std::string_view 
         const V2 half=p+V2{left+room*.5f*i,0};
         c.buttons.push_back({half,{room*.5f,row.y},i ? Action::Right : Action::Left,index});
         c.describe(title,value).off=i ? last : first;
-        if (!first || !last) arrow(c,p+V2{i ? row.x-24 : left+24,row.y*.5f},i,focus,i ? last : first);
+        if (!first || !last) arrow(c,p+V2{i ? row.x-24 : left+24,row.y*.5f-lift},i,focus,i ? last : first);
     }
     const float size=fit(value,20,room-92,Bold);
     c.text(p+V2{left+room*.5f,row.y*.5f-size*.54f-lift},value,size,focus ? Ink : Paper,Align::Center,1,Bold);
 }
 
-// One mark for each level below its name, a check (Phosphor Check Bold) for those already won.
-void wins(Canvas& c,V2 centre,int beaten,int skill,bool focus) {
-    constexpr float pitch=15;
+// How far a level's name moves up to make room for the places below it.
+float placesLift(const Game& game,const Course& course) {
+    for (int i=0;i<int(Race::levels.size());++i) if (game.records.place(course,i)) return 9;
+    return 0;
+}
+
+// The best place on each level already finished, below the level's name. A Chase has a check (Phosphor Check Bold) instead.
+void bestPlaces(Canvas& c,V2 centre,const Game& game,const Course& course,bool focus) {
+    constexpr float pitch=26,size=14;
     for (int i=0;i<int(Race::levels.size());++i) {
         const V2 at=centre+V2{pitch*(i-.5f*(Race::levels.size()-1)),0};
-        if (i<=beaten) {
-            const RGB color=focus ? Ink : Yellow;
+        const int place=game.records.place(course,i);
+        if (!place) continue;
+        const float strength=i==game.race.skill ? 1.f : .5f;
+        const RGB color=focus ? Ink : place==1 ? Yellow : Paper;
+        if (course.pursuit>0) {
             c.line(at+V2{-4,.3f},at+V2{-1.2f,3},2,color);
             c.line(at+V2{-1.2f,3},at+V2{4.2f,-2.8f},2,color);
-        } else c.rect(at-V2{1.7f,1.7f},{3.4f,3.4f},focus ? Ink : Paper,i==skill ? 1.f : .35f,1.7f);
+        } else c.text(at-V2{0,.54f*size},ordinal(place),size,color,Align::Center,strength,Bold);
     }
 }
 
@@ -546,13 +555,14 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
     const int top=int(Race::levels.size())-1,lowest=race.lowest(),skill=std::clamp(race.skill,lowest,top);
     const int heading=race.tag() || race.joins>=0 ? 0 : 1; // The course has its place above the rows.
     int index=heading;
-    c.rect(p,{width,(race.startRow()-heading)*SetupRow},Paper,.07f,11);
+    const bool places=race.setupRows().size()>1 && !race.tag();
+    c.rect(p,{width,(race.startRow()-heading)*SetupRow+(places ? PlacesRow-SetupRow : 0)},Paper,.07f,11);
     // The focused row covers the hairlines on both of its edges.
     const auto edge=[&] {if (index>heading && game.selection!=index && game.selection!=index-1) c.rect(p+V2{15,0},{width-30,1},Paper,.12f);};
-    auto row=[&](std::string_view title,std::string_view value,bool first=false,bool last=false,float lift=0) {
+    auto row=[&](std::string_view title,std::string_view value,bool first=false,bool last=false,float height=SetupRow,float lift=0) {
         edge();
-        selector(c,game,p,{width,SetupRow},index++,title,value,first,last,lift);
-        p.y+=SetupRow;
+        selector(c,game,p,{width,height},index++,title,value,first,last,lift);
+        p.y+=height;
     };
     // A Chase with friends always ends, and its usual head start is another.
     const bool together=game.wanting();
@@ -566,10 +576,12 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
         p.y+=SetupRow;
         break;
     case Race::Setup::Skill: {
-        const bool fixed=together && race.tag(),showWins=!race.tag() && !together;
+        const bool fixed=together && race.tag(),showPlaces=!race.tag() && !together;
+        const auto& course=game.city->courses[race.course];
         const auto value=fixed || (together && skill==Race::Off) ? "Friends only" : skill==Race::Off ? "Off" : Race::levels[skill];
-        row(together ? "Rivals" : "Rival skill",value,fixed || skill==lowest,fixed || skill==top,showWins ? 6.f : 0.f);
-        if (showWins) wins(c,p+V2{.68f*width,-11},game.records.beaten(game.city->courses[race.course]),skill,game.selection==index-1);
+        row(together ? "Rivals" : "Rival skill",value,fixed || skill==lowest,fixed || skill==top,
+            places ? PlacesRow : SetupRow,showPlaces ? placesLift(game,course) : 0);
+        if (showPlaces) bestPlaces(c,p+V2{.68f*width,-14},game,course,game.selection==index-1);
         break;
     }
     case Race::Setup::Ghost:
@@ -837,7 +849,7 @@ void briefing(Canvas& c,const Game& game,const Course& course) {
     const Race& race=game.race;
     constexpr float facts=82, stats=60;
     const int rows=race.startRow()-1,most=int(race.setupRows(false).size())-1;
-    const float below=game.room.together() ? 40.f : 0.f,height=2*Inset+facts+stats+setupHeight(rows);
+    const float below=game.room.together() ? 40.f : 0.f,height=2*Inset+facts+stats+setupHeight(rows)+PlacesRow-SetupRow;
     // Race tracks have no traffic. The arrows stay where they are when the panel gets shorter for one.
     V2 p=sidePanel(c,height,below+(most-rows)*SetupRow);
     if (below>0) menuNotice(c,game,p-V2{Inset,Inset},{RaceWidth,height});
@@ -874,7 +886,7 @@ void craftBriefing(Canvas& c,const Game& game) {
     c.title=type+(chase ? " chase" : " race");
     const auto model=flight ? skyport::airframe(craft).name : hullOf(game.skipper.boat.vessel).name;
     const float width=std::min(470.f,c.width-104);
-    const V2 size{width+2*Inset,std::min(c.height-60,618.f)},origin=(V2{c.width,c.height}-size)*.5f;
+    const V2 size{width+2*Inset,std::min(c.height-60,626.f)},origin=(V2{c.width,c.height}-size)*.5f;
     c.glass(origin,size,23,.82f);
     V2 p=origin+V2{Inset,Inset};
     const auto key=game.key(Action::Back);
@@ -893,7 +905,7 @@ void craftBriefing(Canvas& c,const Game& game) {
     const float title=fit(course.name,34,width-84,Display);
     c.text(p+V2{width*.5f,26-.55f*title},course.name,title,focus ? Ink : Paper,Align::Center,1,Display);
     p.y+=60;
-    const float height=size.y-390;
+    const float height=size.y-398;
     c.rect(p,{width,height},Ink,.6f,12);
     preview(c,*game.city,course,p,{width,height},false);
     p.y+=height+14;
@@ -916,10 +928,10 @@ void craftBriefing(Canvas& c,const Game& game) {
     c.text(p+V2{width,0},model,fit(model,18,width-100,Bold),Paper,Align::Right,1,Bold);
     p.y+=31;
     const auto level=race.solo() ? std::string_view("Time trial") : Race::levels[race.skill];
-    selector(c,game,p,{width,48},1,chase ? "Target skill" : "Rival skill",level,
-             race.skill==race.lowest(),race.skill+1==int(Race::levels.size()),race.solo() ? 0 : 6);
-    if (!race.solo()) wins(c,p+V2{.68f*width,37},game.records.beaten(course),race.skill,game.selection==1);
-    p.y+=59;
+    selector(c,game,p,{width,PlacesRow},1,chase ? "Target skill" : "Rival skill",level,
+             race.skill==race.lowest(),race.skill+1==int(Race::levels.size()),race.solo() ? 0 : placesLift(game,course));
+    if (!race.solo()) bestPlaces(c,p+V2{.68f*width,PlacesRow-14},game,course,game.selection==1);
+    p.y+=67;
     const int start=race.startRow(),settings=race.settingsRow();
     actionButton(c,game,p,width*.57f-5,start,Action::StartRace,chase ? "Start chase" : "Start race",
                  game.selection==start ? game.key(Action::Confirm) : "");
