@@ -1298,8 +1298,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const Vehicle* met=nullptr; // Whose car consider() looks at.
     struct {float room=1e6f,aside=0,lead=0,heeled=1e6f;} pressing; // On the way out of somebody's lane to get past: metres to their bumper and to the side, their speed, and ours if we stayed.
     float wake=1e6f,crowd=1e6f; // Where the calm air is, across the road, and how fast whoever is too close to get in behind them drives.
-    // At full speed with the road clear ahead, going off the gas is enough to get the distance back. Nobody brakes in a slipstream for that.
-    const auto lift=[&](float lead) {return std::max({0.f,lead-2.5f,v-4.f*dt});};
+    // At full speed with the road clear ahead, going off the gas is enough to get the distance back or to file in. Nobody behind expects brakes there.
+    const float coast=tow ? v-4.f*dt : 0.f;
+    const auto lift=[&](float lead) {return std::max({0.f,lead-2.5f,coast});};
     const auto consider=[&](float gap,float place,float otherSpeed,float length,float width,bool driver,bool stopped=false,bool thrown=false) {
         // Whoever was thrown off the line does not file in with the others, so all that counts is where they are.
         const float lateral=place-shift(gap),merged=thrown ? lateral : clamp(place,-tight,tight)-shift(gap);
@@ -1329,7 +1330,10 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
                 (tight<3.4f || std::abs(clamp(place,-tight,tight)-clamp(rival.offset,-tight,tight))<space);
             // Two locked side by side through a bend would both be slow. Whoever is behind tucks in, unless they are about to be past, or know that the road is long enough for it.
             const bool locked=costly && !driver && gap>1.2f*dv && !(strike && tow && met==front.car);
-            if (!thrown && gap>0 && otherSpeed>2.f && (lets || (closed && !wide) || squeezed || locked)) beside=std::min(beside,otherSpeed);
+            if (!thrown && gap>0 && otherSpeed>2.f) {
+                if (lets || (closed && !wide) || squeezed || (locked && !tow)) beside=std::min(beside,otherSpeed);
+                else if (locked) target=std::min(target,lift(otherSpeed));
+            }
             if (!finished) side=rival.offset-lateral;
         }
         const float lead=std::max(0.f,otherSpeed);
@@ -1342,8 +1346,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         if (gap<=0 || margin>std::max(12.f,.4f*v+std::max(stopping,2.f*dv))) return;
         if (separation<space-.08f) {
             const float free=std::max(0.f,margin),slack=std::max(0.f,margin-2.f*smooth(2.5f,0.f,lead));
-            const float safe=std::sqrt(lead*lead+2.f*slowdown*slack);
-            const float heeled=std::max(tow && margin>2.f ? lift(lead) : 0.f,lead+1.8f*(slack-(driver || Feud ? heel : 1.f)*headway*v));
+            const float safe=std::max(margin<0 ? coast : 0.f,std::sqrt(lead*lead+2.f*slowdown*slack)); // Beside them there is still the way out to the side.
+            const float heeled=std::max(tow ? lift(lead) : 0.f,lead+1.8f*(slack-(driver || Feud ? heel : 1.f)*headway*v));
             target=std::min(target,safe);
             if (strike && tow && met==front.car && margin>1.5f) pressing={margin-1.5f,space-separation,lead,heeled};
             else target=std::min(target,heeled);
