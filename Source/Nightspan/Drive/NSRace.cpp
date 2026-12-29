@@ -727,7 +727,7 @@ void Game::startRace(bool intro) {
 
 // Every car keeps its own performance, so line up the ones closest to this one's pace on the course, each course in
 // another order. Whoever can be as quick as the level asks gets the front places.
-std::vector<Model> Game::opponents(int course,Model model,const std::array<float,Race::Field-1>& par) const {
+std::vector<Model> Game::opponents(int course,Model model,int skill) const {
     const auto best=[&](Model car) {return roughSeconds(city->courses[course],spec(car),handling,weather.wet);};
     const float mine=best(model);
     std::vector<std::pair<float,Model>> all,near,left; // Best time over that of this car.
@@ -738,13 +738,13 @@ std::vector<Model> Game::opponents(int course,Model model,const std::array<float
     std::ranges::sort(all,{},[](const auto& entry) {return std::abs(entry.first-1);});
     // A much quicker car could not crawl slowly enough for a beginner, a slower one not keep up. With nobody near, this car races its own kind.
     // On a race track whoever cannot hold the pace never comes back.
-    const float slowest=city->courses[course].closed() ? std::min(1.12f,par.back()) : 1.12f;
+    const float slowest=city->courses[course].closed() ? std::min(1.12f,Race::par(skill,Race::Field-2)) : 1.12f;
     for (const auto& entry:all) if (near.size()<race.rivals.size() && entry.first>.85f && entry.first<slowest) near.push_back(entry);
     while (near.size()<2) near.push_back({1.f,model});
     for (std::size_t i=0;i<race.rivals.size();++i) left.push_back(near[(std::size_t(course)*3+i)%near.size()]);
     std::vector<Model> grid;
-    for (std::size_t i=0;!left.empty();++i) {
-        auto next=std::ranges::find_if(left,[&](const auto& entry) {return entry.first<=par[i];});
+    for (int i=0;!left.empty();++i) {
+        auto next=std::ranges::find_if(left,[&](const auto& entry) {return entry.first<=Race::par(skill,i);});
         if (next==left.end()) next=std::ranges::min_element(left);
         grid.push_back(next->second);
         left.erase(next);
@@ -825,12 +825,10 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     if (!weather.fixed) for (float wet:{0.f,1.f}) limitsOf(mine,rules,wet); // So that nobody has to find them out when the rain comes.
     // From the first box. Those behind it need longer in step with the distance.
     Paces paces{[&](float pace) {return levelSeconds(c,mine,rules,weather.wet,pace,place(0),race.skill);}};
-    std::array<float,Race::Field-1> par{};
-    for (int i=0;i<int(par.size());++i) par[i]=c.closed() ? paces.seconds(Race::pace(race.skill,i))/paces.seconds(Race::Perfect) : Race::par(race.skill,i);
     raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.
     const float best=levelSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),race.skill);
     // In a room the host has already chosen.
-    const auto entries=race.event || race.skill<=Race::Off ? std::vector<Model>{} : opponents(id,model,par);
+    const auto entries=race.event || race.skill<=Race::Off ? std::vector<Model>{} : opponents(id,model,race.skill);
     for (int slot=0;slot<int(race.rivals.size());++slot) {
         auto& r=race.rivals[slot];
         if (r.progress.distance<=Race::OffCourse) continue; // A friend who stays where they are.
@@ -842,7 +840,8 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         // The best are on the gas with the lights, which fills their nitro as it does the player's.
         const float slow=sat(1-float(race.skill)/float(Race::levels.size()-1));
         r.reaction=.02f+.26f*slow*slow+lerp(.004f,.014f,slow)*float((i*3+id)%8);
-        const float time=best*par[i]-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(i))/(place(0)-place(Race::Field-1));
+        const float par=c.closed() ? paces.seconds(Race::pace(race.skill,i))/paces.seconds(Race::Perfect) : Race::par(race.skill,i);
+        const float time=best*par-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(i))/(place(0)-place(Race::Field-1));
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
         const float fade=clamp(1-paces.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,0.f,Fade);
         r.pace=paces.of(time*(1-fade));
