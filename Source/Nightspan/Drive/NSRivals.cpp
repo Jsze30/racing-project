@@ -962,7 +962,7 @@ V2 axleChord(const City& city,const Course& course,const Groove& groove,float s,
 // from 0 to 1, and how much faster than the car in front they run into it, in m/s. Rookies never do.
 constexpr bool Feud=false; // Whether rivals also go for each other.
 struct Temper {float rest,moment,tap;};
-constexpr std::array<Temper,Race::levels.size()> tempers{{{0,1,0},{45,.3f,2},{36,.4f,2.5f},{29,.45f,3},{23,.5f,3.5f},{18,.53f,4},{15,.56f,4.5f},{12,.6f,5}}};
+constexpr std::array<Temper,Race::levels.size()> tempers{{{0,1,0},{45,.3f,3},{36,.38f,3.5f},{29,.42f,4},{23,.44f,4.5f},{18,.46f,5},{15,.48f,5.5f},{12,.5f,6}}};
 
 // Predict the usable lane and following speed before moving anyone. A car
 // already alongside owns its strip of road until both bumpers have cleared.
@@ -1173,9 +1173,10 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     if (able) {
         for (int i=0;i<Farthest && float(i)*groove.step<3.5f*v;++i) {
             const auto& point=groove.points[groove.index(cellHere+i)];
-            if (point.pace<=0 || point.pace>.9f*v) continue;
-            const float until=float(i)*groove.step-(v*v-point.pace*point.pace)/(2.f*racing);
-            if (until<turn.brakes) turn={until,float(i)*groove.step,point.pace,std::copysign(1.f,curve(point,line,0))};
+            if (point.pace>turn.pace+1.f) break; // Out of the bend again.
+            if (point.pace<=0 || point.pace>std::min(.9f*v,turn.pace)) continue;
+            const float metres=float(i)*groove.step;
+            turn={metres-(v*v-point.pace*point.pace)/(2.f*racing),metres,point.pace,std::copysign(1.f,curve(point,line,0))};
         }
         const bool going=rival.attack!=Attack::None;
         float best=temper.moment;
@@ -1194,27 +1195,29 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
                 const bool hit=rival.touched && rival.attacking>.1f;
                 if (rival.attacking>2.5f || hold<1.f ||
                     (rival.attack==Attack::Close && (seen.gap>-.8f*seen.halves || bumper>14.f || (rival.attacking>.6f && closing<-1.f) || hit)) ||
-                    (rival.attack==Attack::Lean && (std::abs(seen.gap)>1.1f*seen.halves || apart>seen.widths+2.2f || (hit && rival.attacking>1.f))) ||
-                    (rival.attack==Attack::Tap && (hit || seen.gap<.5f*seen.halves || bumper>13.f || apart>1.4f*seen.widths || turn.metres<15.f))) leave();
+                    (rival.attack==Attack::Lean && (std::abs(seen.gap)>1.1f*seen.halves || apart>seen.widths+3.8f || (hit && rival.attacking>1.f))) ||
+                    (rival.attack==Attack::Tap && (hit || seen.gap<.5f*seen.halves || bumper>13.f || apart>1.4f*seen.widths || (rival.attacking>1.5f && closing>1.f)))) leave();
                 break;
             }
             const auto weigh=[&](Attack kind,float moment) {if (moment>best) {best=moment;rival.attack=kind;rival.target=who;rival.attacking=0;prey=seen;}};
             // They come up beside our line and are not there yet: shut the door.
-            if (const float time=bumper/std::max(.1f,closing); seen.gap<0 && bumper>.5f*s.length && bumper<12.f && closing>1.f && time>.6f && time<2.4f &&
+            if (const float time=bumper/std::max(.1f,closing); seen.gap<0 && bumper>.5f*s.length && bumper<12.f && closing>.3f && time>.6f &&
                 apart>.5f*seen.widths && apart<seen.widths+2.2f && apart<3.f*time+.5f && retreat)
                 weigh(Attack::Close,.55f+.2f*smooth(1.f,5.f,closing)+.15f*wall+.15f*empty);
             // Side by side where the bend begins and they have the outside, or along a wall: lean on them.
-            if (std::abs(seen.gap)<.7f*seen.halves && apart>.9f*seen.widths && apart<seen.widths+2.2f && retreat &&
+            if (std::abs(seen.gap)<.7f*seen.halves && apart>.9f*seen.widths && apart<seen.widths+3.5f && retreat &&
                 (wall>.6f || (turn.brakes<1.3f*v && turn.metres>10.f && turn.pace<.85f*v && turn.way*away<0)))
                 weigh(Attack::Lean,.5f+.2f*slow+.2f*wall+.15f*empty+(seen.gap>0 ? .1f : 0.f));
             // Behind them before a slow bend: close up, and brake a little later than they do.
-            if (seen.gap>0 && bumper>1.f && bumper<10.f && apart<seen.widths && turn.pace<.67f*v && turn.brakes<1.1f*v && turn.metres>30.f && closing<3.f && closing>-temper.tap-4.f)
+            if (seen.gap>0 && bumper>1.f && bumper<6.5f && apart<seen.widths && turn.pace<.67f*v && turn.brakes<1.6f*v && turn.metres>30.f && closing<3.f && closing>-temper.tap-4.f)
                 weigh(Attack::Tap,.45f+.3f*slow+.15f*wall+.15f*empty);
         }
     }
     if (rival.attack!=Attack::None && !prey.car) leave();
     else if (rival.attack==Attack::None && rival.rest<=0) rival.target=Race::Rival::Nobody;
     const bool hunting=rival.attack!=Attack::None;
+    // Before a slow bend, whoever is ready for a tap closes up first.
+    const float heel=able && !hunting && turn.pace<.67f*v && turn.brakes>0 ? .35f : 1.f;
     const auto consider=[&](float gap,float place,float otherSpeed,float length,float width,bool driver,bool stopped=false) {
         const float lateral=place-shift(gap),merged=clamp(place,-tight,tight)-shift(gap);
         const float reach=.5f*(s.length+length)+.75f+turnGap;
@@ -1256,7 +1259,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         if (separation<space-.08f) {
             const float free=std::max(0.f,margin),slack=std::max(0.f,margin-2.f*smooth(2.5f,0.f,lead));
             const float safe=std::sqrt(lead*lead+2.f*slowdown*slack);
-            target=std::min({target,safe,std::max(0.f,lead+1.8f*(slack-headway*v))});
+            target=std::min({target,safe,std::max(0.f,lead+1.8f*(slack-(driver || Feud ? heel : 1.f)*headway*v))});
             behind(lateral-space,lateral+space);
             // Beyond the finish line everybody stops in the same place, so brake as hard as it takes.
             if (v>safe) brake=std::max({brake,hardest,finished ? .5f*(v*v-lead*lead)/std::max(.25f,slack) : 0.f});
@@ -1360,12 +1363,13 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         const float aim=rival.attack==Attack::Close ? theirs : rival.attack==Attack::Lean ?
             theirs-way*(prey.widths+(rival.attacking<Shown ? .1f : -.5f*sat((rival.attacking-Shown)/.4f))) : theirs-way*.25f*spec(prey.car->model).width;
         const float from=std::max(left,low),to=std::min(rightEdge,high);
-        if (from>to || std::abs(clamp(aim,from,to)-aim)>.6f) leave(); // Somebody else is there, or the road ends.
+        const bool fits=from<=to,tap=rival.attack==Attack::Tap; // A tap needs no more room than we have already.
+        if ((!fits && !tap) || (fits && std::abs(clamp(aim,from,to)-aim)>(tap ? .8f*prey.widths : .6f))) leave(); // Somebody else is there, or the road ends.
         else {
-            goal=clamp(aim,from,to);
-            if (rival.attack==Attack::Tap && target>=cruise-.01f) {
+            if (fits) goal=clamp(aim,from,to);
+            if (tap && target>=cruise-.01f) {
                 const float bumper=std::max(0.f,prey.gap-prey.halves-.1f),unseen=Shown-rival.attacking;
-                target=std::min(1.07f*cruise,prey.along+(unseen>0 ? std::min(temper.tap,bumper/unseen) : temper.tap));
+                target=std::min(1.1f*cruise,prey.along+(unseen>0 ? std::min(temper.tap,bumper/unseen) : temper.tap));
             }
         }
     }
