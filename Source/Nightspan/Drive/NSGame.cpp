@@ -1358,7 +1358,7 @@ void Game::advance(float delta, Controls raw) {
         race.over += delta;
         if (!paused() && race.over >= Race::Results) show(*this, Screen::Race);
         // Hold the moment at the line, then let the world catch up. Friends share real time.
-        if (!room.together()) delta *= triumph() ? lerp(.16f, 1.f, smooth(.8f, 2.1f, race.over))
+        if (!room.together() && !player.wreck.out()) delta *= triumph() ? lerp(.16f, 1.f, smooth(.8f, 2.1f, race.over))
                                                  : lerp(.3f, 1.f, smooth(.35f, 1.25f, race.over));
     }
     if (frozen()) {
@@ -1502,7 +1502,8 @@ void Game::advance(float delta, Controls raw) {
                 raceStep(FixedDt);
                 // In an event a crash costs everyone only the time it takes. The rest is for the eye.
                 player.damage.restoreDrive();
-                if (race.finished() || race.cut.home>0) player.wreck={.count=player.wreck.count};
+                // A wreck that the end of the time finds on the screen is shown to its own end.
+                if ((race.finished() || race.cut.home>0) && !player.wreck.out()) player.wreck={.count=player.wreck.count};
                 else if (wreckStep(player,race.player.distance,player.wreck.shielded() && crowded(player),FixedDt)) {
                     raceRecover();
                     return;
