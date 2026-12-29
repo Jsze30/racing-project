@@ -182,12 +182,22 @@ Elapsed wall time includes capture overhead and excludes warmup.
 
 Refresh footage only when requested.
 The Mac button follows the latest release independently of the videos.
-Build the Development app first and install FFmpeg with `libx264` and `ffprobe`.
-Run `./Tools/Build/reel.sh` from the project root.
-It stages twelve shots of cars, motorcycles, planes and boats without the HUD or audio under `Saved/Gameplay/` for review and leaves `Site/` untouched.
-Both cuts run at 60 frames per second, with one continuous clock across the cuts.
-Desktop uses 1920 by 1080 and portrait uses 960 by 1080.
-Each shot has a separate portrait recording.
-The motorcycle and cockpit shots keep extra room around the rider and instruments before the final crop.
-The capture uses Unreal's `-NoWrite` option to keep the recording resolutions out of the player's settings.
-The script removes intermediate frames after verifying the frame counts and derives each poster from its first encoded frame.
+Build the [Development app](../../README.md#build-for-mac) and install FFmpeg with `libx264`, the `setts` bitstream filter and `ffprobe`.
+Run [`./Tools/Build/reel.sh`](../../Tools/Build/reel.sh) from the project root.
+To use a different Development build, set `NIGHTSPAN_APP` to the path of its `.app` bundle.
+
+The script records 15 gameplay highlights at 60 frames per second with the HUD and audio off.
+Each `shot` line gives the name, drive, automatic lead-in, first frame to save and frame count, followed by the game's playback options.
+The first frame number counts from zero after the lead-in, so scripted inputs can start before recording.
+Unreal's `-NoWrite` option keeps the recording resolution out of the player's settings.
+
+The desktop cut scales 2880×1620 captures to 1920×1080.
+The phone cut uses separate 1440×1620 captures for `speedway`, `fastbend`, `jumbo` and `ledger` to keep the action in view.
+For the other shots, it crops the center 1440×1620 from the desktop capture.
+Both paths produce 960×1080 phone video with the same frame numbers as the desktop cut.
+
+The script verifies each encode before removing its bitmaps, so the longest capture needs about 3.9 GiB for raw frames.
+It joins the clips without recompression and keeps one 60 Hz clock across every cut.
+Review `drive.mp4`, `drive-mobile.mp4`, `poster.jpg` and `poster-mobile.jpg` in the new `Saved/Gameplay/take-*` directory.
+Each poster comes from its cut's first uncompressed frame.
+The script leaves `Site/` untouched.

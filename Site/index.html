@@ -9,45 +9,102 @@
   <link rel="icon" type="image/png" href="/icon.png?v=62">
   <link rel="preload" href="/Manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/type.css">
-  <link rel="stylesheet" href="style.css?v=62">
+  <link rel="stylesheet" href="style.css?v=highlights15">
 </head>
 <body>
   <main>
     <picture aria-hidden="true">
-      <source media="(orientation: portrait)" srcset="poster-mobile.jpg?v=062">
-      <img src="poster.jpg?v=062" alt="" fetchpriority="high">
+      <source media="(orientation: portrait)" srcset="poster-mobile.jpg?v=highlights15">
+      <img src="poster.jpg?v=highlights15" alt="" fetchpriority="high">
     </picture>
     <video autoplay muted playsinline loop disablepictureinpicture
            disableremoteplayback aria-hidden="true"></video>
     <h1>
-      <svg viewBox="0 0 894 196" role="img" aria-label="The Racing Project" fill="currentColor" fill-rule="evenodd">
+      <svg viewBox="-3 -3 1002 225" role="img" aria-label="The Racing Project" fill-rule="evenodd">
         <defs>
-          <path id="letter-t" d="M0 0H88V17H55V80H33V17H0Z"/>
-          <path id="letter-e" d="M0 0H80L70 17H21V32H68L59 48H21V63H80L70 80H0Z"/>
-          <path id="letter-r" d="M0 80V0H69Q91 0 91 21V31Q91 49 73 52L94 80H68L48 53H21V80ZM21 17V36H63Q70 36 70 29V24Q70 17 63 17Z"/>
-          <path id="letter-c" d="M86 0L76 17H30Q21 17 21 26V54Q21 63 30 63H86L76 80H25Q0 80 0 56V24Q0 0 25 0Z"/>
-        </defs>
-        <g transform="matrix(1 0 -.22 1 43.5 0)">
-          <!-- THE RACING -->
-          <use href="#letter-t"/>
-          <path transform="translate(100)" d="M0 0H21V31H67V0H88V80H67V49H21V80H0Z"/>
-          <use href="#letter-e" x="202"/>
-          <use href="#letter-r" x="318"/>
-          <path transform="translate(419)" d="M0 80L42 0H66L108 80H84L77 66H39L47 50H69L54 20L24 80Z"/>
-          <use href="#letter-c" x="525"/>
-          <path d="M621 0H642V80H621Z"/>
-          <path transform="translate(656)" d="M0 80V0H22L71 51V0H92V80H70L21 29V80Z"/>
-          <path transform="translate(760)" d="M90 0L80 17H30Q21 17 21 26V54Q21 63 30 63H69V50H42L51 34H90V80H25Q0 80 0 56V24Q0 0 25 0Z"/>
-          <!-- PROJECT -->
-          <g transform="translate(0 96) scale(1.25)">
-            <path d="M0 80V0H66Q88 0 88 21V34Q88 55 66 55H21V80ZM21 17V38H60Q67 38 67 31V24Q67 17 60 17Z"/>
-            <use href="#letter-r" x="100"/>
-            <path transform="translate(204)" d="M0 24Q0 0 25 0H69Q94 0 94 24V56Q94 80 69 80H25Q0 80 0 56ZM21 26V54Q21 63 30 63H64Q73 63 73 54V26Q73 17 64 17H30Q21 17 21 26Z"/>
-            <path transform="translate(310)" d="M16 0H80V56Q80 80 55 80H0L10 63H50Q59 63 59 54V17H6Z"/>
-            <use href="#letter-e" x="402"/>
-            <use href="#letter-c" x="494"/>
-            <use href="#letter-t" x="592"/>
+          <!-- The long facets meet at the cutting edge of each stroke. -->
+          <g id="letter-t">
+            <path d="M8 0H94L78 17H55V70L33 82V17H0Z"/>
+            <path fill="currentColor" d="M0 17L44 10L33 17ZM44 10L94 0L78 17H55V70L33 82L44 68Z"/>
+            <path fill="#23354b" opacity=".31" d="M0 17L44 10L33 17ZM55 70L33 82L44 68ZM78 17H55L94 0Z"/>
           </g>
+          <g id="letter-e">
+            <path d="M0 0H84L68 17H21V32H70L55 48H21V63H84L68 80H0Z"/>
+            <path fill="currentColor" d="M10 9L84 0L68 17H21V32L10 41L70 32L55 48H21V63L10 71ZM0 80L10 71L84 63L68 80Z"/>
+            <path fill="#23354b" opacity=".31" d="M10 41L21 32V17L10 9ZM10 71L21 63V48L10 41ZM84 63L68 80H43Z"/>
+          </g>
+          <g id="letter-r">
+            <path d="M0 82V0H77L91 14V37L75 52H69L96 80H68L44 53H21V71ZM21 17V36H63L70 30V22L65 17Z"/>
+            <path fill="currentColor" d="M0 82L10 68V9L77 0L65 17H21V36L10 45L69 44L91 14V37L75 52H69L96 80H80L55 45L44 53H21V71Z"/>
+            <path fill="#23354b" opacity=".31" d="M0 82L10 68L21 71ZM69 44L91 14V37L75 52H69ZM96 80H80L55 45Z"/>
+          </g>
+          <g id="letter-c">
+            <path d="M90 0L74 17H30L21 26V55L29 63H90L74 80H15L0 65V18L18 0Z"/>
+            <path fill="currentColor" d="M90 0L74 17H30L21 26V55L29 63L20 71L90 63L74 80H15L0 65L11 60V22L23 9Z"/>
+            <path fill="#23354b" opacity=".31" d="M0 65L11 60L20 71L15 80ZM90 0L74 17H52ZM90 63L74 80H54Z"/>
+          </g>
+          <g id="mark" transform="matrix(1 0 -.22 1 47.5 0)">
+            <!-- THE RACING -->
+            <use href="#letter-t"/>
+            <g transform="translate(110)">
+              <path d="M0 10L21 0V31H67V10L88 0V70L67 81V48H21V70L0 81Z"/>
+              <path fill="currentColor" d="M0 81L10 67V14L21 0V31L10 41L67 31L78 39L67 48H21V70ZM78 67V14L88 0V70L67 81Z"/>
+              <path fill="#23354b" opacity=".31" d="M0 81L10 67L21 70ZM67 81L78 67L88 70ZM10 41L21 48H67L78 39Z"/>
+            </g>
+            <use href="#letter-e" x="222"/>
+            <use href="#letter-r" x="369"/>
+            <g transform="translate(480)">
+              <path d="M0 80L44 0H65L108 80H84L77 66H38L47 50H69L54 20L24 80Z"/>
+              <path fill="currentColor" d="M0 80L14 72L55 6L96 72L108 80H84L77 66H38L76 58L69 50L54 20L24 80Z"/>
+              <path fill="#23354b" opacity=".31" d="M0 80L14 72L24 80ZM84 80H108L96 72ZM38 66L76 58L77 66Z"/>
+            </g>
+            <use href="#letter-c" x="593"/>
+            <path d="M696 10L717 0V70L696 81Z"/>
+            <path fill="currentColor" d="M696 81L706 67V14L717 0V70Z"/>
+            <path fill="#23354b" opacity=".31" d="M696 81L706 67L717 70Z"/>
+            <g transform="translate(742)">
+              <path d="M0 81V0H21L71 51V10L92 0V80H71L21 29V70Z"/>
+              <path fill="currentColor" d="M0 81L10 67V11L81 68V14L92 0V80H71L21 29V70Z"/>
+              <path fill="#23354b" opacity=".31" d="M0 81L10 67L21 70ZM71 80L81 68L92 80ZM10 11L21 29L71 80Z"/>
+            </g>
+            <g transform="translate(856)">
+              <path d="M94 0L78 17H30L21 26V55L29 63H69V50H41L56 34H90V80H15L0 65V18L18 0Z"/>
+              <path fill="currentColor" d="M94 0L78 17H30L21 26V55L29 63L20 71L79 70V42L90 34V80H15L0 65L11 60V22L23 9ZM41 50L79 42L69 50Z"/>
+              <path fill="#23354b" opacity=".31" d="M0 65L11 60L20 71L15 80ZM94 0L78 17H56ZM90 80L79 70L90 34Z"/>
+            </g>
+            <!-- PROJECT -->
+            <g transform="translate(0 111) scale(1.292)">
+              <path d="M0 82V0H74L88 14V40L73 55H21V71ZM21 17V38H60L67 31V23L61 17Z"/>
+              <path fill="currentColor" d="M0 82L10 68V9L74 0L61 17H21V38L10 47L67 46L88 14V40L73 55H21V71Z"/>
+              <path fill="#23354b" opacity=".31" d="M0 82L10 68L21 71ZM67 46L88 14V40L73 55Z"/>
+              <use href="#letter-r" x="109"/>
+              <g transform="translate(222)">
+                <path d="M0 18L18 0H79L94 15V62L76 80H15L0 65ZM21 26V55L29 63H64L73 54V25L65 17H30Z"/>
+                <path fill="currentColor" d="M79 0L65 17H30L21 26V55L29 63L20 71L70 70L83 58L94 15V62L76 80H15L0 65L11 60V22L23 9Z"/>
+                <path fill="#23354b" opacity=".31" d="M0 65L11 60L20 71L15 80ZM94 15V62L76 80L70 70L83 58Z"/>
+              </g>
+              <g transform="translate(334)">
+                <path d="M20 0H80V62L62 80H0L16 63H50L59 54V17H4Z"/>
+                <path fill="currentColor" d="M4 17L70 8L59 17ZM70 8L80 0V62L62 80H0L56 71L70 58Z"/>
+                <path fill="#23354b" opacity=".31" d="M80 62L62 80L56 71L70 58L80 0Z"/>
+              </g>
+              <use href="#letter-e" x="438"/>
+              <use href="#letter-c" x="538"/>
+              <use href="#letter-t" x="644"/>
+            </g>
+          </g>
+          <mask id="blade-faces" mask-type="alpha">
+            <use href="#mark" fill="white" color="white"/>
+          </mask>
+        </defs>
+        <!-- Chrome sidewall, honed face and reflected light. -->
+        <use href="#mark" y="4" fill="#222d3a" color="#151e28" stroke="#151e28" stroke-width="2" stroke-linejoin="bevel"/>
+        <use href="#mark" y="2" fill="#697987" color="#475766"/>
+        <use href="#mark" fill="#f5f8fb" color="#adbdcb" stroke="#fff" stroke-opacity=".72" stroke-width=".7" stroke-linejoin="bevel"/>
+        <g mask="url(#blade-faces)">
+          <path fill="#243749" opacity=".12" d="M0 59L1000 20V53L0 72ZM0 184L1000 134V176L0 199Z"/>
+          <path fill="#fff" opacity=".6" d="M0 55L1000 20L0 59ZM0 179L1000 134L0 184Z"/>
+          <path fill="#fff" opacity=".28" d="M64 222L246 0H336L128 222ZM604 222L784 0H873L648 222Z"/>
         </g>
       </svg>
     </h1>
@@ -96,7 +153,7 @@
       }
 
       const time = drive.currentTime;
-      drive.src = portrait.matches ? 'drive-mobile.mp4?v=062' : 'drive.mp4?v=062';
+      drive.src = portrait.matches ? 'drive-mobile.mp4?v=highlights15' : 'drive.mp4?v=highlights15';
       drive.currentTime = time;
     }
 
