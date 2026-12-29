@@ -117,7 +117,7 @@ Turn those lanes from one lawn to the next and let them fade out between, so tha
 Cover what stays free behind the houses with a few large, calm pieces: lawns with winding paths in West Quay, Helix and Northline, setts with square beds in Crown, gravel with weeds and pallets in Kiln, and gravel overgrown by grass in Breakwater.
 Keep them 5.5 m from the asphalt and about 1 m from every wall, so that the walk and the paving around a house stay as they are.
 Draw them last and without any effect on the tires, at least 2 cm above the paving and higher from afar, or they flicker.
-Plant only young trees there that a car snaps, more than 8 m from any street.
+Plant only young trees there, more than 8 m from any street.
 
 ## Sidewalks and forecourts
 

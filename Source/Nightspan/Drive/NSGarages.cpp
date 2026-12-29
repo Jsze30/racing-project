@@ -573,6 +573,17 @@ struct ParkingDecks {
         return grade;
     }
 
+    void wellTrees() {
+        Rng rng{0x51a7u};
+        for (int i=0;i<9;++i) {
+            const V2 p=Hub+dir(Tau*(i+rng.range(-.2f,.2f))/9)*rng.range(8.8f,12.2f);
+            const float height=rng.range(3.2f,5.6f);
+            if (g.fixture({.26f,.26f},height,{p,0})) continue;
+            g.cone({p,0},{p,height},.13f,.06f,{0x5b4a3d,.85f,0,.03f},6,false);
+            g.leafCluster({p,height+.7f},{1.9f,1.9f,1.7f},0,0x6fae6e,rng,detail,i%3==0);
+        }
+    }
+
     // The well: planting at the bottom and two ribbons of light winding up through all six turns.
     void well() {
         constexpr int sides=24;
@@ -595,13 +606,7 @@ struct ParkingDecks {
             const float t=(k*Storey-1.2f)/(top-1.2f);
             g.tube({Hub,k*Storey},{Hub+d*lerp(6.4f,2.f,t),k*Storey},.03f,metal,4,false);
         }
-        Rng rng{0x51a7u};
-        for (int i=0;i<9;++i) {
-            const V2 p=Hub+dir(Tau*(i+rng.range(-.2f,.2f))/9)*rng.range(8.8f,12.2f);
-            const float height=rng.range(3.2f,5.6f);
-            g.cone({p,0},{p,height},.13f,.06f,{0x5b4a3d,.85f,0,.03f},6,false);
-            g.leafCluster({p,height+.7f},{1.9f,1.9f,1.7f},0,0x6fae6e,rng,detail,i%3==0);
-        }
+        wellTrees();
         out.lights.push_back({g.frame.point({Hub,2.4f}),neon(),17,5200});
         out.lights.push_back({g.frame.point({Hub,12}),0x55d8ff,18,4200});
     }
@@ -813,6 +818,7 @@ void garageGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
         const V2 lobby=garage.liftCenter();
         if (out.mesh.layout) {
             solids(garage.g,i);
+            if (i) garage.wellTrees();
             garage.g.fixture({2*ParkingDecks::liftHalf.x,2*ParkingDecks::liftHalf.y},Roof*Storey+3.5f,{lobby,0});
             for (float y:i ? std::span<const float>(ParkingDecks::lines1) : std::span<const float>(ParkingDecks::lines0))
                 for (int n=0;n<=garage.bays()/3;++n) {

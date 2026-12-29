@@ -961,7 +961,7 @@ struct OpenLot {
     }
 };
 
-// Trees stand in loose groups. A car snaps them, so each is a fixture and the place is settled while the city is laid out.
+// Trees stand in loose groups. Each stops a car, so the place is settled while the city is laid out.
 void grove(const Ground& p,const Cell& cell,const OpenLot* land,const Carpet& k) {
     constexpr int n=8;
     constexpr float pitch=CellSize/float(n);
@@ -989,7 +989,7 @@ void grove(const Ground& p,const Cell& cell,const OpenLot* land,const Carpet& k)
                 taken=taken || std::ranges::any_of(near->second.fixtures,[&](const Footprint& f) {return len(f.base.xy()-q)<len(f.size)*.5f+2.2f;});
             if (taken) continue;
         } else if (std::ranges::none_of(cell.fixtures,[&](const Footprint& f) {
-            return f.fixture!=Fixture::Solid && len2(f.base-at.frame.origin)<1e-4f && std::abs(wrapAngle(f.yaw-heading(at.frame.x.xy())))<.001f;
+            return len2(f.base-at.frame.origin)<1e-4f && std::abs(wrapAngle(f.yaw-heading(at.frame.x.xy())))<.001f;
         })) continue;
         if (zone==Zone::Kiln && seed%3) pallets(at,seed>>4,p.detail);
         else streetTree(at,StreetTrees[zone==Zone::Northline ? seed%2 : zone==Zone::Kiln ? 0 : (seed>>3)%16 ? seed%4 : 4],seed>>5,p.detail);

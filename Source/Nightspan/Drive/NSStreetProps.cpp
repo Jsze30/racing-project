@@ -400,7 +400,10 @@ void planterBasin(Geo g,Rng rng) {
     }
 }
 
+constexpr V2 PlanterTrunk{.18f,.18f}; // A car that flies over the bowl still meets it.
+
 void planter(Geo g,Zone zone,Rng rng,int detail) {
+    g.fixture(PlanterTrunk,1.9f);
     if (g.fixture({2.33f,.94f},.55f)) return;
     constexpr Mat bark{0x62564b,.82f};
     const float wind=dot(g.frame.x,V3{.83f,-.55f,0})*rng.range(.44f,.76f);
@@ -467,6 +470,7 @@ void seatWall(Geo g,Zone zone,float length,int detail) {
 
 void gardenSeat(Geo g,Zone zone,Rng rng,bool tree,int detail) {
     // A continuous seat wall with a planted bowl at each end.
+    if (tree) g.fixture(PlanterTrunk,1.9f,{-3,0,0});
     if (g.fixture({8.4f,1.02f},.54f)) return;
     const bool lab=zone==Zone::Helix;
     seatWall(g,zone,3.56f,detail);

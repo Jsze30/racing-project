@@ -1579,7 +1579,8 @@ void westsideLots(const OpenLand& land) {
 void broadleaf(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering) {parkTree(g,h,rng,detail,leaf,flowering,Crown::Round);}
 
 void parkTree(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering,Crown form) {
-    if (g.fixture({.4f,.4f},h*.4f)) return;
+    const float stout=form==Crown::Broad ? 1.35f : form==Crown::Birch ? .7f : 1.f,trunk=.022f*stout*h;
+    if (g.fixture({2*trunk,2*trunk},h*.4f)) return;
     const Mat bark=form==Crown::Birch ? Mat{0xcfcabd,.7f} : Mat{0x544b40,.82f};
     const float lean=(form==Crown::Column ? .3f : 1.f)*rng.range(-.05f,.05f)*h;
     const float wide=form==Crown::Column ? .15f : form==Crown::Broad ? .43f : form==Crown::Birch ? .22f : .31f;
@@ -1592,8 +1593,7 @@ void parkTree(Geo g,float h,Rng rng,int detail,RGB leaf,bool flowering,Crown for
         g.bough({lean,0,h*(middle-.06f)},V3{0,crown.y*1.15f,0},{.1f*h,0,crown.z*1.18f},flowering ? Picture::Bloom+1 : Picture::Crown+1,mixColor(leaf,0xffffff,.7f));
         return;
     }
-    const float stout=form==Crown::Broad ? 1.35f : form==Crown::Birch ? .7f : 1.f;
-    g.cone({0,0,-.3f},fork,.022f*stout*h,.013f*stout*h,bark,detail ? 3 : 6,false);
+    g.cone({0,0,-.3f},fork,trunk,.013f*stout*h,bark,detail ? 3 : 6,false);
     if (form==Crown::Broad && !detail) {
         // Three limbs carry a crown each, so the outline has hollows with sky in them.
         const float turn=rng.range(0,Tau);

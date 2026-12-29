@@ -403,7 +403,7 @@ void pallets(Geo g,unsigned seed,int detail) { // Goods in film on wood.
 void streetTree(Geo g,const Species& kind,unsigned seed,int detail) {
     Rng rng{mixBits(seed)};
     const float height=kind.height*rng.range(.92f,1.08f),lean=rng.range(-.16f,.16f);
-    if (g.fixture({.2f,.2f},height*.6f,{},Fixture::Bench)) return;
+    if (g.fixture({.2f,.2f},height*.6f)) return;
     const V3 middle{lean,lean*.5f,height-kind.rise},fork{lean*.4f,0,height-kind.rise*1.75f};
     if (detail>=2) {
         for (V3 across:{V3{1,0,0},V3{0,1,0}}) g.bough(middle,across*kind.crown,Up*kind.rise,kind.blossom ? Picture::Bloom : Picture::Crown,mixColor(kind.leaf,0xffffff,.6f));
