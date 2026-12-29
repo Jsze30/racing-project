@@ -62,10 +62,11 @@ encode() {
     local view=$1 name=$2 images=$3 start=$4 count=$5 rate=$6
     local suffix='' width=2560 height=1440 crop='' pass first
     if [[ $view != wide ]]; then suffix=-mobile; width=1536; height=1728; fi
-    # Keep the guardrail posters out of both Pursuit views.
+    # Exclude the guardrail posters in Pursuit and frame the Corsair more tightly on desktop.
     case "$view:$name" in
         wide:pursuit) crop='crop=2816:1584:760:384,' ;;
         portrait:pursuit) crop='crop=1872:2106:165:165,' ;;
+        wide:runway) crop='crop=2880:1620:480:270,' ;;
         center:*) crop='crop=1920:2160:960:0,' ;;
     esac
     local base="$work/clips/$name$suffix" scale="${crop}scale=$width:$height:flags=lanczos:in_range=full"
@@ -177,7 +178,7 @@ shot() {
     fi
     # Capture a wider field of view where a center crop would cut off the action.
     case "$1" in
-        rosso|fastbend|metropolis|speedway|pursuit|glasswater|ledger)
+        rosso|fastbend|metropolis|speedway|pursuit|summit|glasswater|vector)
             record wide "$@"
             record portrait "$@" ;;
         *) record both "$@" ;;
@@ -192,28 +193,29 @@ shot fastbend road 275 24 123 204 19 14 -NightRoad=406 -NightStation=623 -NightF
     -NightPace=167 -NightTime=17:37 -NightWeather=Clear -NightTraffic=0 -NightCamera=chase
 shot metropolis road 212 37 140 215 26 18 -NightRoad=135 -NightStation=10 -NightForward=1 -NightLane=0 -NightVehicle=9 -NightPace=204 \
     -NightTime=18:45 -NightWeather=AfterRain -NightFinish=0 -NightTraffic=0 -NightCamera=chase
-shot speedway race 708 0 150 222 18 13 -NightRace=20 -NightSkill=4 -NightTraffic=0 -NightVehicle=7 \
-    -NightCamera=chase -NightPace=350 -NightTime=16:34 -NightWeather=Clear
+shot speedway race 718 0 150 222 18 13 -NightRace=20 -NightSkill=2 -NightTraffic=0 -NightVehicle=7 \
+    -NightCamera=chase -NightPace=286 -NightTime=16:34 -NightWeather=Clear
 shot helix garage 0 86 150 292 18 13 -NightGarage=7 -NightPlane=0,1 -NightTraffic=1 \
     -NightTime=17:46 -NightWeather=Clear -NightKeys=1.SpaceBar.290,68.V.222,82.Gamepad_LeftX.156.-100
-shot neon road 812 32 144 230 25 17 -NightVehicle=23 -NightRoad=102 -NightStation=102 -NightForward=0 -NightLane=0 -NightPace=151 \
-    -NightTime=05:30 -NightWeather=AfterRain -NightFinish=1 -NightTraffic=2 -NightCamera=cockpit
-shot bank default 0 243 150 495 18 12 -NightVehicle=7 -NightTime=17:42 -NightWeather=Clear \
-    -NightTraffic=0 -NightPointer=6.521.562 -NightKeys=2.M,10.LeftMouseButton.2,18.SpaceBar,24.W.470,40.SpaceBar.142
+shot neon road 812 38 136 230 25 17 -NightVehicle=23 -NightRoad=102 -NightStation=102 -NightForward=0 -NightLane=0 -NightPace=151 \
+    -NightTime=21:48 -NightWeather=AfterRain -NightFinish=1 -NightTraffic=2 -NightCamera=cockpit
+shot surge garage 0 264 126 390 21 16 -NightGarage=8 -NightBoat=7,-512.5,1464,-90 -NightFinish=3 -NightTraffic=0 \
+    -NightTime=15:36 -NightWeather=Clear -NightSkip=215 -NightKeys=1.W.387,54.SpaceBar.332,164.D.13,199.A.24,248.D.14,320.A.18
 shot pursuit road 285 86 148 247 23 16 -NightRoad=373 -NightStation=1770 -NightForward=0 -NightLane=0 -NightVehicle=41 -NightPace=148 \
     -NightTime=14:36 -NightWeather=Clear -NightFinish=0 -NightTraffic=2 -NightCamera=chase
-shot tunnel road 210 57 146 210 21 15 -NightVehicle=6 -NightCamera=nose -NightRoad=262 -NightStation=1916 -NightForward=1 -NightLane=0 \
-    -NightPace=350 -NightTime=12:55 -NightWeather=Clear -NightFinish=3 -NightTraffic=0
-shot capstan launch 0 258 150 438 21 14 -NightLaunch=4 -NightVehicle=3 -NightTraffic=0 -NightCamera=chase \
-    -NightWeather=Clear -NightTime=17:35 -NightKeys=8.W.429
+shot runway garage 0 170 144 360 20 15 -NightGarage=7 -NightPlane=13,0 -NightFinish=2 -NightTraffic=0 -NightTime=18:42 -NightWeather=Clear \
+    -NightSkip=90 -NightKeys=1.BackSpace.65,80.SpaceBar.277,136.W.199,73.Gamepad_RightY.6.100,79.Gamepad_RightX.86.68,165.Gamepad_RightX.192.-18
+shot bank default 0 243 150 495 18 12 -NightVehicle=7 -NightTime=17:42 -NightWeather=Clear \
+    -NightTraffic=0 -NightPointer=6.521.562 -NightKeys=2.M,10.LeftMouseButton.2,18.SpaceBar,24.W.470,40.SpaceBar.142
+shot summit road 281 115 134 249 20 15 -NightRoad=371 -NightStation=565 -NightForward=1 -NightLane=0 -NightVehicle=32 -NightPace=262 \
+    -NightTime=22:14 -NightWeather=Clear -NightFinish=0 -NightTraffic=2 -NightCamera=nose
 shot glasswater garage 0 54 150 218 18 12 -NightCamera=chase -NightGarage=8 -NightBoat=5,-385,86,16 -NightTraffic=1 \
     -NightTime=17:14 -NightWeather=Clear -NightKeys=1.W.216,55.SpaceBar.142,117.A.29,34.Gamepad_RightX.26.57,60.Gamepad_RightX.122.25
-shot daybreak road 319 118 126 244 20 14 -NightRoad=259 -NightStation=2772 -NightForward=1 -NightLane=0 -NightVehicle=37 \
-    -NightPace=108 -NightCamera=cockpit -NightTraffic=0 -NightWeather=Clear -NightTime=06:14
-shot ledger race 616 158 150 308 16 11 -NightRace=42 -NightSkill=4 -NightTraffic=0 -NightVehicle=33 \
-    -NightCamera=chase -NightPace=350 -NightTime=16:45 -NightWeather=Clear
-shot backflip launch 0 224 150 413 18 12 -NightLaunch=11 -NightVehicle=39 -NightTraffic=0 -NightCamera=chase \
-    -NightWeather=Clear -NightTime=17:25 -NightKeys=8.W.403,220.Gamepad_LeftY.136.-100
+shot daybreak road 437 0 126 130 20 14 -NightRoad=259 -NightStation=2772 -NightForward=1 -NightLane=0 -NightVehicle=37 \
+    -NightPace=108 -NightCamera=cockpit -NightTraffic=0 -NightWeather=Clear -NightTime=06:14 \
+    -NightKeys=0.Gamepad_RightTriggerAxis.60.17,60.Gamepad_RightTriggerAxis.68.16,64.Gamepad_LeftX.8.18,72.Gamepad_LeftX.8.28,80.Gamepad_LeftX.8.37,88.Gamepad_LeftX.8.40,96.Gamepad_LeftX.8.40,104.Gamepad_LeftX.8.37,112.Gamepad_LeftX.8.30,120.Gamepad_LeftX.8.27
+shot vector road 288 38 138 182 23 17 -NightRoad=67 -NightStation=159 -NightForward=0 -NightLane=0 -NightVehicle=31 -NightPace=205 \
+    -NightTime=22:36 -NightWeather=AfterRain -NightFinish=0 -NightTraffic=2 -NightCamera=chase
 shot express road 370 0 140 198 22 15 -NightRoad=370 -NightStation=1190 -NightForward=1 -NightLane=0 -NightVehicle=24 -NightPace=284 \
     -NightTraffic=1 -NightCamera=chase -NightTime=18:23 -NightWeather=Clear -NightFinish=0
 
