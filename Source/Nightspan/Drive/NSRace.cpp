@@ -998,7 +998,7 @@ void Game::raceStep(float dt) {
     for (auto& r:race.rivals) if (!r.remote() && r.here && (r.car.freeMotion() || r.car.overboard || r.loose>0)) {
         if (adrift(*city,r.car)) enterWater(r.car);
         if (r.car.overboard) {r.loose=0;advanceOverboard(r.car,dt);continue;}
-        if (r.loose>0 && !r.car.freeMotion()) {regain(*this,r,dt);continue;}
+        if (r.loose>0 && !r.car.freeMotion() && !r.car.wreck.out()) {regain(*this,r,dt);continue;}
         slideOn(*this,r,dt);
         auto& at=r.progress.distance;
         if (c.jump && r.progress.launched && !r.car.tumbling && !r.progress.next) {

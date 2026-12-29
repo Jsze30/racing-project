@@ -2002,7 +2002,7 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     Controls controls;
     controls.steer=clamp(2.f*turn-.4f*car.yawRate,-1.f,1.f);
     if (std::abs(speed)<4.f && std::abs(turn)>.3f) controls.throttle=.6f; // Come round.
-    else controls.brake=.7f;
+    else if (std::abs(turn)>.3f || std::abs(rival.offset)>axis.halfWidth) controls.brake=.7f; // Else lifting is enough, and leaves the tires for steering.
     integrateVehicle(car,controls,city,dt,game.weather.wet);
     constrainVehicle(car,city,from,dt,&game.traffic.broken);
     for (int i=0;i<3;++i) {
