@@ -1213,9 +1213,24 @@ void rank(Race& race); // Finds out the place of the player.
 bool chaseLane(Game& game,Race::Rival& r,V3 middle,int reach,const std::function<float(const Spawn&)>& cost,const std::function<bool(const Spawn&)>& fits={});
 V2 rivalRoom(const Course& course,bool bike,float distance);
 float straightOn(const City& city,int road,float s,bool along,float most,Spawn* end=nullptr); // Metres before everybody has to turn off, up to this many. Also the lane there.
+// What a car really does, so that the computer drivers use all of it and no more. cornerLimit() and the like are estimates,
+// so it goes round an empty pad once, with the same physics as in the player's hands.
+struct CarLimits {
+    static constexpr float Every=10.f,Interval=8.f,CarInterval=2.f; // Metres per second between the entries.
+    std::array<float,85> corner{}; // Resolves the drop in car grip above 20 m/s and the fastest car on nitro.
+    std::array<float,13> brakes{},gas{};
+    bool bike=false;
+    float lift=0;
+    CarLimits(const Spec& s,const Handling& rules,float wet,bool rough);
+    float turning(float speed)const;  // Sideways on level ground, m/s².
+    float stopping(float speed)const; // m/s².
+    float pulling(float speed)const;  // Share of driveLimit().
+};
+const CarLimits& limitsOf(const Spec& s,const Handling& rules,float wet,bool rough=false); // Rough: on trust, without the pad. Valid until the next call.
 // Seconds from this place on the grid to the finish, for a driver of this pace alone on the road.
 float raceSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace=Race::Perfect,float grid=0,
                   std::vector<float>* clock=nullptr); // Also the clock along the last lap.
+float roughSeconds(const Course& course,const Spec& s,const Handling& handling,float wet); // To compare many cars.
 bool adrift(const City& city,const Vehicle& v); // Whether a car has left the quay, or gone so far into a lake that it floats.
 void enterWater(Vehicle& v);
 // In an event a car is back on the road after one second in the water.
