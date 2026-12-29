@@ -2037,7 +2037,17 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     Controls controls;
     controls.steer=clamp(2.f*turn-.4f*car.yawRate,-1.f,1.f);
     const bool across=std::abs(turn)>.3f;
-    if (across || std::abs(rival.offset)>axis.halfWidth) {
+    // With the nose against a wall, back away from it for a second.
+    if (rival.stalled<0) rival.stalled=std::min(0.f,rival.stalled+dt);
+    else rival.stalled=across && std::abs(speed)<.5f ? rival.stalled+dt : 0;
+    if (rival.stalled>.4f) rival.stalled=-1;
+    const bool back=rival.stalled<0;
+    if (back!=(car.gear<0) && std::abs(speed)<.5f) car.gear=back ? -1 : 1;
+    if (car.gear<0) {
+        controls.steer=-controls.steer;
+        if (back) controls.throttle=.6f;
+        else controls.brake=.7f;
+    } else if (across || std::abs(rival.offset)>axis.halfWidth) {
         if (std::abs(speed)<(across ? 4.f : 8.f)) controls.throttle=.6f; // Come round, and back to the road.
         else controls.brake=.7f;
     } // Else lifting is enough, and leaves the tires for steering.
@@ -2055,7 +2065,7 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     if (car.freeMotion() || car.overboard) return;
     const bool inside=std::abs(rival.offset)<axis.halfWidth && std::abs(car.p.z-axis.p.z-climbTo(course,axis,rival.offset))<3.f;
     const bool steady=std::abs(away(0))<.15f && std::abs(car.yawRate)<.6f && std::abs(cross(along,car.velocity.xy()))<1.5f;
-    if (inside && rival.loose>.2f && (steady || (rival.loose>Longest && std::abs(away(0))<.5f))) rival.loose=0;
+    if (inside && rival.loose>.2f && (steady || (rival.loose>Longest && std::abs(away(0))<.5f)) && car.gear>0) rival.loose=rival.stalled=0;
     else if (rival.loose>Longest) { // recoverRival() looks for a free place on the road at once, and then every quarter of a second.
         rival.speed=0;
         rival.blocked=std::max(rival.blocked,3.f-.5f*dt);
