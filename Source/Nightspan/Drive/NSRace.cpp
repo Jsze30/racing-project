@@ -432,7 +432,7 @@ float runOut(const Course& c,V3 p,float distance) {
 } // namespace
 
 void regain(Game& game,Race::Rival& rival,float dt); // Both in NSRivals.cpp.
-float levelSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,int level);
+float levelSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,int level,bool track=false);
 
 float Race::par(int skill,int place) {
     constexpr std::array<float,levels.size()> quickest{1.167f,1.112f,1.072f,1.038f,1.028f,1.019f,1.009f,1.f},spread{.06f,.05f,.04f,.03f,.025f,.02f,.015f,.01f};
@@ -442,7 +442,7 @@ float Race::par(int skill,int place) {
 }
 
 float Race::pace(int skill,int place) {
-    constexpr std::array<float,levels.size()> quickest{.27f,.42f,.55f,.65f,.77f,.94f,1.1f,Perfect};
+    constexpr std::array<float,levels.size()> quickest{.285f,.44f,.565f,.645f,.765f,.94f,1.1f,Perfect};
     const auto level=std::size_t(std::max(0,skill));
     const float back=float(place)/float(Field-2); // The front half stays close together.
     // The last one is nearly as slow as the quickest of the level below.
@@ -832,6 +832,9 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     Paces paces{[&](float pace) {return levelSeconds(c,mine,rules,weather.wet,pace,place(0),race.skill);}};
     raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.
     const float best=levelSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),race.skill);
+    // A level is the time of somebody who loses it in the bends and stays on the gas in between, as people do and as on a race track. How a rival in the streets gets to that time is their own thing.
+    const auto share=[&](int i) {return levelSeconds(c,mine,rules,weather.wet,Race::pace(race.skill,i),place(0),race.skill,true)/paces.seconds(Race::Perfect);};
+    const float quickest=share(0),slowest=share(Race::Field-2);
     // In a room the host has already chosen.
     const auto entries=race.event || race.skill<=Race::Off ? std::vector<Model>{} : opponents(id,model,race.skill);
     for (int slot=0;slot<int(race.rivals.size());++slot) {
@@ -845,7 +848,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         // The best are on the gas with the lights, which fills their nitro as it does the player's.
         const float slow=sat(1-float(race.skill)/float(Race::levels.size()-1));
         r.reaction=.02f+.26f*slow*slow+lerp(.004f,.014f,slow)*float((i*3+id)%8);
-        const float par=c.closed() ? paces.seconds(Race::pace(race.skill,i))/paces.seconds(Race::Perfect) : Race::par(race.skill,i);
+        const float back=float(i)/float(Race::Field-2),par=lerp(quickest,slowest,back*back);
         const float time=best*par-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(i))/(place(0)-place(Race::Field-1));
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
         // Where a slow driver loses hardly any time either, the fading ends early in the same way.
