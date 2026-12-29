@@ -1141,8 +1141,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     rival.rest=std::max(0.f,rival.rest-dt);
     const auto leave=[&] {rival.attack=Attack::None;rival.attacking=0;rival.rest=temper.rest*(1.f+.03f*float(&rival-game.race.rivals.data()));}; // The target stays known until then.
     const auto across=[&](const Prey& other) {return other.place-shift(other.gap)-rival.offset;};
-    bool able=temper.rest>0 && !finished && !launching && !s.bike && rival.loose<=0 && !rival.car.wreck.safe() && v>15.f && distance>groove.straight+80.f && !course.jump &&
-        (rival.attack!=Attack::None || rival.rest<=0);
+    bool able=temper.rest>0 && !finished && !launching && !s.bike && rival.loose<=0 && !rival.car.wreck.safe() && distance>groove.straight+80.f && !course.jump &&
+        (rival.attack!=Attack::None || (rival.rest<=0 && v>15.f));
     if (able) {
         for (const Hazard& danger:hazards) able=able && (danger.gap<-15.f || danger.gap>20.f+2.5f*std::max(5.f,v-danger.along));
         // Two at a time in the whole field.
@@ -1160,7 +1160,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         const Spec& shape=spec(car.model);
         const V2 travel=car.velocity.xy();
         if ((player ? game.race.player.finish : other->progress.finish)>0 || shape.bike || car.wreck.safe() || car.overboard || car.freeMotion() ||
-            (car.clean<2.f && rival.attack==Attack::None) || len(travel)<12.f || dot(unit(travel),dir(car.yaw))<.94f) return out;
+            (rival.attack==Attack::None && (car.clean<2.f || len(travel)<12.f)) || len(travel)<4.f || dot(unit(travel),dir(car.yaw))<.94f) return out;
         for (const auto& third:game.race.rivals) // One at a time, and then some peace.
             if (&third!=&rival && third.target==who && third.loose<=0 && third.racing() && (third.attack!=Attack::None || third.rest>.6f*temper.rest)) return out;
         out={who,&car,gapTo(where),0,0,.5f*(s.length+shape.length),.5f*(s.width+shape.width)};
@@ -1209,7 +1209,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
                 (wall>.6f || (turn.brakes<1.3f*v && turn.metres>10.f && turn.pace<.85f*v && turn.way*away<0)))
                 weigh(Attack::Lean,.5f+.2f*slow+.2f*wall+.15f*empty+(seen.gap>0 ? .1f : 0.f));
             // Behind them before a slow bend: close up, and brake a little later than they do.
-            if (seen.gap>0 && bumper>1.f && bumper<6.5f && apart<seen.widths && turn.pace<.67f*v && turn.brakes<1.6f*v && turn.metres>30.f && closing<3.f && closing>-temper.tap-4.f)
+            if (seen.gap>0 && bumper>1.f && bumper<5.5f && apart<seen.widths && turn.pace<.67f*v && turn.brakes<1.1f*v && turn.metres>30.f && closing<3.f && closing>-temper.tap-4.f)
                 weigh(Attack::Tap,.45f+.3f*slow+.15f*wall+.15f*empty);
         }
     }
@@ -1364,7 +1364,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             theirs-way*(prey.widths+(rival.attacking<Shown ? .1f : -.5f*sat((rival.attacking-Shown)/.4f))) : theirs-way*.25f*spec(prey.car->model).width;
         const float from=std::max(left,low),to=std::min(rightEdge,high);
         const bool fits=from<=to,tap=rival.attack==Attack::Tap; // A tap needs no more room than we have already.
-        if ((!fits && !tap) || (fits && std::abs(clamp(aim,from,to)-aim)>(tap ? .8f*prey.widths : .6f))) leave(); // Somebody else is there, or the road ends.
+        if ((!fits && !tap) || (fits && std::abs(clamp(aim,from,to)-aim)>(rival.attack==Attack::Lean ? .6f : .8f*prey.widths))) leave(); // Somebody else is there, or the road ends.
         else {
             if (fits) goal=clamp(aim,from,to);
             if (tap && target>=cruise-.01f) {
