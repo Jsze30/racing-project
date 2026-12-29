@@ -1567,7 +1567,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
             // Ask with the speed whose budget is this driver's own braking distance.
             const float need=std::max(0.f,speed*speed-limits.carry(20.f))/(2*limits.braking)+.15f*speed;
             const float pace=hunting ? std::max(3.1f,std::sqrt(89.f+10.f*need)-5.f) : std::max(3.1f,.6f*speed);
-            const V3 door=waits && !ground.trail.empty() ? ground.trail.front() : goal; // There the player left the streets.
+            const V3 door=(waits || (hunting && below)) && !ground.trail.empty() ? ground.trail.front() : goal; // There the player left the streets.
             const auto ask=[&](V3 from,float yaw,float budget) {
                 Route r=routeTo(city,from,yaw,door,budget);
                 r.roads.assign(r.line.size(),0);
@@ -1611,7 +1611,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
             bool cut=false;
             if (swing==0 && plan.line.size()>1) for (float spare:{1.1f,.35f}) {
                 if (cut || (spare<1 && onStreet && len2((goal-plan.line.back()).xy())<16.f)) break;
-                cut=crossCountry(ground,car,limits,s,soft,onStreet,goal,parked ? -20.f : crossing ? 0.f : .3f+5.f*(1-skill)*(1-skill),spare,plan);
+                cut=crossCountry(ground,car,limits,s,soft,onStreet,goal,parked || (hunting && below) ? -20.f : crossing ? 0.f : .3f+5.f*(1-skill)*(1-skill),spare,plan);
             }
             // To somebody who waits it goes from right here as well, in any direction.
             if (parked && !cut) {
