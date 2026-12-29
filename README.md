@@ -973,7 +973,7 @@ In a race or Chase it is all or nothing, for you, your friends and the opponents
 Small hits cost speed and leave marks, but your car or bike drives on as new.
 A crash that takes more than 50 km/h from it wrecks it, and so do a roll, a fall from a deck, the water, a rider thrown off, or a shove by another racer sideways into a curb.
 Scraping along a wall never does, and neither does anything that a car can knock over.
-You see your wreck in slow motion while the race goes on, and after two seconds you are back on the road just before that place, rolling and as good as new.
+You see your wreck in slow motion while the race goes on, and a second and a half later you are back on the road just before that place, rolling and as good as new.
 For the next two seconds you flash: nobody can hit you, and you hit nobody.
 A crash that takes more than 70 km/h from a motorcycle throws its rider off.
 After a lighter touch, a hard landing or a hasty change of direction it only wobbles and loses some speed.

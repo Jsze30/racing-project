@@ -261,10 +261,10 @@ struct Rider {
 // Until then it drives as new: dents only show, and are gone when it is back on the road.
 struct Wreck {
     static constexpr float Blow=Damage::Lasting; // The speed one crash has to take from it, in m/s.
-    static constexpr float Scene=2.f;   // Seconds from the crash until it is back on the road.
+    static constexpr float Scene=1.5f;   // Seconds from the crash until it is back on the road.
     static constexpr float Shield=2.f;  // Seconds it flashes there. Nothing hits it, and it hits nothing.
     static constexpr float Carry=.6f;   // How much of its speed before the crash it has again, if the next corner allows that.
-    static constexpr float Slow=.35f;   // The pace of the player's own view of it.
+    static constexpr float Slow=.4f;   // The pace of the player's own view of it.
     static constexpr float Blame=2.f;   // Seconds in which a touch by another racer still is the cause.
     static constexpr float Curb=6.f;    // The sideways speed into a curb that ends it, in m/s, but only if
     static constexpr float Shoved=1.f;  // another racer pushed it there within so many seconds.
