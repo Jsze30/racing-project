@@ -115,9 +115,8 @@ At a crossing let them wait behind the curb, walk while both lights for the cars
 Put a line behind bus shelters and in front of stalls, and small groups who talk on the wider walks.
 Fill Lantern and Crown in the evening and leave the harbor nearly to itself at four in the morning.
 Settle who is out while they are 150 m away, because nobody may vanish in plain sight when the clock moves on.
-Turn heads after a fast car within 48 m, step back from the curb for one that passes close and jump aside when its way over the next second leads through somebody.
-Let them pick the side that keeps them on the walk, and hurry whoever had to jump onto the road back as soon as the car has gone.
-Whatever happens, nobody ends up inside a car or inside somebody else.
+Turn heads after a fast car within 48 m.
+Three in five step out of the way of one that comes straight at them, but only in the last half second, so a fast car still gets most of them.
 Give those who stroll, cross and wait their own parts of the wardrobe and hand the outfits out in turn, so that no two neighbors look alike.
 During a fenced race clear the course and its walks and let people watch from behind the barricades instead, dense at some places and nobody at others.
 Keep everybody in one mesh on the graphics chip and [let it move them](../../Source/NightspanEditor/Walker.ush) through twelve pictures of a step and five of standing, because 170 people built anew for every picture would cost milliseconds.
@@ -125,6 +124,23 @@ A step is as long as the body advances, so no sole slides.
 Give everybody within 20 m a real face with lids, lips, brows and a hairline, because at a red light the player looks right at them.
 Pull a hood around the face instead of over it, and never over a helmet.
 When it rains, unfold the umbrellas from the hand one after the other over four seconds, and pull up the hoods of all who carry none.
+
+## People and vehicles
+
+[A vehicle that meets somebody](../../Source/Nightspan/Drive/NSPeople.cpp) throws them with the body of the motorcycle rider, so there is one solver for both and the crash of a motorcycle stays as it is.
+Give every vehicle an outline from its own mesh, a map of its upper and lower side in cells of about 14 cm, and push each joint out of it the shortest way.
+That alone makes a low nose scoop them onto the hood, the front of a van throw them ahead and a corner spin them aside.
+Test the way that both cover within a step, because at 150 mph a car moves more than half a meter in one.
+Below 1.7 m/s a vehicle only pushes them aside on their feet.
+Let them get up again if no blow was harder than 30 km/h and they did not come down on the head or the trunk with more than 11 m/s.
+Let them lie for 0.5 to 5 s and take 1.9 to 3.4 s to rise, longer after a harder blow, over sitting or over all fours depending on the side they lie on.
+Nobody stands up where a wall or a vehicle is in the way.
+Then they walk back to where the clock has them, or fall behind it by the time they lost if they walk along a curb.
+Whoever was hit harder stays down until the player is 200 m away, and does not come back for ten minutes.
+Take from the vehicle only what it costs to carry a body of 91 kg along, and never damage it.
+Rest a body that lies still, so that a street full of them costs nothing.
+Build the figure from the same clothes and the same head on those joints, so that nobody changes when they fall.
+A place that wants somebody within reach of a car calls `person` while its solids are laid out, and everybody drawn into a tile by `traveller` must be out of reach.
 
 ## Barricades
 

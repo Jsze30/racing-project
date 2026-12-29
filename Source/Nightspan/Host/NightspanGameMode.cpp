@@ -1643,6 +1643,8 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
     UpdateLens(Driver, Cut);
     if (State.scene) {
         State.scene->update(Game, State.lighting->settled(), DeltaSeconds);
+        Game.people.seen = State.scene->onFoot().seen;
+        Game.people.homes = State.scene->onFoot().homes;
         State.lighting->update(Game, State.scene->vehicleLights(), State.scene->streetLights(), State.scene->surroundings(), DeltaSeconds);
     }
     if (State.audio) State.audio->update(Game, AudioDelta);

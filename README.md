@@ -935,7 +935,9 @@ A wrecked street car flashes its hazard lights, and the others drive around it, 
 They do the same around your own damaged car when you leave it standing.
 People walk along the sidewalks alone, in twos and threes, wait at crossings, cross while the cars have red and line up at stalls and bus stops.
 Evenings in Lantern and Crown are crowded, four in the morning is quiet, and in the rain umbrellas and hoods go up.
-They glance at fast cars and keep walking, disappearing only while a vehicle overlaps them.
+They glance at fast cars, and some step aside in time.
+Hit one slowly and they fall, get up and walk on.
+Hit one at more than about 20 mph and they fly like the rider of a motorcycle and stay down until you have left the area.
 During a race they watch from behind the barricades.
 A crash that takes less than 50 km/h from the car leaves marks, but it drives on as before.
 Beyond that, damage affects steering, grip and power until you repair the vehicle.

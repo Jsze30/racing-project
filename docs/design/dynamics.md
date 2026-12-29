@@ -159,6 +159,7 @@ Let a breakaway prop take only as much speed from a motorcycle as from a car of 
 Without a rider it tumbles until somebody gets back on, and it never stands up by itself.
 Move the rider as 15 joints with the weight of a body, bones of fixed length, joints that only bend as far as real ones and leather that grips the road with 0.66.
 Let muscles pull toward a pose without any force from outside: arms that circle in the air, hands between the head and the ground from 0.55 s before it, tucked in at speed, spread out while sliding, then loose.
+The people on the walks fall with the same body, see [People and vehicles](streets.md#people-and-vehicles).
 Put the rider back in the saddle 0.6 s after coming to rest and at most 3 s after the throw.
 In an event wait 0.3 s and at most 1.6 s, and give back the speed that the same crash would have left a car by then: what the motorcycle still has and 9 m/s for each second, up to 35 m/s in a race and 20 m/s in a Chase.
 Let a smaller hit bend the rider's upper body by up to 26° on a spring, and put a foot down below 0.5 m/s until the motorcycle passes 1.2 m/s, both only as a picture that moves no motorcycle.

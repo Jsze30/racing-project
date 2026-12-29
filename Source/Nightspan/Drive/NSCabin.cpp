@@ -2078,6 +2078,8 @@ float shuffleAngle(float turn,float side) {
     return lerp(push,pull,smooth(.95f,2.48f,std::abs(turn)));
 }
 
+} // namespace
+
 V3 elbowPosition(V3 shoulder,V3 wrist,V3 down,float upper,float lower) {
     const V3 reach=unit(wrist-shoulder);
     const float d=len(wrist-shoulder);
@@ -2085,6 +2087,8 @@ V3 elbowPosition(V3 shoulder,V3 wrist,V3 down,float upper,float lower) {
     const V3 bend=unit(down-reach*dot(reach,down));
     return shoulder+reach*axial+bend*std::sqrt(std::max(0.f,upper*upper-axial*axial));
 }
+
+namespace {
 
 // A part of the body with rows like a pad, smooth between them. Angle 0 is the front of the pad, Pi its back.
 struct Limb {

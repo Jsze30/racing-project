@@ -116,19 +116,20 @@ void lance(Geo g,const City& city,double time,float daylight) { // Water along t
     }
 }
 
-void people(Geo site,const City& city,const Sea& sea,V3 observer,double time,int detail,float daylight) {
+void people(Geo site,const City& city,const Sea& sea,V3 observer,double time,int detail,float daylight,const People& others,People& met) {
     for (const Hand& who:hands()) {
         const Geo g=site.local(who.p,who.yaw);
         const float far=len(g.frame.origin-observer),shown=smooth(106,96,far);
-        if (shown<=0 || far<1.3f) continue; // Whoever drives through one meets nobody.
+        if (shown<=0) continue;
         const int lod=detail || far>40 ? 2 : far>8 ? 1 : 0;
         Geo sized=g;
         sized.frame.x*=shown; sized.frame.y*=shown; sized.frame.z*=shown;
-        const Frame at=deckhand(sized,who.task,who.run,who.seat,who.seed,time,lod);
+        bool there=true;
+        const Frame at=deckhand(sized,who.task,who.run,who.seat,who.seed,time,lod,others,met,there);
         if (who.prop==Hand::Trolley) trolley(sized.local(at));
         if (far>90) continue;
-        if (who.prop==Hand::Rod) rod(sized.local(at),sea,time);
-        if (who.prop==Hand::Lance) lance(sized.local(at),city,time,daylight);
+        if (who.prop==Hand::Rod && there) rod(sized.local(at),sea,time);
+        if (who.prop==Hand::Lance && there) lance(sized.local(at),city,time,daylight);
     }
 }
 
@@ -288,12 +289,12 @@ void trifles(Geo site,V3 observer,double time,int detail,float daylight) {
 
 } // namespace
 
-void dockMotion(Mesh& out,const City& city,const Sea& sea,V3 observer,double time,int detail,float daylight) {
+void dockMotion(Mesh& out,const City& city,const Sea& sea,V3 observer,double time,int detail,float daylight,const People& others,People& met) {
     launches(out,city,sea,observer,time,detail,daylight);
     if (len2(observer.xy()-berth().xy())>1100.f*1100.f) return;
     const Geo site=Geo{out}.local(Site);
     moorings(out,sea,observer,time,detail);
-    people(site,city,sea,observer,time,detail,daylight);
+    people(site,city,sea,observer,time,detail,daylight,others,met);
     if (!detail) gulls(site,observer,time);
     trifles(site,observer,time,detail,daylight);
 }

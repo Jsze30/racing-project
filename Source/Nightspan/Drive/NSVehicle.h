@@ -247,6 +247,8 @@ struct Rider {
     Pose at{},velocity{};
     V3 blow{}; // Speed that the motorcycle just lost and they have not yet.
     float time=-1,down=-1,rest=0; // Seconds since the throw, since they first touched something, and of lying still.
+    float struck=0,landed=0; // The hardest blow so far by a vehicle, and to the trunk or head by anything, in m/s.
+    float floor=0; // Height of the ground below.
     int road=-1;
     bool free=false; // The gas was let go since.
     V2 sway{},swayRate{}; // Rider lean and impact response, forward and right in radians.
@@ -254,6 +256,30 @@ struct Rider {
     bool off()const{return time>=0;}
     bool loose()const{return off() || foot!=0 || len2(sway)>0;} // Not in the usual pose.
     bool done(bool hurry)const{return rest>(hurry ? .3f : .6f) || time>(hurry ? 1.6f : 3.f);} // Time to get back on.
+};
+struct TrafficCar;
+// The outside of a vehicle as a map of its upper and lower side, seen from above. Each cell already reaches a hand's
+// breadth further than the metal, about as far as the skin lies from a joint.
+struct Silhouette {
+    static constexpr int Along=34,Across=18;
+    V2 half{}; // Of the whole map, around the axle midpoint.
+    std::array<std::array<V2,Across>,Along> cells{}; // Bottom and top in meters. Empty where the bottom is above the top.
+    bool holds(int i,int j,float z,float room) const {
+        if (i<0 || j<0 || i>=Along || j>=Across) return false;
+        const V2 c=cells[std::size_t(i)][std::size_t(j)];
+        return c.x<=c.y && z>c.x-room && z<c.y+room;
+    }
+};
+const Silhouette& silhouette(Model model); // Both are made once, in some milliseconds. Passersby asks for all of them while the city loads.
+const Silhouette& silhouette(const TrafficCar& car);
+// A vehicle that bodies can meet during one step, where it is at the end of it.
+struct Shell {
+    const Silhouette* shape=nullptr;
+    Frame at{};
+    V3 velocity{},spin{};
+    V3 push{}; // What all bodies together gave it, in kg m/s.
+    V3 velocityAt(V3 p) const {return velocity+cross(spin,p-at.origin);}
+    float meets(V3 p,float radius,V3& out) const; // How deep it lies inside, and the shortest way out in the world.
 };
 struct Vehicle {
     static constexpr float ShiftHold=.35f; // Seconds locked in the new ratio after torque returns.
@@ -343,9 +369,13 @@ void beginFlight(Vehicle& v,const Vehicle& previous,const City& city);
 void advanceFlight(Vehicle& v,const City& city,const Controls& controls,float dt);
 void catchNet(Vehicle& v,V3 previous); // Nobody leaves a stunt park except through its gate.
 Vehicle spawnVehicle(Model model,const Spawn& where);
+V3 elbowPosition(V3 shoulder,V3 wrist,V3 down,float upper,float lower); // Or of a knee. It bends toward down.
 Rider::Pose saddlePose(const Vehicle& v); // Of a motorcycle with its rider on it.
 // NSRider.cpp. One step after the contacts: whether a blow throws them, and where they are if one has.
 void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const std::pair<Footprint,V3>> solids,float dt,bool ours=true,float forward=0);
+// One step of a body that nothing holds, around the motorcycle that it came off, if any.
+void advanceBody(Rider& r,const Rider::Pose& bones,const City& city,std::span<const std::pair<Footprint,V3>> solids,
+                 std::span<Shell> shells,const Vehicle* bike,float dt);
 std::array<Frame,Rider::Parts> riderFrames(const Rider::Pose& at);
 // Extra bite in corners once the steering setting passes the real car.
 inline float streetBite(float rack) {

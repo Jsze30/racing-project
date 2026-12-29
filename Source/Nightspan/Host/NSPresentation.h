@@ -26,6 +26,7 @@ public:
     virtual std::span<const Lamp> streetLights() = 0;
     virtual std::vector<std::shared_ptr<const LitTile>> surroundings() const = 0; // Tiles whose light can reach the driver.
     virtual bool ready() const = 0;
+    virtual const People& onFoot() const = 0; // Whom the last picture showed on their feet, for the steps after it.
 };
 class Lighting {
 public:
