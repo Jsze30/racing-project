@@ -1210,6 +1210,9 @@ ANightspanPawn::ANightspanPawn() {
 void ANightspanPawn::BeginPlay() {
     Super::BeginPlay();
     Runtime = MakeShared<FNightspanRuntime>();
+    FString Version;
+    if (GConfig) GConfig->GetString(TEXT("/Script/MacRuntimeSettings.MacRuntimeSettings"), TEXT("VersionInfo"), Version, GEngineIni);
+    Runtime->game.records.version = TCHAR_TO_UTF8(*Version);
     if (GConfig && !Runtime->isDrivingReplay()) {
         checkForUpdate(Runtime.ToSharedRef());
         if (!Runtime->isAutomated()) {
@@ -1241,9 +1244,6 @@ void ANightspanPawn::BeginPlay() {
             if (GConfig->GetString(TEXT("Nightspan"), craftSetting(Craft), Last, GGameUserSettingsIni) &&
                 Last == craftName(Craft,i)) Runtime->game.craftIndex[int(Craft)] = i;
         }
-        FString Version;
-        GConfig->GetString(TEXT("/Script/MacRuntimeSettings.MacRuntimeSettings"), TEXT("VersionInfo"), Version, GEngineIni);
-        Runtime->game.records.version = TCHAR_TO_UTF8(*Version);
         if (!Runtime->isAutomated())
             Runtime->game.records.open(TCHAR_TO_UTF8(*IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(
                 *(FPaths::ProjectSavedDir() / TEXT("Records")))));
