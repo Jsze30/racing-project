@@ -1801,24 +1801,9 @@ float raceSeconds(const Course& course,const Spec& s,const Handling& handling,fl
     return lapSeconds(course,honedFor(course,s,handling,wet,climbs(course,s,handling,wet,pace)),s,handling,wet,pace,grid,clock,false);
 }
 
-// To compare many cars, on the plain line in longer steps, each with its tightest bend, and with their numbers taken on trust.
+// To compare many cars, on the plain line and with their numbers taken on trust.
 float roughSeconds(const Course& course,const Spec& s,const Handling& handling,float wet) {
-    thread_local std::array<std::array<Groove,2>,2> known;
-    const bool high=climbs(course,s,handling,wet,Race::Perfect,true);
-    Groove& rough=known[s.bike][high];
-    if (rough.source!=course.route.line.data() || rough.length!=course.length()) {
-        const Groove& fine=grooveFor(course,s.bike,high);
-        const std::size_t n=fine.points.size()-1,cells=n/4;
-        rough=fine;
-        rough.step=fine.length/float(cells);
-        rough.points.resize(cells+1);
-        for (std::size_t i=0;i<=cells;++i) {
-            const std::size_t from=i*n/cells;
-            rough.points[i]=fine.points[from];
-            for (std::size_t k=from;k<std::min(n,(i+1)*n/cells);++k) if (std::abs(fine.points[k].bend)>std::abs(rough.points[i].bend)) rough.points[i].bend=fine.points[k].bend;
-        }
-    }
-    return lapSeconds(course,rough,s,handling,wet,Race::Perfect,0,nullptr,true);
+    return lapSeconds(course,grooveFor(course,s.bike,climbs(course,s,handling,wet,Race::Perfect,true)),s,handling,wet,Race::Perfect,0,nullptr,true);
 }
 
 void advanceRivals(Game& game,float dt) {
