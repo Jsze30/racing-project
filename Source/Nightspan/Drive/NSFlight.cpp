@@ -67,10 +67,11 @@ void bearOnPark(Vehicle& v,const Spec& s,const StuntPark& park) {
                              +s.height*std::abs(dot(b.z.xy(),across)))+.08f;
         const float in=.5f*piece.width-std::abs(p.y);
         const float hip=!piece.across.empty() && v.freeMotion() && v.velocity.z+v.heaveRate<0 ? piece.across.back().d : 0.f;
-        return in>=-arm && in<=arm+hip;
+        // A bumper can meet the middle of a ramp before the axle lands. A pipe has its own riding surface.
+        const bool landing=v.freeMotion() && !v.tumbling && piece.bore==0 && !piece.across.empty();
+        return in>=-arm && (in<=arm+hip || landing);
     };
-    // In flight the bumper can cross a lip before the leading axle lands, even in the middle of a wide ramp.
-    const bool supportBody=!s.bike && ((v.freeMotion() && !v.tumbling) || std::any_of(layout.pieces.begin(),layout.pieces.end(),overEdge));
+    const bool supportBody=!s.bike && std::any_of(layout.pieces.begin(),layout.pieces.end(),overEdge);
     for (int pass=0;pass<3;++pass) {
         bool touched=false;
         const auto bear=[&](V3 at,bool shell) {
