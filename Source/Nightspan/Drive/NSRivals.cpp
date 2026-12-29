@@ -587,7 +587,7 @@ struct Grip {
         return std::max(.5f,bike ? banked : bankedLock(level,banked,inward,speed));
     }
     // Share of the grip that a signed bend takes, per squared speed.
-    float busy(float speed,float bend,float slope) const {return std::abs(bend)/held(speed,std::copysign(slope,slope*bend),1.f);}
+    float busy(float speed,float bend,float slope) const {return bend==0 ? 0 : std::abs(bend)/held(speed,std::copysign(slope,slope*bend),1.f);}
     // Square of the speed some metres before a point that is passed at speed2.
     // Tires still busy with the bend have less left to brake with.
     float before(float speed2,float bend,float slope,float metres,float share) const {
@@ -605,17 +605,20 @@ struct Grip {
             for (int i=0;i<2;++i) speed2=held(std::sqrt(speed2),inward,share)*radius;
             return std::min(bound2,speed2);
         }
-        // Grip can fall as the car speeds up, so feeding the last estimate back can alternate
-        // between too fast and too slow. Keep the fastest speed known to hold the bend.
+        // Grip can fall as the car speeds up, so feeding the last estimate back can alternate between too fast and too slow.
+        // Close in from both sides instead. What the grip has left over is nearly a straight line in the squared speed.
         const float curvature=std::abs(bend);
-        float low=0,high=std::sqrt(bound2);
-        if (curvature==0 || bound2*curvature<=held(high,inward,share)) return bound2;
-        for (int i=0;i<14;++i) {
-            const float speed=.5f*(low+high);
-            if (speed*speed*curvature<=held(speed,inward,share)) low=speed;
-            else high=speed;
+        struct End {float speed2,left;};
+        const auto at=[&](float speed2) {return End{speed2,held(std::sqrt(speed2),inward,share)-speed2*curvature};};
+        End high=at(bound2);
+        if (high.left>=0) return bound2;
+        End low=at(0);
+        for (int i=0;i<8;++i) {
+            const End next=at(lerp(low.speed2,high.speed2,low.left/(low.left-high.left)));
+            if (std::abs(next.left)<.005f*next.speed2*curvature) return next.speed2;
+            (next.left>0 ? low : high)=next;
         }
-        return low*low;
+        return low.speed2;
     }
 };
 
@@ -1696,9 +1699,11 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
         if (lap) limit2[n]=limit2[0];
         for (int i=n;i>=0;--i) {
             const auto& point=groove.points[i];
-            const float bent=curve(point,line,0),known=limit2[i],fall=point.fall(line*point.offset);
+            float bent=curve(point,line,0);
+            if (std::abs(bent)<=gentle) bent=0;
+            const float known=limit2[i],fall=point.fall(line*point.offset);
             if (i<n && limit2[i+1]<top2) limit2[i]=std::min(limit2[i],grip.before(limit2[i+1],bent,fall,metres(i),slowing));
-            if (std::abs(bent)>gentle) limit2[i]=grip.carry(bent,fall,share,limit2[i]);
+            if (bent!=0) limit2[i]=grip.carry(bent,fall,share,limit2[i]);
             if (lap && i<n && limit2[i]==known) break; // The next lap changes nothing before here.
         }
     }

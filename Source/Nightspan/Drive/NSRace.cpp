@@ -403,7 +403,7 @@ float runOut(const Course& c,V3 p,float distance) {
 } // namespace
 
 float Race::par(int skill,int place) {
-    constexpr std::array<float,levels.size()> quickest{1.2f,1.145f,1.102f,1.067f,1.05f,1.033f,1.016f,1.f},spread{.06f,.05f,.04f,.03f,.025f,.02f,.015f,.01f};
+    constexpr std::array<float,levels.size()> quickest{1.167f,1.112f,1.072f,1.038f,1.028f,1.019f,1.009f,1.f},spread{.06f,.05f,.04f,.03f,.025f,.02f,.015f,.01f};
     const auto level=std::size_t(std::max(0,skill));
     const float back=float(place)/float(Field-2); // The front half stays close together.
     return quickest[level]+spread[level]*back*back;
