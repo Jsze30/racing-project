@@ -64,6 +64,7 @@ void Vehicle::strike(V2 arm, V2 inward, float closing, float deltaV, float slide
 }
 
 float Vehicle::harm(float closing) const {
+    if (wreck.shielded()) return 0;
     return stuntParkAt(p) ? crashScale*lerp(.2f,1.f,smooth(9.f,24.f,closing)) : crashScale;
 }
 
@@ -1462,7 +1463,7 @@ static void catchCurbs(Vehicle& v, const Spec& s, const City& city, float dt) {
         // It tips over the held wheels, which lifts the body.
         v.rollRate = lean + tip;
         v.heaveRate += .5f * s.track * std::abs(tip);
-        v.damage.bend(i, knock.closing, v.crashScale);
+        v.damage.bend(i, knock.closing, v.harm(knock.closing));
         v.wreck.curb(knock.closing);
     }
 }
