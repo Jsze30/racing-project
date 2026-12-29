@@ -187,18 +187,20 @@ Run [`./Tools/Build/reel.sh`](../../Tools/Build/reel.sh) from the project root.
 To use a different Development build, set `NIGHTSPAN_APP` to the path of its `.app` bundle.
 
 The script records 15 highlights at native speed with the HUD and audio off.
-Both cuts run for 2,167 frames (about 36.12 seconds at 60 fps).
+Both cuts run for 2,105 frames (about 35.08 seconds at 60 fps).
 Each highlight lasts at most 150 frames (2.5 seconds).
+The five night scenes are `metropolis`, `neon`, `runway`, `summit` and `vector`.
 Each `shot` line gives the name, drive, automatic lead-in, first saved frame, saved frame count and total playback length, then the desktop and phone bitrates in Mb/s and the game's options.
 Frame zero comes after the lead-in.
 Only the selected frames go into `-NightFrames`, while `-NightLength` lets scripted inputs finish after recording stops.
-For example, `capstan` saves frames 258 through 407 and keeps playing through frame 437 to release the throttle.
+For example, `glasswater` saves frames 54 through 203 and keeps playing through frame 217 to release the throttle.
 The capture settings disable dynamic resolution, anti-aliasing, motion blur and the road motion effect.
 Unreal's `-NoWrite` option keeps the recording resolution out of the player's settings.
 
 The desktop cut uses 3840×2160 captures for 2560×1440 video.
-The 1536×1728 phone cut uses separate 2160×2430 captures for `rosso`, `fastbend`, `metropolis`, `speedway`, `pursuit`, `glasswater` and `ledger` to keep the action in view.
-For the other eight shots, it crops the center 1920×2160 from the desktop capture.
+The 1536×1728 phone cut uses eight separate 2160×2430 captures for `rosso`, `fastbend`, `metropolis`, `speedway`, `pursuit`, `summit`, `glasswater` and `vector`.
+For the other seven shots, it crops the center 1920×2160 from the desktop capture.
+Both versions of `runway` share one capture, with a tighter 2880×1620 crop around the Corsair on desktop.
 Both versions of `pursuit` use a tighter crop to keep the guardrail posters out of frame.
 Both cuts use identical frame numbers.
 
