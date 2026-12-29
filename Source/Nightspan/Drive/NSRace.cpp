@@ -846,7 +846,8 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         const float par=c.closed() ? paces.seconds(Race::pace(race.skill,i))/paces.seconds(Race::Perfect) : Race::par(race.skill,i);
         const float time=best*par-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(i))/(place(0)-place(Race::Field-1));
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
-        const float fade=clamp(1-paces.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,0.f,Fade);
+        // Where a slow driver loses hardly any time either, the fading ends early in the same way.
+        const float fade=clamp(std::min(1-paces.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,paces.seconds(.1f)/time-1),0.f,Fade);
         r.pace=paces.of(time*(1-fade));
         r.late=paces.of(time*(1+fade));
         r.car=spawnVehicle(other,gridPoint(*city,c,r.progress.distance,r.offset));

@@ -450,9 +450,9 @@ float nerve(float pace) {
     return std::min({.3f+.57f*pace,.91f+.06f*pace,1.f});
 }
 
-// Top speed a driver dares. In the streets it falls with the nerve as much as the speed in a corner does. On a race track only beginners lift long before that.
+// Top speed a driver dares. In the streets it falls with the nerve as much as the speed in a corner does. A race track is wide and empty, there even beginners stay on the gas for most of it.
 float daring(const Course& course,const Spec& s,float skill) {
-    return s.maxSpeed*(course.closed() ? std::pow(skill,.05f)*lerp(.88f,1.f,smooth(.45f,.65f,skill)) : std::sqrt(skill));
+    return s.maxSpeed*(course.closed() ? 1.f-.11f*(1.f-skill)*(1.f-skill) : std::sqrt(skill));
 }
 
 // Seconds by which a driver brakes too early.
@@ -2066,7 +2066,7 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
         const float push=lerp(gas[std::size_t(at)],gas[std::size_t(at)+1],at-std::floor(at));
         const float left=grip.driven(push,speed,bend,slope,crest);
         const float calm=(speed<top ? std::max(.1f,push-Gravity*climb) : push-Gravity*climb)+left-push,boost=nitro ? (flame.velocity={speed,0,0},nitroPush(flame,s)) : 0.f;
-        const float fastest=nitro ? most : std::max(top,speed);
+        const float fastest=nitro ? most : std::max(top,speed-2.f*distance/std::max(1.f,speed)); // After it they roll out to the speed they dare, as in plan().
         const float next=std::sqrt(clamp(speed*speed+2.f*(calm+boost)*distance,.01f,std::min(bound2,fastest*fastest)));
         const float dt=2.f*distance/std::max(.1f,speed+next);
         seconds+=dt;
