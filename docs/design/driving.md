@@ -70,6 +70,7 @@ Read it from the kernel once per frame just before the simulation, and only wher
 Drop its demands after 0.2 s without a report and pause after 1 s, if it is one that repeats its reports.
 Rescale dead zones to full travel once, with 8% around the middle and 8% at the ends of a controller's steering, 3% and 4% on its triggers, and 12% and 5% on the stick for looking.
 For normal steering, raise the rescaled horizontal stick travel to the power 1.4 and restore its direction.
+Above 31 m/s (70 mph) let small movements of either stick and the first tap of a key ask a car for less, down to 45% at 87 m/s (195 mph), and end that by half of the result, so a car that can turn hard stays calm in a straight line.
 On an Xbox controller, half stick gives about 38% steering demand and 92% travel gives full demand.
 With the handbrake or bike rear brake held, use most of the stick's travel to set the [slide angle](dynamics.md#steering-and-assists).
 Near full travel, let the rear swing farther out.

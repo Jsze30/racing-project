@@ -425,6 +425,7 @@ float solitude(const Game& game,const Course& course,const Groove& groove,const 
     const auto offset=[](const Vehicle& car,const Hit& at) {return cross(unit(at.tangent.xy()),(car.p-at.p).xy());};
     for (const auto& other:game.race.rivals) if (&other!=&rival && other.racing()) {
         const float at=other.progress.distance;
+        if (other.loose>0 && std::abs(other.offset)-.5f*spec(other.car.model).width>axisAt(*game.city,course,at).halfWidth) continue; // Thrown off the road, in nobody's way.
         near(at,other.remote() ? offset(other.car,axisAt(*game.city,course,at)) : other.offset,other.car,other.speed,other.remote());
     }
     near(playerAt,offset(game.player,playerAxis),game.player,len(game.player.velocity.xy()),true);
@@ -1025,7 +1026,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     };
     if (bottle<=1.f && v>.75f*performance.maxSpeed && hazards.empty() && !finished && !launching && (!course.jump || rival.progress.launched)) {
         if (game.race.player.finish<=0) sight(game.player,playerAt);
-        for (const auto& other:game.race.rivals) if (&other!=&rival && other.racing() && other.progress.finish<=0) sight(other.car,other.progress.distance);
+        for (const auto& other:game.race.rivals) if (&other!=&rival && other.racing() && other.loose<=0 && other.progress.finish<=0) sight(other.car,other.progress.distance);
     }
     const bool worth=worthNitro(now,std::max(0,course.laps-1-int(rival.progress.splits.size())),rival.car.nitro,
                                 (course.length()*float(course.laps)-distance)/std::max(20.f,v),rival.car.burn>0);
@@ -1275,8 +1276,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const float heel=able && !hunting && turn.pace<.67f*v && turn.brakes>0 ? .35f : 1.f;
     const Vehicle* met=nullptr; // Whose car consider() looks at.
     float wake=1e6f; // Where the calm air is, across the road.
-    const auto consider=[&](float gap,float place,float otherSpeed,float length,float width,bool driver,bool stopped=false) {
-        const float lateral=place-shift(gap),merged=clamp(place,-tight,tight)-shift(gap);
+    const auto consider=[&](float gap,float place,float otherSpeed,float length,float width,bool driver,bool stopped=false,bool thrown=false) {
+        // Whoever was thrown off the line does not file in with the others, so all that counts is where they are.
+        const float lateral=place-shift(gap),merged=thrown ? lateral : clamp(place,-tight,tight)-shift(gap);
         const float reach=.5f*(s.length+length)+.75f+turnGap;
         const float space=.5f*(s.width+width)+(s.bike ? (driver ? .9f : 1.35f) : .46f);
         const float dv=v-otherSpeed;
@@ -1303,7 +1305,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
                 (tight<3.4f || std::abs(clamp(place,-tight,tight)-clamp(rival.offset,-tight,tight))<space);
             // Two locked side by side through a bend would both be slow. Whoever is behind tucks in, unless they are about to be past.
             const bool locked=costly && !driver && gap>1.2f*dv;
-            if (gap>0 && otherSpeed>2.f && (lets || (closed && !wide) || squeezed || locked)) beside=std::min(beside,otherSpeed);
+            if (!thrown && gap>0 && otherSpeed>2.f && (lets || (closed && !wide) || squeezed || locked)) beside=std::min(beside,otherSpeed);
             if (!finished) side=rival.offset-lateral;
         }
         const float lead=std::max(0.f,otherSpeed);
@@ -1328,8 +1330,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         // Go round a much slower car even if only the lane ahead leads into it.
         if (dv>6.f) separation=std::min(separation,std::abs(lateral-resting));
         if (finished || launching || margin>=passGap || separation>=space+.22f) return;
-        if (bend>.3f && lead>2.f && separation<.4f*space) return;
-        if (met && met==front.car && margin>1.5f && tow) {
+        if (!thrown && bend>.3f && lead>2.f && separation<.4f*space) return;
+        if (met==front.car && margin>1.5f && tow) {
             // Who closes in fast stays in the tow for as long as they can still get clear of the bumper.
             const float out=std::max(0.f,space-std::abs(lateral-rival.offset))/3.f+.35f;
             if (!strike || (dv>2.f && margin-dv*out-(flame ? 3.5f*out*out : 0.f)>1.5f)) {wake=lateral;return;}
@@ -1400,7 +1402,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         const Spec& shape=spec(other.car.model);
         const std::size_t known=company.size();
         met=&other.car;
-        consider(gapTo(other.progress.distance),other.offset,other.speed,shape.length,shape.width,false);
+        consider(gapTo(other.progress.distance),other.offset,other.speed,shape.length,shape.width,false,other.loose>0 && other.speed<8.f,other.loose>0);
         if (company.size()>known) {
             int cell;
             groove.cell(other.progress.distance,cell);
@@ -2129,7 +2131,9 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     rival.loose+=dt;
     if (car.freeMotion() || car.overboard) return;
     const bool inside=std::abs(rival.offset)<axis.halfWidth && std::abs(car.p.z-axis.p.z-climbTo(course,axis,rival.offset))<3.f;
-    const bool steady=std::abs(away(0))<.15f && std::abs(car.yawRate)<.6f && std::abs(cross(along,car.velocity.xy()))<1.5f;
+    // plan() takes over a slow car at any angle that it could have in a bend, as long as it goes where it points.
+    const float quick=smooth(6.f,20.f,rival.speed);
+    const bool steady=std::abs(away(0))<lerp(.5f,.15f,quick) && std::abs(car.yawRate)<lerp(1.5f,.6f,quick) && std::abs(cross(lerp(dir(car.yaw),along,quick),car.velocity.xy()))<1.5f;
     if (inside && rival.loose>.2f && (steady || (rival.loose>Longest && std::abs(away(0))<.5f)) && car.gear>0) rival.loose=rival.stalled=0;
     else if (rival.loose>Longest) { // recoverRival() looks for a free place on the road at once, and then every quarter of a second.
         rival.speed=0;

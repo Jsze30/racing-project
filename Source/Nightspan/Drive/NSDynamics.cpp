@@ -373,18 +373,21 @@ static float pressed(const Spec& s, float speed) {
     return 1.f + .61f * speed * speed * s.downforce / (s.mass * Gravity);
 }
 
+// How fast a car can turn from 100 mph up, as a share of what it could with all of the extra wings below: a bit more or a bit less is this number.
+static constexpr float HighwayTurn = .8f;
+
 // Shared by the tires and the driver's estimate of corner speed.
 static float fastBite(const Spec& s, float speed) {
-    if (!s.bike) {
-        // With the same bite at every speed a car that slows down darts into the bend, because it turns as fast as it is slow.
-        // So the bite grows through town, and the nose swings round only a little faster on the way from 70 to 20 mph.
-        const float town = lerp(1.45f, 3.95f, smooth(0.f, 28.f, speed));
-        // Above 195 mph a highway bend is still a decision, not a wall.
-        return lerp(town, lerp(2.8f, 1.6f, smooth(27.f, 87.f, speed)), smooth(30.f, 44.7f, speed));
-    }
-    // Bikes still need extra side force to support the rider's assisted lean.
+    // Sideways, every vehicle also has the wings of a Jesko Attack, or most could only change lanes at 200 mph.
+    // Those press 1,480 kg on the road with 1,000 kg at 275 km/h and never more than 1,400 kg.
     const float own = pressed(s, speed) - 1.f, wings = std::min(1400.f, 1000.f * speed * speed / (76.4f * 76.4f)) / 1480.f;
-    return keen(speed) * (1.f + std::hypot(own, wings)) / (1.f + own);
+    const float winged = (1.f + std::hypot(own, wings)) / (1.f + own);
+    // Bikes need more of it to support the rider's assisted lean.
+    if (s.bike) return keen(speed) * winged;
+    // With the same bite at every speed a car that slows down darts into the bend, because it turns as fast as it is slow.
+    // So the bite grows through town: from 50 to 15 mph the turn rate stays level, and the bend tightens as evenly as the car slows.
+    const float town = lerp(1.f, 3.95f, smooth(3.f, 25.f, speed));
+    return lerp(town, 3.f * HighwayTurn * winged, smooth(31.f, 47.f, speed));
 }
 // Launch-warmed tires pull harder still, as test-track starts show. A motorcycle gets away before any car.
 static constexpr float DriveGrip = 1.11f, RiderDrive = 2.3f;
@@ -625,10 +628,15 @@ static float wheelLock(float speed) {
     return radians(lerp(42.f, 34.f, smooth(8.f, 22.f, speed)));
 }
 
+// The tightest bend that the whole stick asks for: full lock at walking pace, and from 22 mph on a radius of 5 m, about what a real car can do.
+static float tightest(const Spec& s, float speed) {
+    return lerp(std::tan(wheelLock(0.f)) / s.wheelbase, 1.f / 5.f, sat((speed - 4.f) / 6.f));
+}
+
 float rackShare(const Spec& s, const Handling& handling, float speed, float wet, float share, float slope) {
     if (s.bike) return share / overreach(speed, true);
     const float corner = bankedLock(cornerLimit(s, handling, speed, wet), cornerLimit(s, handling, speed, wet, slope), slope, speed) / std::max(1.f, speed * speed);
-    const float full = std::min(std::tan(wheelLock(speed)) / s.wheelbase, overreach(speed, false) * corner);
+    const float full = std::min(tightest(s, speed), overreach(speed, false) * corner);
     return std::min(1.f, share * corner / full);
 }
 
@@ -656,7 +664,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         const float grip = SteadyGrip * bankedLock(mu * Gravity, bankedGrip(mu, inward), inward, pace);
         const float most = grip / std::max(1.f, pace * pace);
         // Under hard braking the fronts have less left to turn with, so the same stick asks for less.
-        const float asked = c.steer * std::min(std::tan(lock) / s.wheelbase, overreach(pace, false) * most)
+        const float asked = c.steer * std::min(tightest(s, pace), overreach(pace, false) * most)
                           * lerp(1.f, .7f, v.brakeDemand * v.brakeDemand * smooth(27.f, 45.f, pace));
         turning = std::min(1.f, std::abs(asked) / most);
         // Feed the turn in at speed, so the nose settles into a bend instead
@@ -693,7 +701,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         // In reverse the steering axle trails. Use the same curvature without the forward caster feedback.
         const float steer = v.gear < 0
             ? lerp(c.steer * lock, std::atan(s.wheelbase * asked), smooth(3.f, 7.f, speed))
-            : lerp(c.steer * lock, clamp(target, -turned, turned), smooth(3.f, 7.f, velocity.x));
+            : lerp(c.steer * std::atan(s.wheelbase * tightest(s, pace)), clamp(target, -turned, turned), smooth(3.f, 7.f, velocity.x));
         v.steerAngle = approach(v.steerAngle, steer, rate * dt);
         const float tangent = std::tan(v.steerAngle);
         // Both fronts point the same way in a drift, or the inner one would push the car out of the bend.
@@ -1725,7 +1733,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
 
     // The aspect ratio keeps the longitudinal limit independent of the sideways bite.
     // Turning broadside at speed must not bring back the low-speed help.
-    const float steering = s.bike ? fastBite(s, speed) : TireBite * fastBite(s, slidingSpeed);
+    // A tail thrown out with the handbrake holds on in town, or a U-turn would need more room.
+    const float steering = s.bike ? fastBite(s, speed) : TireBite * std::max(fastBite(s, slidingSpeed), 2.4f * slide);
     const float aspect = tread * longitudinal / steering;
     const float rollGain = s.bike ? 1.f / cling(s, speed) : handling.gain(Handling::RollRow) / std::max(1.f, steering);
     float totalLoad = 0.f, mu = s.mu;
