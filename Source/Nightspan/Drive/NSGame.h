@@ -1250,7 +1250,7 @@ int trafficTarget(const City& city,const Vehicle& player,Traffic::Density densit
 void rank(Race& race); // Finds out the place of the player.
 bool chaseLane(Game& game,Race::Rival& r,V3 middle,int reach,const std::function<float(const Spawn&)>& cost,const std::function<bool(const Spawn&)>& fits={});
 V2 rivalRoom(const Course& course,bool bike,float distance);
-float straightOn(const City& city,int road,float s,bool along,float most,Spawn* end=nullptr); // Metres before everybody has to turn off, up to this many. Also the lane there.
+float straightOn(const City& city,int road,float s,bool along,float most,Spawn* end=nullptr,const Course* fenced=nullptr); // Metres before everybody has to turn off, or a barricade of that course stands, up to this many. Also the lane there.
 // What a car really does, so that the computer drivers use all of it and no more. cornerLimit() and the like are estimates,
 // so it goes round an empty pad once, with the same physics as in the player's hands.
 struct CarLimits {

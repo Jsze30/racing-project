@@ -102,19 +102,16 @@ At the default setting of 100, double the drive torque and vary braking assistan
 The car grip curve is tuned for game feel so drivers can take tight city turns and still adjust their line at highway speeds.
 Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor.
 With the same factor at every speed a car turns faster the slower it goes, and darts into the bend once it is below 40 mph.
-A turn rate that still rises below 40 mph feels like that too, because the bend then tightens faster and faster while the car slows.
-So for cars the factor grows from 1 at 3 m/s to 3.95 at 25 m/s (56 mph), and the turn rate stays level from 50 to 15 mph.
+So for cars the factor grows from 1.45 at a standstill to 3.95 at 28 m/s (63 mph), and the turn rate rises evenly on the way from 70 to 20 mph.
 Between 31 and 47 m/s (70 to 105 mph) it blends into the highway curve, `3 × HighwayTurn × (1 + hypot(d, w)) / (1 + d)`.
 There `d` is the car's own downforce as a share of its weight, and `w` that of the wings of a Jesko Attack: 1,000 kg at 275 km/h on 1,480 kg, and never more than 1,400 kg.
 Without those wings most cars could only change lanes at 200 mph.
 `HighwayTurn` is .8 and says how much of the turn rate with all of that is left, .88 of it at 100 mph and .78 from 180 mph on, so the turn rate still falls with speed.
-For horizontal speed `v` in m/s and `s(a, b) = t² × (3 - 2t)` with `t = clamp((v - a) / (b - a), 0, 1)`, town is `1 + 2.95 × s(3, 25)`, and the factor goes from town to highway with `s(31, 47)`.
+For horizontal speed `v` in m/s and `s(a, b) = t² × (3 - 2t)` with `t = clamp((v - a) / (b - a), 0, 1)`, town is `1.45 + 2.5 × s(0, 28)`, and the factor goes from town to highway with `s(31, 47)`.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
-In a handbrake slide the factor is never below 2.4, so a handbrake turn in town needs no more room.
 Give cars up to 42° of steering lock for parking and 34° at speed.
-Let full steering ask for all of it up to 4 m/s (9 mph), and for no radius below 5 m from 10 m/s (22 mph) on, with the curvature falling evenly between.
 Set the turn radius from speed, tire grip and road bank, then steer the inside front wheel more than the outside one.
 At speed, let cars turn tighter on a bank when `bankedGrip` allows it.
 When tire grip limits the turn, full steering asks for 1.18 times the estimated sustainable curvature up to 14 m/s, toward 1.32 times at 27 m/s (60 mph) and back to 1.02 times from 45 m/s (100 mph) on.

@@ -1974,14 +1974,14 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
 
 } // namespace
 
-float straightOn(const City& city,int road,float s,bool along,float most,Spawn* end) {
+float straightOn(const City& city,int road,float s,bool along,float most,Spawn* end,const Course* fenced) {
     float run=along ? city.roads[road].length()-s : s;
     for (int leg=0;run<most;++leg) {
         const int from=road,node=along ? city.roads[from].b : city.roads[from].a;
         const V2 way=-city.roads[from].outwardAxis(node);
         float straight=.8f;
         road=-1;
-        for (int arm:city.nodes[node].roads) if (arm!=from && !(city.roads[arm].oneWay && city.roads[arm].a!=node))
+        for (int arm:city.nodes[node].roads) if (arm!=from && !(city.roads[arm].oneWay && city.roads[arm].a!=node) && !(fenced && fenced->leaves(node,arm)))
             if (const float t=dot(way,city.roads[arm].outwardAxis(node)); t>straight) { straight=t; road=arm; }
         if (road<0 || leg>400) return run;
         along=city.roads[road].a==node;

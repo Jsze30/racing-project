@@ -682,8 +682,8 @@ Controls Game::rollOut(const Vehicle& car) const {
     const float along=dot(forward,here.tangent.xy());
     // A crossing street can briefly be the nearest centerline.
     if (std::abs(along)<.7f) return c;
-    // Stop before the road ends at a crossing.
-    const float left=straightOn(*city,here.road,here.s,along>0,500)-shape.nose-12;
+    // Stop before the road ends at a crossing or a barricade.
+    const float left=straightOn(*city,here.road,here.s,along>0,500,nullptr,race.fenced(*city))-shape.nose-12;
     c.brake=std::max(c.brake,sat(.5f*speed*speed/std::max(1.f,left)/(shape.bike ? 10.f : 12.f)));
     const float travel=along>0 ? 1.f : -1.f,reach=8+.6f*speed;
     const float edge=std::max(0.f,road.halfWidth-.5f*shape.width-.6f);
@@ -874,9 +874,9 @@ static void putBack(Game& game,const Spawn& spawn,float speed,float most) {
 
 void Game::chaseRecover() {
     const Spawn local=backOnRoad();
-    const float speed=regained(player,20);
+    const float most=race.finished() ? 0.f : 20.f,speed=regained(player,most); // Nobody drives on behind the results.
     // A viaduct overhead can be closer in plan than the street below it.
-    putBack(*this,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad,speed,20);
+    putBack(*this,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad,speed,most);
     for (auto& r:race.rivals) r.reroute=0;
     race.chaseNav={};
     needResetRelease=true;
