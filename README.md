@@ -1,6 +1,6 @@
 # The Racing Project
 
-[![Drive through Port Sable in The Racing Project](Site/poster.jpg)](https://racing-project-gamma.vercel.app/)
+[![Drive through Port Sable in The Racing Project](Site/poster.jpg)](https://the-racing-project.vercel.app/)
 
 The Racing Project is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
 Drive 30 cars and 26 motorcycles through [Port Sable, 2096](docs/design/port-sable.md), fly [26 planes, 30 drones and 24 helicopters](#flying) or head out on the water in [26 boats](#boats).
@@ -17,7 +17,7 @@ See the [release notes](https://github.com/Jsze30/racing-project/releases/latest
 When a newer version is out, the game tells you once and adds **Update available** to the pause menu, which downloads it.
 To change the game yourself, [build from source](#build-for-mac).
 
-[Watch gameplay](https://racing-project-gamma.vercel.app/) · [First drive](#first-drive) · [Flying](#flying) · [Boats](#boats) · [Stunt parks](#stunt-parks) · [Controls](#controls)
+[Watch gameplay](https://the-racing-project.vercel.app/) · [First drive](#first-drive) · [Flying](#flying) · [Boats](#boats) · [Stunt parks](#stunt-parks) · [Controls](#controls)
 
 ## First drive
 
