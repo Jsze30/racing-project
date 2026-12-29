@@ -616,10 +616,14 @@ struct Grip {
         End high=at(bound2);
         if (high.left>=0) return bound2;
         End low=at(0);
-        for (int i=0;i<8;++i) {
+        int stuck=0; // An end that stays for a second step counts half, or the other one would creep up to it.
+        for (int i=0;i<10;++i) {
             const End next=at(lerp(low.speed2,high.speed2,low.left/(low.left-high.left)));
             if (std::abs(next.left)<.005f*next.speed2*curvature) return next.speed2;
-            (next.left>0 ? low : high)=next;
+            const int side=next.left>0 ? 1 : -1;
+            if (side==stuck) (side>0 ? high : low).left*=.5f;
+            (side>0 ? low : high)=next;
+            stuck=side;
         }
         return low.speed2;
     }
