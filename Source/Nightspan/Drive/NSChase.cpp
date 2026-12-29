@@ -1761,10 +1761,18 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         const float radius=lerp(9.f,std::max(9.f,2*(end.halfWidth-1.5f)/.293f),mind.art); // The widest turn there.
         if (run<preview) limit=std::min(limit,limits.carry(radius)+2*limits.braking*std::max(0.f,run-.3f*speed));
     }
+    // Nobody can catch a player who has wrecked until the flashing is over. Follow at a distance, so that the chase goes on with a gap.
+    const float apart=20.f+.5f*len(player.velocity.xy());
+    const bool spared=hunting && player.wreck.safe(),waiting=spared && range<apart+10.f;
+    if (spared) {
+        const float pace=std::max(0.f,dot(player.velocity.xy(),unit(gap.xy(),forward)));
+        limit=std::min(limit,pace*pace+2*limits.braking*std::max(0.f,range-apart));
+        if (waiting) rival.blocked=0; // It stands there on purpose.
+    }
     const bool jam=hunting && speed<4.f && range>7.f && queued(game.traffic,car,9.f);
     const bool nearby=range<48 && std::abs(gap.z)<2.f+.09f*range;
     const bool same=nearby && here.road==player.road;
-    const bool close=hunting && nearby && (same || distance<range+5.f || range<10.f);
+    const bool close=hunting && !spared && nearby && (same || distance<range+5.f || range<10.f);
     // Shot past somebody who hardly moves: straight back at them is quicker than turning round.
     const bool backing=mind.art>0 && std::abs(swing)<1.5f && close && speed<12.f && range<20+25*mind.art && len2(player.velocity.xy())<36.f && dot(gap.xy(),forward)<-.93f*range;
     if (backing) swing=0;
@@ -1877,7 +1885,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         rival.stalled=turning && room>3.f ? 0.f : std::min(0.f,rival.stalled+dt);
         // Halfway through a turn on the spot, carry on round. Otherwise plan afresh.
         if (rival.stalled==0 && !turning) { route={}; cursor=0; rival.reroute=0; }
-    } else if (hiding) rival.stalled=0;
+    } else if (hiding || waiting) rival.stalled=0;
     else if (std::abs(car.speed())<.6f || (wedged && std::abs(car.yawRate)<.2f)) {
         rival.stalled+=dt;
         if (rival.stalled>(wedged ? .1f : hunting ? lerp(1.3f,.5f,skill) : 1.3f)) {
