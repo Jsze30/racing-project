@@ -8,6 +8,10 @@
 namespace night {
 namespace {
 constexpr std::string_view Title="Nightspan records 1", Won="Won", Catch="Catch", Escape="Escape", Caught="Endless chase", Lasted="Endless escape";
+constexpr std::string_view Scored="Score", Former="Mark";
+
+// The five levels of a Former row and the ones as hard today, where the same names can mean another level.
+constexpr std::pair<std::string_view,int> FormerLevels[]{{"Rookie",0},{"Club",1},{"Sport",2},{"Expert",2},{"Elite",3}};
 
 // Joined by tabs, which no name contains. Names outlive the numbers of courses and cars.
 template<class... Part> std::string row(const Part&... part) {
@@ -163,6 +167,12 @@ Records::Pose poseAt(const Records::Path& path,float clock) {
 
 bool better(float value,float old,bool least) {return old<=0 || (least ? value<old : value>old);}
 
+// Escapes, the count of an endless Chase, jumps and speeds are better when they are higher. Everything else is a time to beat.
+bool fewer(std::string_view name) {
+    return std::ranges::none_of(std::array{Escape,Caught,Lasted,std::string_view("Jump "),std::string_view("Speed trap ")},
+                                [&](std::string_view most) {return name.starts_with(most);});
+}
+
 // A time over another number of laps, from before the course got shorter or longer, says nothing.
 bool whole(const Course& course,const Records::Run& run) {
     return run.gates.empty() || std::lround(float(run.gates.size())/float(course.checkpoints.size()))==course.laps;
@@ -242,8 +252,19 @@ bool Records::read(std::string_view line) {
         const float lap=run.lap>0 && better(run.lap,kept.lap,true) ? run.lap : kept.lap;
         if (better(run.time,kept.time,true)) kept=std::move(run);
         kept.lap=lap;
-    } else if (float value=0; parts.size()==4 && parts[0]=="Mark" && seconds(parts[3],value)) {
-        marks[row(parts[1],parts[2])]=value;
+    } else if (float value=0; parts.size()>=4 && (parts[0]==Scored || parts[0]==Former) && seconds(parts.back(),value)) {
+        const auto key=line.substr(parts[0].size()+1,line.size()-parts[0].size()-parts.back().size()-2);
+        const auto name=key.substr(0,key.rfind('\t'));
+        const auto keep=[&](const std::string& mark) {
+            float& kept=marks[mark];
+            if (better(value,kept,fewer(name))) kept=value;
+        };
+        if (parts[0]==Scored) keep(std::string(key));
+        else {
+            // An older version still reads this row and may write a better one, so it stays in the file as it is.
+            later.emplace(line);
+            for (const auto& [level,now]:FormerLevels) if (level==parts[parts.size()-2]) keep(markKey(name,now));
+        }
     } else later.emplace(line);
     return true;
 }
@@ -269,7 +290,7 @@ void Records::save() {
         for (const float at:run.gates) gates+=(gates.empty() ? "" : " ")+ticks(at);
         add(row("Run",key,ticks(run.time),ticks(run.lap),gates));
     }
-    for (const auto& [key,value]:marks) add(row("Mark",key,ticks(value)));
+    for (const auto& [key,value]:marks) add(row(Scored,key,ticks(value)));
     for (const auto& line:later) add(line);
     replaceFile(file(),out+'\n');
 }
