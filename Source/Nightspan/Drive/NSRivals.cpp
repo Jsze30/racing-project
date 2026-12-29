@@ -639,8 +639,8 @@ struct Grip {
     // What a signed bend leaves for crossing the road, to the right for 1 and to the left for -1. Below 0 for who is too fast for it and runs wide.
     float spare(float way,float speed,float bend,float slope,float crest) const {
         const float aside=way*speed*speed*bend,hold=held(speed,std::abs(slope)<.06f ? 0.f : std::copysign(slope,slope*bend),1.f,crest);
-        // Whoever pushes down a bank takes weight off the tires.
-        const float down=std::max(0.f,way*slope)/std::hypot(1.f,slope),load=Gravity/std::hypot(1.f,slope)+std::max(0.f,aside)*down+car.lift*speed*speed;
+        // Whoever pushes down a wet bank takes weight off the tires. In the dry they get away with it.
+        const float down=wet*std::max(0.f,way*slope)/std::hypot(1.f,slope),load=Gravity/std::hypot(1.f,slope)+std::max(0.f,aside)*down+car.lift*speed*speed;
         return clamp((hold-aside)/(1.f+hold*down/load),-hold,2.f*hold);
     }
     // Square of the speed some metres before a point that is passed at speed2.
@@ -1690,7 +1690,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     const float next=rival.offset+(lean*speed+drawn)*dt;
     const float offset=clamp(next,std::min(touchLeft,rival.offset),std::max(touchRight,rival.offset));
     // Whoever crosses against the drift of the line gets further along the course at the same speed, and whoever crosses with it less far.
-    advance-=cross(unit(axis.tangent.xy()),unit(chord))*(offset-rival.offset-drawn*dt)/run;
+    advance-=grip.wet*cross(unit(axis.tangent.xy()),unit(chord))*(offset-rival.offset-drawn*dt)/run;
     decision.speed=speed;
     decision.offset=offset;
     decision.station=advance;
