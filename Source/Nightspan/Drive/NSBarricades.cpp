@@ -106,7 +106,7 @@ void buildBarricades(const City& city,Course& course) {
         seen.push_back(key);
         const auto cell=city.cells.find(key);
         if (cell==city.cells.end()) continue;
-        for (const Footprint& box:cell->second.fixtures) if (box.fixture==Fixture::Solid) walls.add(box);
+        for (const Footprint& box:cell->second.fixtures) if (box.fixture==Fixture::Solid && !box.variant) walls.add(box); // Street trees take no room from a race.
         for (int id:cell->second.lots)
             if (const Lot& lot=city.lots[id]; lot.landmark==Landmark::None) walls.add(lot.solid(lot.base.z));
     }

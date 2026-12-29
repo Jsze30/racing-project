@@ -400,10 +400,14 @@ void pallets(Geo g,unsigned seed,int detail) { // Goods in film on wood.
 
 // ---- Trees along a street, one kind to a street ----
 
+constexpr V2 Passages[]{ // A trunk here would shut the only way behind it.
+    {-1092.20f,452.51f},{-1342.50f,696.78f},{-1512.45f,1568.41f},{-1531.00f,263.16f},{-1624.73f,-948.23f},{-1823.00f,607.49f},
+    {-1891.52f,747.50f},{-1904.74f,747.50f},{-1918.43f,747.49f},{-907.51f,359.66f},{12.44f,1058.93f},{892.50f,-1726.18f}};
 void streetTree(Geo g,const Species& kind,unsigned seed,int detail) {
+    if (std::ranges::any_of(Passages,[&](V2 p) {return len2(p-g.frame.origin.xy())<.04f;})) return;
     Rng rng{mixBits(seed)};
     const float height=kind.height*rng.range(.92f,1.08f),lean=rng.range(-.16f,.16f);
-    if (g.fixture({.2f,.2f},height*.6f)) return;
+    if (g.fixture({.2f,.2f},height*.6f,{},Fixture::Solid,1)) return; // The barricades of a race pass over this variant.
     const V3 middle{lean,lean*.5f,height-kind.rise},fork{lean*.4f,0,height-kind.rise*1.75f};
     if (detail>=2) {
         for (V3 across:{V3{1,0,0},V3{0,1,0}}) g.bough(middle,across*kind.crown,Up*kind.rise,kind.blossom ? Picture::Bloom : Picture::Crown,mixColor(kind.leaf,0xffffff,.6f));
