@@ -500,40 +500,64 @@ bool offRoad(const Course& c,const Hit& axis,const Vehicle& car) {
     return std::abs(cross(unit(axis.tangent.xy()),(car.p-axis.p).xy()))>axis.halfWidth+.5f*spec(car.model).width;
 }
 
-// Whoever takes a shorter way beside the road, and would gain by it, gets the time back that a good driver needs on the road and a little more.
-// Running wide, spinning off or being pushed off takes longer than that anyway, so it costs nothing extra.
+// Whoever takes a shorter way beside the road gets the time added that they would have needed on the road, by the way they drive it, and a little more
+// for every metre saved. Running wide, spinning off or being pushed off takes longer than that, so it costs nothing extra.
 void watchCuts(Game& game,const Course& c,float dt) {
-    constexpr float Before=1.f,After=1.f,Metres=2.f,Slower=1.06f,Extra=.4f,Least=.3f;
+    constexpr float Before=1.f,After=1.f,Metres=2.f,Fine=.07f,Most=1.f,Least=.3f,Pushed=1.5f;
+    constexpr float Piece=4.f,Bend=.6f,Calm=3.f,Launch=8.f,Keep=.9f,Worst=1.6f; // How the driver's own pace is learned.
     Race& race=game.race;
+    const Vehicle& car=game.player;
     auto& cut=race.cut;
     if (cut.pace.size()<2 || (c.jump && race.player.next==0 && race.player.splits.empty())) return;
     const float at=std::max(0.f,race.player.distance),now=race.elapsed;
+    const auto close=[&] {
+        cut.open=false;
+        cut.inside=cut.saved=cut.turned=0;
+        cut.at=at;
+        cut.from=cut.mark=cut.piece={now,at};
+    };
+    if (car.wreck.out()) return close(); // It costs more than any cut wins, and the way back to the road is no cut.
     const Hit axis=c.at(c.circuit ? std::fmod(at,c.length()) : std::min(at,c.length()));
-    const bool off=offRoad(c,axis,game.player),was=cut.open && cut.inside==0;
-    if (off || was) cut.saved+=at-cut.at-len((game.player.p-game.previous.p).xy());
+    const bool off=offRoad(c,axis,car),was=cut.open && cut.inside==0;
+    if (off || was) cut.saved+=at-cut.at-len((car.p-game.previous.p).xy());
     cut.at=at;
+    // How long a perfect driver takes from one place to another.
+    const auto perfect=[&](float from,float to) {
+        const auto clock=[&](float place) {
+            const float laps=place/c.length(),x=(laps-std::floor(laps))*float(cut.pace.size()-1);
+            const auto i=std::min(std::size_t(x),cut.pace.size()-2);
+            return std::floor(laps)*cut.pace.back()+lerp(cut.pace[i],cut.pace[i+1],x-float(i));
+        };
+        return clock(to)-clock(from);
+    };
+    if (off && !cut.open) cut.pushed=car.wreck.touched<Pushed;
     cut.open|=off;
     if (!cut.open) {
+        // Learn from calm pieces with a bend, because that is where a cut saves time and where drivers differ.
+        cut.turned+=std::abs(wrapAngle(car.yaw-game.previous.yaw));
+        if (car.clean<Calm || race.missedTime>0) {cut.piece={now,at};cut.turned=0;}
+        else if (now>cut.piece.time+Piece) {
+            if (const float road=perfect(cut.piece.at,at);cut.turned>Bend && now>Launch && road>0) {
+                cut.slower=cut.slower*Keep+std::min(Worst,(now-cut.piece.time)/road);
+                cut.pieces=cut.pieces*Keep+1;
+            }
+            cut.piece={now,at};
+            cut.turned=0;
+        }
         if (now>cut.mark.time+Before) {cut.from=cut.mark;cut.mark={now,at};}
         return;
     }
+    cut.pushed|=car.wreck.touched<dt;
     cut.inside=off ? 0.f : cut.inside+dt;
     if (cut.inside<After && race.player.finish<=0 && cut.home<=0) return;
-    // How long a perfect driver takes for the same piece.
-    const auto perfect=[&](float to) {
-        const float laps=to/c.length(),x=(laps-std::floor(laps))*float(cut.pace.size()-1);
-        const auto i=std::min(std::size_t(x),cut.pace.size()-2);
-        return std::floor(laps)*cut.pace.back()+lerp(cut.pace[i],cut.pace[i+1],x-float(i));
-    };
-    const float added=Slower*(perfect(at)-perfect(cut.from.at))+Extra-(now-cut.from.time);
-    if (cut.saved>Metres && added>=Least) {
+    // After a push by another racer the clock of a good driver counts, in favour of whoever was pushed.
+    const float road=perfect(cut.from.at,at),needed=cut.pushed ? 1.06f*road+.4f : std::max(1.03f,cut.slower/cut.pieces)*road+std::min(Most,Fine*cut.saved);
+    if (const float added=needed-(now-cut.from.time);cut.saved>Metres && added>=Least) {
         cut.total+=added;
         game.moment(Moment::Cut,added);
         race.splitTime=race.splitTime>0 ? .9f*Race::Split : Race::Split;
     }
-    cut.open=false;
-    cut.inside=cut.saved=0;
-    cut.from=cut.mark={now,at};
+    close();
 }
 
 // Columns of the starting grid, metres to either side of the middle.
@@ -1143,7 +1167,7 @@ void Game::raceStep(float dt) {
         race.offCourse=race.missedTime>.35f;
         if (!missed) driver.distance=lapStart+std::min(station,next-.001f);
     }
-    if (race.cut.home<=0 && !player.wreck.out()) watchCuts(*this,c,dt);
+    if (race.cut.home<=0) watchCuts(*this,c,dt);
     rank(race);
     raceMoments(dt);
 }

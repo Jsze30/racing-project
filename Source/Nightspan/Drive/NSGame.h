@@ -668,12 +668,16 @@ struct Race {
         struct Mark {float time=0,at=0;}; // Race clock and distance.
         std::vector<float> pace; // Seconds of a perfect flying lap, up to each of its evenly spaced places.
         Mark from,mark; // A little before the car left the road.
+        Mark piece; // Where the piece of road began that shows the driver's own pace,
+        float turned=0; // and how far the car has turned on it.
+        float slower=3.36f,pieces=3; // How much longer than a perfect driver they took for the last such pieces, all together, and how many those are.
         float inside=0; // How long it has been back on the road.
         float saved=0; // Metres of the course that it did not have to drive, off the road.
         float at=0; // The distance a moment ago.
         float total=0; // Seconds added so far.
         float home=0; // When a driver who has crossed the line is in, with the added time.
         bool open=false; // Off the road, or not back for long.
+        bool pushed=false; // By another racer.
     } cut{};
     float time()const{return finished() ? player.finish : cut.home>0 ? std::min(cut.home,elapsed+cut.total) : elapsed+cut.total;} // With the time added so far.
     struct { bool down=false; float rest=0,at=-1.e3f; } start{}; // The gas before GO: how long it was up, and when it went down.
