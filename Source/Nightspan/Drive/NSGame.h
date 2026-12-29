@@ -588,6 +588,13 @@ struct Race {
         V2 shove{};
         float swing=0;
         Knock knock{}; // The player's part of it.
+        float loose=0; // Seconds since a hit threw the car off its line, 0 while its driver has it in hand. Until then it slides as any car does.
+        // A computer driver who goes for another car: how, for how long already, whom (a slot, Player, or nobody), and how long to leave everybody alone after it.
+        enum class Attack : std::uint8_t { None, Close, Lean, Tap }; // Shut the door on a pass, lean on it at the turn entry, tap its tail before a slow corner.
+        static constexpr int Nobody=-2,Player=-1;
+        Attack attack=Attack::None;
+        int target=Nobody;
+        float attacking=0,rest=0;
         static constexpr float Shoved=3; // The most speed one hit gives a computer driver, who stays on their line.
         std::uint8_t cuts=0; // Counts placements that must not be smoothed over.
         bool remote()const{return driver!=Driver::Computer;}
