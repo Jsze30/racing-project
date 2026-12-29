@@ -2032,11 +2032,15 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     const V3 from=car.p;
     Hit axis=axisAt(city,course,rival.progress.distance);
     const auto away=[&](float aside) {return wrapAngle(heading(axis.tangent.xy())+aside-car.yaw);};
-    const float edge=.7f*room(axis,s),turn=away(clamp(.05f*(clamp(rival.offset,-edge,edge)-rival.offset),-.3f,.3f)),speed=car.speed();
+    const float edge=.7f*room(axis,s),speed=car.speed();
+    const float turn=away(clamp(std::max(.05f,2.f/std::max(8.f,speed))*(clamp(rival.offset,-edge,edge)-rival.offset),-.3f,.3f));
     Controls controls;
     controls.steer=clamp(2.f*turn-.4f*car.yawRate,-1.f,1.f);
-    if (std::abs(speed)<4.f && std::abs(turn)>.3f) controls.throttle=.6f; // Come round.
-    else if (std::abs(turn)>.3f || std::abs(rival.offset)>axis.halfWidth) controls.brake=.7f; // Else lifting is enough, and leaves the tires for steering.
+    const bool across=std::abs(turn)>.3f;
+    if (across || std::abs(rival.offset)>axis.halfWidth) {
+        if (std::abs(speed)<(across ? 4.f : 8.f)) controls.throttle=.6f; // Come round, and back to the road.
+        else controls.brake=.7f;
+    } // Else lifting is enough, and leaves the tires for steering.
     integrateVehicle(car,controls,city,dt,game.weather.wet);
     constrainVehicle(car,city,from,dt,&game.traffic.broken);
     for (int i=0;i<3;++i) {
