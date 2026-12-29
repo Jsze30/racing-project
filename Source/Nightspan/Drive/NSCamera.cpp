@@ -1641,31 +1641,66 @@ void Rig::followFall(const Vehicle& v,bool begin,bool switchView,float dt) {
     lens.fov=damp(lens.fov,59.f,3.f,dt);
 }
 
-void Rig::followWreck(const Vehicle& v,const City& city,bool begin,float dt) {
+void Rig::followWreck(const Vehicle& v,const City& city,std::span<const V3> ahead,std::span<const Footprint> things,bool begin,float dt) {
     const Spec& s=spec(v.model);
     V3 focus=v.body().point({0,0,.45f*s.height});
-    if (v.rider.off()) focus=lerp(focus,v.rider.at[0],.5f);
+    float wide=0;
+    if (v.rider.off()) { // Both, for as long as they stay together. Then only the motorcycle.
+        const float apart=len(v.rider.at[0]-v.body().origin),both=smooth(9,4,apart);
+        focus=lerp(focus,v.rider.at[0],.5f*both);
+        wide=.5f*apart*both;
+    }
     if (v.overboard) focus.z=std::max(focus.z,v.splashOrigin.z+.2f);
-    const float far=1.15f*s.length+2.6f+(v.rider.off() ? .5f*len(v.rider.at[0]-v.body().origin) : 0.f);
+    const float far=1.15f*s.length+2.6f+wide;
     const auto toward=[](float yaw,float rise) {return V3{dir(yaw)*std::cos(rise),std::sin(rise)};};
-    const auto reach=[&](float yaw,float rise) {return clearLength(*this,city,focus,toward(yaw,rise),far,v.p.z,true);};
+    const auto reach=[&](V3 at,float yaw,float rise) {return clearLength(*this,city,at,toward(yaw,rise),far,v.p.z,true);};
+    // Poles, signs, gates and other vehicles do not hold the lens, but it should not look at them.
+    std::vector<Footprint> stand(things.begin(),things.end());
+    nearbyCells(city,focus,[&](const Cell& cell) {
+        for (const Footprint& f:cell.fixtures) if (f.height>.6f && !fell(f) && len2(f.base-focus)<30.f*30.f) stand.push_back(f);
+    });
+    // The share of the picture that something close to the lens takes. In front of the vehicle it counts in full.
+    const auto spoilt=[&](V3 at,float yaw,float rise,float length) {
+        const V3 out=toward(yaw,rise),eye=at+out*length,side{right(-out.xy()),0};
+        float sum=0;
+        for (const float off:{-.66f,-.44f,-.22f,0.f,.22f,.44f,.66f}) {
+            const bool middle=std::abs(off)<.3f;
+            const float whole=middle ? length-.55f*s.length : .6f*length;
+            float clear=whole;
+            const V3 ray=unit(side*off-out);
+            for (const Footprint& f:stand) sweep(f,eye,ray,clear,false,0,.05f);
+            if (clear<whole) sum+=middle ? 1.f/3 : .6f/4;
+        }
+        return sum;
+    };
+    // What is wrong with a view on the way ahead, from 0 to 2. What comes soon counts more.
+    const auto flaw=[&](float yaw,float rise) {
+        float sum=0,weight=0;
+        for (std::size_t i=0;i<ahead.size();++i) {
+            const float share=1/(1+.5f*float(i)),free=reach(ahead[i],yaw,rise);
+            sum+=share*(1-free/far+spoilt(ahead[i],yaw,rise,free));
+            weight+=share;
+        }
+        return sum/weight;
+    };
     if (begin) {
         // Ahead of it and to one side. Beside a wall or below a deck the next best place that is free.
         const float course=len2(v.velocity.xy())>4 ? heading(v.velocity.xy()) : v.yaw;
-        float best=-1;
+        float least=99;
         int rank=0;
         for (const float rise:{.24f,.75f}) for (const float turn:{.7f,1.15f,1.7f,2.4f}) {
             for (const float to:{1.f,-1.f}) {
-                const float free=reach(course+to*turn,rise)/far-.02f*float(rank);
-                if (free<=best+1.e-4f) continue;
-                best=free;
-                followYaw=course+to*turn;
+                const float cost=flaw(course+to*turn,rise)+.02f*float(rank);
+                if (cost>=least-1.e-4f) continue;
+                least=cost;
+                followYaw=orbit=course+to*turn;
                 tilt=rise;
                 side=to;
             }
             ++rank;
         }
-        camLength=reach(followYaw,tilt);
+        yawRate=lookTimer=0;
+        camLength=reach(focus,followYaw,tilt);
         // With no room beside it, say below a deck, the lens stays where it was and turns after the car.
         if (camLength<2.4f) camLength=0;
         lens.roll=0;
@@ -1679,8 +1714,20 @@ void Rig::followWreck(const Vehicle& v,const City& city,bool begin,float dt) {
         cut=false;
         return;
     }
-    followYaw+=side*.10f*dt; // A slow drift keeps the picture alive.
-    const float free=reach(followYaw,tilt);
+    // Go round what comes into the picture before it does. Looking takes time, so only thirty times a second.
+    if ((lookTimer-=dt)<=0) {
+        lookTimer=1/30.f;
+        if (float least=flaw(orbit,tilt)-.1f; least>0) {
+            const float from=orbit;
+            for (int i=1;i<=6;++i) for (const float to:{side,-side}) {
+                const float yaw=from+to*.25f*float(i),cost=flaw(yaw,tilt)+.05f*float(i);
+                if (cost<least) {least=cost;orbit=yaw;}
+            }
+        }
+    }
+    orbit+=side*.10f*dt; // A slow drift keeps the picture alive.
+    spring(followYaw,yawRate,orbit,5,dt);
+    const float free=reach(focus,followYaw,tilt);
     camLength=std::max(.3f,std::min(free,camLength+3.f*dt));
     const V3 out=toward(followYaw,tilt);
     lens={focus+out*camLength,heading(-out.xy()),-tilt,0,50};

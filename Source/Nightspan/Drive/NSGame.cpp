@@ -1358,7 +1358,7 @@ void Game::advance(float delta, Controls raw) {
         race.over += delta;
         if (!paused() && race.over >= Race::Results) show(*this, Screen::Race);
         // Hold the moment at the line, then let the world catch up. Friends share real time.
-        if (!room.together()) delta *= triumph() ? lerp(.16f, 1.f, smooth(.8f, 2.1f, race.over))
+        if (!room.together() && !player.wreck.out()) delta *= triumph() ? lerp(.16f, 1.f, smooth(.8f, 2.1f, race.over))
                                                  : lerp(.3f, 1.f, smooth(.35f, 1.25f, race.over));
     }
     if (frozen()) {
@@ -1502,7 +1502,8 @@ void Game::advance(float delta, Controls raw) {
                 raceStep(FixedDt);
                 // In an event a crash costs everyone only the time it takes. The rest is for the eye.
                 player.damage.restoreDrive();
-                if (race.finished() || race.cut.home>0) player.wreck={.count=player.wreck.count};
+                // A wreck that the end of the time finds on the screen is shown to its own end.
+                if ((race.finished() || race.cut.home>0) && !player.wreck.out()) player.wreck={.count=player.wreck.count};
                 else if (wreckStep(player,race.player.distance,player.wreck.shielded() && crowded(player),FixedDt)) {
                     raceRecover();
                     return;
@@ -1592,9 +1593,7 @@ void Game::advance(float delta, Controls raw) {
         }
         if (player.wreck.out()) {
             film();
-            const bool begin=player.wreck.time<=0;
-            rig.followWreck(visible(),*city,begin,FixedDt);
-            if (begin) lastLens=rig.lens;
+            watchWreck();
             lastView=View::Chase;
             vibration.feel(player,previous);
             continue;
@@ -2998,11 +2997,42 @@ const Game::Reel::Step* Game::scene(float& part) const {
 void Game::film() {
     // The rest happens too late to be seen.
     if (reel.steps.size()>std::size_t(Wreck::Slow*Wreck::Scene/FixedDt)+3) return;
-    if (reel.steps.empty()) reel.middle=player.p;
+    if (reel.steps.empty()) {
+        reel.middle=player.p;
+        if (!race.tag()) reel.posts=gatePosts(*city,city->courses[std::size_t(race.course)],player.p,Reel::Near);
+    }
     auto& step=reel.steps.emplace_back();
     step.player=player;
     for (std::size_t i=0;i<race.opponents();++i) step.rivals[i]=race.rivals[i].car;
     for (const TrafficCar& car:traffic.cars) if (len2(car.p-reel.middle)<Reel::Near*Reel::Near) step.cars.push_back(car);
+}
+
+void Game::watchWreck() {
+    const bool begin=player.wreck.time<=0;
+    const Vehicle shown=visible();
+    // The screen is behind the recording, so most of what is still to come is known. Guess the rest from the speed.
+    std::array<V3,5> ahead{};
+    const float height=.45f*spec(player.model).height,now=Wreck::Slow*player.wreck.time;
+    for (std::size_t i=0;i<ahead.size();++i) {
+        const float at=std::min(Wreck::Slow*Wreck::Scene,now+.15f*float(i));
+        const std::size_t step=std::min(std::size_t(at/FixedDt),reel.steps.size()-1);
+        const Vehicle& then=reel.steps[step].player;
+        const float more=std::max(0.f,at-float(step+1)*FixedDt);
+        ahead[i]=then.body().point({0,0,height})+V3{then.velocity.xy()*(.8f*more),0};
+        if (then.overboard) ahead[i].z=std::max(ahead[i].z,then.splashOrigin.z+.2f);
+    }
+    std::vector<Footprint> things=reel.posts;
+    const auto add=[&](V3 p,V2 size,float yaw,float tall) {
+        if (len2(p-shown.p)<30.f*30.f) things.push_back({p,size,yaw,tall});
+    };
+    for (std::size_t i=0;i<race.opponents();++i) if (race.rivals[i].here) {
+        const Vehicle rival=visibleRival(int(i));
+        const Spec& s=spec(rival.model);
+        add(rival.p,{s.length,s.width},rival.yaw,s.height);
+    }
+    for (const TrafficCar& car:reel.steps.back().cars) add(car.p,{2*car.halfLength(),2*car.halfWidth()},car.yaw,1.5f);
+    rig.followWreck(shown,*city,ahead,things,begin,FixedDt);
+    if (begin) lastLens=rig.lens;
 }
 
 Vehicle Game::visibleRival(int index)const {
