@@ -246,7 +246,10 @@ void recoverChaser(Game& game,Race::Rival& r,float dt) {
         if (r.car.speed()>12.f) r.repeats=0;
         return;
     }
-    r.blocked+=dt;
+    // Whoever rolls on through a slow corner, or back toward a player close by, is not stuck.
+    const V2 way=(player-r.car.p).xy();
+    const float rolls=std::max(r.car.speed(),hunting && len2(way)<30.f*30.f ? dot(r.car.velocity.xy(),unit(way)) : 0.f);
+    r.blocked+=dt*sat(1.2f-.4f*rolls);
     // The water has it for one second, unless the way down took too long already.
     if (!out && r.blocked<2.5f && !lost && !(sunk && r.car.waterTime>=1.f)) return;
     const V3 here=out || lost || sunk ? r.headway.p : r.car.p;
