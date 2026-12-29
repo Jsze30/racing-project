@@ -375,9 +375,11 @@ static float pressed(const Spec& s, float speed) {
 // Shared by the tires and the driver's estimate of corner speed.
 static float fastBite(const Spec& s, float speed) {
     if (!s.bike) {
-        // Keep full cornering help through 60 mph, then fade it with road speed.
+        // With the same bite at every speed a car that slows down darts into the bend, because it turns as fast as it is slow.
+        // So the bite grows through town, and the nose swings round only a little faster on the way from 70 to 20 mph.
+        const float town = lerp(1.15f, 3.95f, smooth(0.f, 28.f, speed));
         // Above 195 mph a highway bend is still a decision, not a wall.
-        return lerp(2.8f, 1.6f, smooth(27.f, 87.f, speed));
+        return lerp(town, lerp(2.8f, 1.6f, smooth(27.f, 87.f, speed)), smooth(30.f, 44.7f, speed));
     }
     // Bikes still need extra side force to support the rider's assisted lean.
     const float own = pressed(s, speed) - 1.f, wings = std::min(1400.f, 1000.f * speed * speed / (76.4f * 76.4f)) / 1480.f;
@@ -612,7 +614,7 @@ float rackShare(const Spec& s, const Handling& handling, float speed, float wet,
 
 static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 velocity,
                          const std::array<TirePatch, 4>& patches, float mu, float steering,
-                         float slide, float hook, float poweredTurn, float& overlean, float dt) {
+                         float slide, float hook, float poweredTurn, float& overlean, float& turning, float dt) {
     const float speed = std::abs(velocity.x);
     const float speed2 = speed * speed;
     // Even at minimum sensitivity the wheel has to move fast enough to catch the tail.
@@ -636,6 +638,7 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
         // Under hard braking the fronts have less left to turn with, so the same stick asks for less.
         const float asked = c.steer * std::min(std::tan(lock) / s.wheelbase, overreach(pace, false) * most)
                           * lerp(1.f, .7f, v.brakeDemand * v.brakeDemand * smooth(27.f, 45.f, pace));
+        turning = std::min(1.f, std::abs(asked) / most);
         // Feed the turn in at speed, so the nose settles into a bend instead
         // of darting past it. A higher setting asks for all of it at once.
         // Heavy cars take longest, light ones with their engine amidships least.
@@ -1743,8 +1746,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         for (int i = 0; i < 4; ++i) patches[i].grip *= i < 2 ? bite : 1.f - .7f * thrown * fast * smooth(80.f, 65.f, speed);
         mu *= bite;
     }
-    float overlean = 0.f;
-    float lean = steerWheels(v, s, controls, velocity, patches, mu * steering, rackGain, slide, hook, poweredTurn, overlean, dt);
+    float overlean = 0.f, asked = 0.f; // How much of the grip the wheel asks for.
+    float lean = steerWheels(v, s, controls, velocity, patches, mu * steering, rackGain, slide, hook, poweredTurn, overlean, asked, dt);
     // A rider who keeps pulling into the bend with the rear already gone goes down with the bike.
     const bool down = s.bike && moving && overlean > .5f && std::abs(tail) > .7f && slidingSpeed > 22.f;
     if (down) {
@@ -1863,6 +1866,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         const V2 atPatch = velocity + right(patch.arm.xy()) * v.yawRate;
         const V2 rolling{dot(atPatch, axis), cross(axis, atPatch)};
         float reserve = front || s.bike || rearBrake ? 0.f : corner;
+        // In town the brakes leave the front tires room for the turn, or the car turns twice as hard once it is slow.
+        if (front && !s.bike && brake > 0.f) reserve = .85f * asked * (1.f - slide) * smooth(44.7f, 31.f, slidingSpeed);
         if (s.bike && !front && drive > 0.f && brake == 0.f) {
             // Leave room for cornering before the driven tire spins up.
             // Keep easing the drive through a slide until the rear tracks again.
