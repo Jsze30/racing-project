@@ -287,7 +287,7 @@ struct Vehicle {
     V3 p{},velocity{}; // Ground reference at the axle midpoint, in world axes.
     float yaw=0,pitch=0,roll=0,yawRate=0,pitchRate=0,rollRate=0;
     float heave=0,heaveRate=0,steerAngle=0,ax=0,ay=0;
-    float strain=0; // How long the rider has leaned a motorcycle beyond its tires' limit.
+    float strain=0; // How long the rider has leaned a motorcycle beyond its tires' limit, or the steering that a car's weight has followed so far, -1 to 1.
     float warmth=0; // Of the driven tires after a burnout, up to 1. They push harder off the line.
     float driftTime=0; // The car drifts while this is above 0: from Space letting the tail go until the tires have bitten again. At most .6.
     float nitro=0,burn=0; // Charge left in the bottle, and how hard it burns now. Both from 0 to 1.

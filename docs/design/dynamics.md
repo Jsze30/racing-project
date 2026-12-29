@@ -90,8 +90,8 @@ With the throttle released, let the brakes stop the wheels and hold the vehicle 
 
 At the default setting of 100, double the drive torque and vary braking assistance with speed.
 The car grip curve is tuned for game feel so drivers can take tight city turns and still adjust their line at highway speeds.
-Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor, which stays at 2.8 through 27 m/s (60 mph) and falls to 1.9 by 87 m/s (195 mph).
-For horizontal speed `v` in m/s, the factor is `2.8 - 0.9 × t² × (3 - 2t)` where `t = clamp((v - 27) / 60, 0, 1)`.
+Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor, which stays at 2.8 through 27 m/s (60 mph) and falls to 1.6 by 87 m/s (195 mph).
+For horizontal speed `v` in m/s, the factor is `2.8 - 1.2 × t² × (3 - 2t)` where `t = clamp((v - 27) / 60, 0, 1)`.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
@@ -104,6 +104,10 @@ A key starts with a small correction and winds the front tires toward their peak
 Fade the following rules in from 27 m/s, so nothing changes in town.
 Off the throttle give the front tires up to 12% more bite, so lifting tightens the line and power widens it.
 Under full braking let the same steering ask for 70% of the turn, because the front tires have less left for it.
+Let the weight of a car follow the steering, at 2 per second into a bend and 0.7 per second out of it.
+Full steering thrown the other way while the car still leans hard takes up to 70% of the rear tires' grip for a moment, so the tail swings out about 20° unless the driver catches it.
+Turning in from straight ahead, a quick dodge and steering into a slide never do that.
+Fade the swing out from 65 to 80 m/s, because no road is wide enough for it there.
 From 45% of their peak slip on, let the front tires sing and the controller hum, so the driver hears and feels how much is left.
 
 At a given speed, the same steering input requests the same curvature in forward and reverse.
@@ -117,7 +121,7 @@ Between 19 and 42 m/s, progressively reserve rear cornering force by comparing t
 As front slip rises from 60% to 100% of its peak, reduce front lateral force by up to 28% to keep the rear planted, especially under power.
 Easing off the steering restores grip as the front tires roll back toward their peak.
 The handbrake and its release still allow the rear axle to slide and recover.
-Only motorcycle overlean builds a timed loss of rear grip.
+Only motorcycle overlean and a fast car thrown out of a hard bend lose rear grip over time.
 
 Multiply available wheel torque by front share for the front axle and its complement for the rear, splitting each axle equally between its driven wheels before assist corrections.
 Split service demand `1.2 mg × brake` by measured front and rear normal loads, then by wheel load within each axle, skipping unloaded wheels.
