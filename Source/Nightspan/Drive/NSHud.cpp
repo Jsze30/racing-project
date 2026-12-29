@@ -2504,10 +2504,11 @@ void atlasSymbols(Canvas& c,const Game& game,std::span<const Canvas::Button> eve
                 c.line(at+V2{1,-5},at+V2{6,0},2,chase);
                 c.line(at+V2{6,0},at+V2{1,5},2,chase);
             } else raceFlag(c,at,AtlasYellow,5);
-            // The levels won there fill up below the flag.
-            const int won = game.records.beaten(game.mapCourses()[event.index]);
-            for (int i=0; won>=0 && i<int(Race::levels.size()); ++i)
-                c.rect(at+V2{2.5f*i-4.5f,3},{1.5f,4},i<=won ? AtlasYellow : 0x4b5662);
+            // The bar below the flag fills up with the levels won there. Eight marks of their own would be thinner than a pixel.
+            if (const int won = game.records.beaten(game.mapCourses()[event.index]); won>=0) {
+                c.rect(at+V2{-4,3},{11,4},0x4b5662);
+                c.rect(at+V2{-4,3},{11.f*float(won+1)/float(Race::levels.size()),4},AtlasYellow);
+            }
         } else {
             const V2 forward = Jumps[event.index].direction, side = right(forward)*4;
             if (ring) {

@@ -461,7 +461,7 @@ private:
     std::string file()const {return folder+"/Records.txt";}
     std::map<std::string,Run,std::less<>> runs; // By the names of the course, the car and the traffic.
     std::map<std::string,float,std::less<>> marks; // Levels won and scores.
-    std::set<std::string,std::less<>> later; // What only a newer version understands stays in the file.
+    std::set<std::string,std::less<>> later; // Rows that only another version uses stay in the file.
     bool read(std::string_view line);
     void load();
     void save();

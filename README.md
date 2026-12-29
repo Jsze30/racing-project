@@ -67,7 +67,7 @@ Take **Capstan Cut** in **Platform Rush**, clear **Tidemark Gap** in **The Kiln 
 Check the route and its difficulty, then choose **Vehicle** to compare cars and bikes and pick one with its color in the [garage](#garage) menu.
 The difficulty says how hard a route is to drive.
 How hard it is to win depends on the skill of your rivals, on every route alike.
-Set rival skill from Rookie to Elite, or **Off** to drive alone against the clock.
+Set rival skill from Rookie to Legend, or **Off** to drive alone against the clock.
 With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
 The game keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are.
 You face eight cars or eight motorcycles to match your vehicle.
@@ -79,7 +79,7 @@ They earn [nitro](#nitro) by the same rules as you.
 Rookies burn it at once, the best save it for a straight.
 At [Sable Speedway](#skyport-and-sable-speedway) they fill it in the slipstream before they attack, and burn the last of it for the line.
 They use the oncoming lane to get past you or a slow car, and get themselves back on the road after a crash without skipping a checkpoint.
-A check marks each skill level you have won on a course, and the bars under its flag on the atlas fill up with them.
+A check marks each skill level you have won on a course, and the bar under its flag on the atlas fills up with them.
 Choose **Off**, **Light**, **Moderate** or **Busy** for street traffic.
 On roads with a single lane each way, street cars only drive the way the race goes, and they stay off its one-lane ramps.
 On wider roads no two of them start side by side in your direction, so there is a way through.
@@ -119,12 +119,11 @@ Use **W / S** to pick a row, **A / D** to change it and **Space** to confirm.
 Choose a skill level, traffic level, head start and a limit of 1, 3, 5 or 10 minutes, or Endless.
 **Vehicle** opens the [garage](#garage) menu, as in the setup of a race.
 Your opponent drives the same model with its own number plate, in a color far from yours.
-The five levels differ in how your opponent drives, and nobody ever has more top speed than you.
+The eight levels differ in how your opponent drives, and nobody ever has more top speed than you.
 Rookie and Club brake early, hold back on the gas and leave room for mistakes.
 Sport reads the road and your moves well enough for an even fight.
 Expert and Elite use all of the engine and the tires, plan several streets ahead and earn launch nitro with the same timing rules you use.
 As runners they stay away from corners where you could ram them, and as hunters they keep the foot down when you have to brake.
-Only an Elite hunter also has slightly more pull and grip.
 Opponents cut across open ground, use the oncoming lane and drive on within seconds of a crash.
 You both start on the same line, and whoever is being chased leaves first.
 **Auto** gives the runner the same lead whether you chase or escape.
