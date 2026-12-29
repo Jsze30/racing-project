@@ -643,15 +643,18 @@ struct Grip {
         // A bank helps to turn, not to pull. Near the limit the tires scrub off speed as well, and more of it in a steep turn at full speed.
         const float level=std::min(1.f,aside/(car.turning(speed)*left));
         const float dry=(push>0 ? push*std::sqrt(1.f-level*level) : push)-lerp(.1f,.22f,sat(std::abs(slope)/.3f)*smooth(70.f,90.f,speed))*aside*used*used*used*used;
-        const float inward=std::copysign(slope,slope*bend);
+        const float inward=std::copysign(slope,slope*bend),flat=std::hypot(1.f,inward);
         // That is what a careful driver keeps to. The car can do more, except out of a slow bend. As in integrateVehicle: the closer the tires are to what they hold on the level,
         // the less gas they get, the driven ones share their grip with the turn, which an engine feels early that is nearly as strong as they are, and all of them scrub off a little speed.
-        // Measured with thirty cars on a level pad.
+        // Measured with thirty cars on a level pad, and with six in the turns of the Speedway.
         const float load=Gravity+car.lift*speed2,force=std::max(0.f,push+air*speed2);
-        const float pressed=std::max(.3f,1.f+((Gravity+aside*inward)/std::hypot(1.f,inward)-Gravity)/load),share=aside/(car.turning(speed)*std::pow(pressed,LoadFade));
+        // A bank presses the tires on and carries part of the turn. Only the rest pushes them sideways, and leaves the outer ones less to carry.
+        const float pressed=std::max(.3f,1.f+((Gravity+aside*inward)/flat-Gravity)/load),sideways=std::max(0.f,(aside-Gravity*inward)/flat);
+        const float share=aside/(car.turning(speed)*std::pow(pressed,LoadFade))*lerp(.84f,1.f,std::min(1.f,sideways/std::max(.01f,pressed*aside)));
         const float engine=1.f-.8f*smooth(.55f,.95f,lerp(.97f,.925f,smooth(25.f,50.f,speed))*share);
-        const float taken=std::min(.965f,used),turn=std::sqrt(1.f-taken*taken),tires=lerp(1.f,turn,smooth(.65f,1.2f,force/(std::max(force,drive*load*left)*turn)));
-        const float able=force*std::min(engine,tires)-air*speed2-aside*(.015f+.04f*used*used*used*used);
+        const float taken=std::min(1.f,sideways/(car.turning(speed)*left*std::pow(pressed,1.f+LoadFade))),most=std::min(.965f,taken),turn=std::sqrt(1.f-most*most);
+        const float tires=lerp(1.f,turn,smooth(.65f,1.2f,force/(std::max(force,drive*load*pressed*left)*turn)));
+        const float able=force*std::min(engine,tires)-air*speed2-sideways*(.015f+.04f*taken*taken*taken*taken);
         return lerp(std::min(dry,able),able,bold);
     }
     // What a signed bend leaves for crossing the road, to the right for 1 and to the left for -1. Below 0 for who is too fast for it and runs wide.
