@@ -126,6 +126,9 @@ void boatLights(Mesh& out,std::vector<Lamp>& lamps,const Boat& boat,const Frame&
 
 // Bring the boat one step forward: engine, helm, water, air, ground and everything solid around it. Harm scales what a crash does to her.
 struct Sea;
+// What a hull does on flat water, for whoever has to plan ahead at her helm.
+float bendLimit(const Hull& h); // Sideways pull in a turn, m/s^2.
+float boatPull(const Hull& h,float speed,float boost); // Gain in speed at full gas, m/s^2, with the bottle burning this hard.
 void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::span<const std::pair<Footprint,V3>> moving,float dt,float harm=1);
 
 // The dock stands south of the yacht harbour. X points out to sea, Y south along the coping, height zero on the water.

@@ -811,6 +811,11 @@ float cruisePitch(skyport::Craft craft,float speed,float altitude) {
     return incidenceFor(1,ratio*ratio*densityAt(altitude));
 }
 
+float planePull(const skyport::Airframe& type,float speed,float altitude,float boost,float load) {
+    const float density=densityAt(altitude);
+    return engineAt(type,speed,lerp(Dry,1.f,boost),density)-dragAt(type,speed,density,std::min(load*load,.36f*type.pull*type.pull),1);
+}
+
 // Every plane keeps the same share of its wing's strength in hand.
 float Airfield::Pilot::turnBank(const Airframe& type) {return std::acos(std::min(.6f,1.41f/type.pull));}
 
