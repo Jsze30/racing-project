@@ -455,6 +455,12 @@ float daring(const Course& course,const Spec& s,float skill) {
     return s.maxSpeed*(course.closed() ? 1.f-.11f*(1.f-skill)*(1.f-skill) : std::sqrt(skill));
 }
 
+// Share of the brakes that a driver uses before a bend. Everybody dares nearly all of it. The slow ones lose their time in the bend,
+// or they would coast there from far away, and whoever drives the same lap in another way would run into them.
+float braking(float skill) {
+    return .97f*lerp(.7f,1.f,skill);
+}
+
 // Seconds by which a driver brakes too early.
 float early(float skill) {
     return std::min(.1f,1.04f-skill);
@@ -617,7 +623,7 @@ struct Grip {
     float bold=1; // 1 for whoever uses all of the gas that a turn leaves, 0 for whoever lifts there.
     Grip(const Spec& s,const Handling& handling,float water,float skill,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
         air(.61f*s.drag/s.mass),drive(driveLimit(s,handling,0,water)/Gravity) {
-        ease=lerp(12.f,42.f,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
+        ease=lerp(28.f,42.f,smooth(.4f,1.f,skill)); // Only the best use all of the brakes for a corner.
     }
     float stopping(float speed) const {return car.stopping(speed);}
     // Share of the weight that stays on the wheels over a crest.
@@ -1012,7 +1018,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     grip.bold=boldness(game.race.skill);
     // With street cars before the corner, brake early enough to drop in behind one.
     for (const Hazard& car:hazards) if (car.gap>0 && car.gap<v*v/24.f) grip.ease=std::min(grip.ease,18.f);
-    const float share=.98f*skill,slowing=.97f*skill;
+    const float share=.98f*skill,slowing=braking(skill);
     const float hardest=std::min(15.f,.94f*grip.stopping(.6f*v)),firm=.87f*hardest;
     const float racing=slowing*std::min({grip.ease,grip.stopping(v),grip.stopping(.5f*v)}); // As for a bend, and no harder than the car still can when it is slower.
     const float dodge=.6f*cornerLimit(performance,rules,v,game.weather.wet,0);
@@ -2029,7 +2035,7 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
 // Seconds that a driver of this pace needs for the race on this line. With nitro where the line knows its best places. The speed and the share of the grip in use at each place of the last lap on request.
 float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const Handling& handling,float wet,float pace,float grid,
                  std::vector<float>* clock,bool rough,std::vector<float>* speeds=nullptr,std::vector<float>* shares=nullptr,float bold=1,const Hand& hand={}) {
-    const float line=commitment(course,pace)*(1.f-hand.apex),skill=nerve(pace),share=.98f*skill,slowing=.97f*skill;
+    const float line=commitment(course,pace)*(1.f-hand.apex),skill=nerve(pace),share=.98f*skill,slowing=braking(skill);
     Grip grip(s,handling,wet,skill,rough);
     grip.bold=bold;
     const float top=daring(course,s,skill),most=1.2f*s.maxSpeed,top2=most*most; // Only nitro goes beyond the first.
