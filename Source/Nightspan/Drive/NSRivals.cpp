@@ -2016,12 +2016,11 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     rival.loose+=dt;
     if (car.freeMotion() || car.overboard) return;
     const bool inside=std::abs(rival.offset)<axis.halfWidth && std::abs(car.p.z-axis.p.z)<3.f;
-    if (inside && rival.loose>.2f && std::abs(away(0))<.15f && std::abs(car.yawRate)<.6f && std::abs(cross(along,car.velocity.xy()))<1.5f) rival.loose=0;
-    else if (rival.loose>Longest) {
-        rival.loose=0;
-        if (inside && std::abs(away(0))<.5f) return;
+    const bool steady=std::abs(away(0))<.15f && std::abs(car.yawRate)<.6f && std::abs(cross(along,car.velocity.xy()))<1.5f;
+    if (inside && rival.loose>.2f && (steady || (rival.loose>Longest && std::abs(away(0))<.5f))) rival.loose=0;
+    else if (rival.loose>Longest) { // recoverRival() looks for a free place on the road at once, and then every quarter of a second.
         rival.speed=0;
-        rival.blocked=3.f-.5f*dt; // recoverRival() puts it back on the road at once.
+        rival.blocked=std::max(rival.blocked,3.f-.5f*dt);
     }
 }
 
