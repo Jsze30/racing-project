@@ -103,8 +103,11 @@ The car grip curve is tuned for game feel so drivers can take tight city turns a
 Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor.
 With the same factor at every speed a car turns faster the slower it goes, and darts into the bend once it is below 40 mph.
 So for cars the factor grows from 1.45 at a standstill to 3.95 at 28 m/s (63 mph), and the turn rate rises evenly on the way from 70 to 20 mph.
-Between 30 and 44.7 m/s (100 mph) it blends into the highway curve, which falls from 2.8 at 27 m/s to 1.6 by 87 m/s (195 mph).
-For horizontal speed `v` in m/s and `s(a, b) = t² × (3 - 2t)` with `t = clamp((v - a) / (b - a), 0, 1)`, town is `1.45 + 2.5 × s(0, 28)`, highway is `2.8 - 1.2 × s(27, 87)`, and the factor goes from town to highway with `s(30, 44.7)`.
+Between 31 and 47 m/s (70 to 105 mph) it blends into the highway curve, `3 × HighwayTurn × (1 + hypot(d, w)) / (1 + d)`.
+There `d` is the car's own downforce as a share of its weight, and `w` that of the wings of a Jesko Attack: 1,000 kg at 275 km/h on 1,480 kg, and never more than 1,400 kg.
+Without those wings most cars could only change lanes at 200 mph.
+`HighwayTurn` is .8 and says how much of the turn rate with all of that is left, .88 of it at 100 mph and .78 from 180 mph on, so the turn rate still falls with speed.
+For horizontal speed `v` in m/s and `s(a, b) = t² × (3 - 2t)` with `t = clamp((v - a) / (b - a), 0, 1)`, town is `1.45 + 2.5 × s(0, 28)`, and the factor goes from town to highway with `s(31, 47)`.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.

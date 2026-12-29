@@ -123,6 +123,9 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         player.accelDemand = 0;
     }
     float steer = clamp(raw.steer, -1, 1);
+    // On a fast road the first half of the stick asks for less than its share of what a car's tires hold, so that small movements stay calm.
+    const float middle = raw.handbrake || spec(player.model).bike ? 1.f : lerp(1.f, .45f, smooth(31.f, 87.f, speed));
+    const auto eased = [&](float pushed) {return pushed * lerp(middle, 1.f, smooth(0.f, .5f, std::abs(pushed)));};
     if (aloft) {
         // The roll axis uses the same travel as a plane, independent of road speed and steering assists.
         input.steer = steer;
@@ -136,9 +139,9 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         input.steer = raw.handbrake ? tiltTravel(steer)
                                     : tiltSteer(spec(player.model), game.grounded(), speed, game.weather.wet, steer, inward);
     } else if (raw.stick) {
-        input.steer = raw.handbrake ? steer : stickSteer(spec(player.model), steer);
+        input.steer = raw.handbrake ? steer : eased(stickSteer(spec(player.model), steer));
     } else if (raw.pad) {
-        const float asked = padSteer(game.thumb.steady(steer, raw.pressed), raw.handbrake);
+        const float asked = eased(padSteer(game.thumb.steady(steer, raw.pressed), raw.handbrake));
         // A thumb lets go at once. At speed a car's wheels take a moment for the last bit, or its tail swings over to the other side.
         const float moment = raw.handbrake || spec(player.model).bike ? 0.f : .09f * smooth(25.f, 80.f, speed);
         input.steer = moment > 0 && std::abs(asked) < std::min(.15f, std::abs(input.steer)) ? damp(input.steer, asked, 1 / moment, FixedDt) : asked;
@@ -162,7 +165,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float build = lerp(lerp(.16f, .30f, smooth(30.f, 70.f, speed)), .18f, highway);
         const float creep = car.bike ? lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed))
                                      : lerp(1.8f, .50f, highway);
-        const float nudge = easy < 1.f ? .5f * easy : easy, now = std::abs(input.steer);
+        const float nudge = easy < 1.f ? .5f * middle * easy : easy, now = std::abs(input.steer);
         const float travel = now < nudge || steer == 0 ? quick : now < easy ? build / (easy - nudge) :
                              now < 1.1f * full ? lerp(3.2f, .62f, highway) : creep;
         const float next = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel), stop = now < nudge ? nudge : easy;

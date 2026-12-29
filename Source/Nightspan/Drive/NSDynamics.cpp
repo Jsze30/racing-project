@@ -373,18 +373,21 @@ static float pressed(const Spec& s, float speed) {
     return 1.f + .61f * speed * speed * s.downforce / (s.mass * Gravity);
 }
 
+// How fast a car can turn from 100 mph up, as a share of what it could with all of the extra wings below: a bit more or a bit less is this number.
+static constexpr float HighwayTurn = .8f;
+
 // Shared by the tires and the driver's estimate of corner speed.
 static float fastBite(const Spec& s, float speed) {
-    if (!s.bike) {
-        // With the same bite at every speed a car that slows down darts into the bend, because it turns as fast as it is slow.
-        // So the bite grows through town, and the nose swings round only a little faster on the way from 70 to 20 mph.
-        const float town = lerp(1.45f, 3.95f, smooth(0.f, 28.f, speed));
-        // Above 195 mph a highway bend is still a decision, not a wall.
-        return lerp(town, lerp(2.8f, 1.6f, smooth(27.f, 87.f, speed)), smooth(30.f, 44.7f, speed));
-    }
-    // Bikes still need extra side force to support the rider's assisted lean.
+    // Sideways, every vehicle also has the wings of a Jesko Attack, or most could only change lanes at 200 mph.
+    // Those press 1,480 kg on the road with 1,000 kg at 275 km/h and never more than 1,400 kg.
     const float own = pressed(s, speed) - 1.f, wings = std::min(1400.f, 1000.f * speed * speed / (76.4f * 76.4f)) / 1480.f;
-    return keen(speed) * (1.f + std::hypot(own, wings)) / (1.f + own);
+    const float winged = (1.f + std::hypot(own, wings)) / (1.f + own);
+    // Bikes need more of it to support the rider's assisted lean.
+    if (s.bike) return keen(speed) * winged;
+    // With the same bite at every speed a car that slows down darts into the bend, because it turns as fast as it is slow.
+    // So the bite grows through town, and the nose swings round only a little faster on the way from 70 to 20 mph.
+    const float town = lerp(1.45f, 3.95f, smooth(0.f, 28.f, speed));
+    return lerp(town, 3.f * HighwayTurn * winged, smooth(31.f, 47.f, speed));
 }
 // Launch-warmed tires pull harder still, as test-track starts show. A motorcycle gets away before any car.
 static constexpr float DriveGrip = 1.11f, RiderDrive = 2.3f;
