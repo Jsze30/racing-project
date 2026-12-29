@@ -226,7 +226,8 @@ float timeTo(const std::vector<Corner>& corners,float behind,float speed,const L
 // A closing player makes a break across their projected path a poor choice.
 // A sharp corner is a trap: whoever follows can keep the foot down there and hit a car that has to brake. So the best
 // drivers follow several ways to their ends, and take the one where that comes closest to never working.
-Route escapeRoute(const City& city,Hit here,V2 forward,float speed,Limits limits,const Vehicle& player,float skill,Mind mind,float nitro,float wait) {
+// The habit is the street they meant to turn into next, which only a clearly better one replaces.
+Route escapeRoute(const City& city,Hit here,V2 forward,float speed,Limits limits,const Vehicle& player,float skill,Mind mind,float nitro,float wait,int habit) {
     struct Arm {float carried,clear;};
     struct Way {int id=-1;bool along=false;float distance=0,score=0,margin=1.5f,value=0;std::vector<int> arms;std::vector<Corner> corners;bool done=false;};
     std::unordered_map<int,Arm> known;
@@ -324,7 +325,7 @@ Route escapeRoute(const City& city,Hit here,V2 forward,float speed,Limits limits
                     on.margin=std::min(on.margin,theirs-mine-5.f/std::sqrt(on.corners.back().carried));
                 }
                 on.distance+=road.length();
-                on.value=on.score/float(on.arms.size())+6.f*mind.wits*on.margin;
+                on.value=on.score/float(on.arms.size())+6.f*mind.wits*on.margin+(on.arms.front()==habit ? 1.5f : 0.f);
                 next.push_back(std::move(on));
             }
             if (stuck) {
@@ -340,6 +341,7 @@ Route escapeRoute(const City& city,Hit here,V2 forward,float speed,Limits limits
     }
     Route route;
     route.line.push_back(here.p);
+    route.nodes=ways.front().arms; // Of a runner these are the streets of its way.
     appendRouteSpan(route,start,here.s,first.along ? start.length() : 0.f);
     int node=first.along ? start.b : start.a;
     for (const int arm:ways.front().arms) {
@@ -1479,7 +1481,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         // From the first touch of the brakes for a turn until it is behind us, too.
         float bend=0;
         bool braking=false;
-        for (int i=cursor+1;hunting && i+1<int(line.size()) && bend<speed*speed/limits.braking+20.f;++i) {
+        for (int i=cursor+1;(hunting || mind.art>0) && i+1<int(line.size()) && bend<speed*speed/limits.braking+20.f;++i) {
             bend+=len(line[i]-(i==cursor+1 ? car.p : line[i-1]));
             const float carried=limits.carry(1.f/std::max(.0001f,std::abs(bendAt(line,i))));
             if (carried<.8f*speed*speed && bend<20.f+1.35f*(speed*speed-carried)/(2*limits.braking)) braking=true;
@@ -1493,10 +1495,16 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         for (int i=cursor;i+1<int(line.size()) && left<sight+300*mind.wits;++i) left+=len(line[i+1]-line[i]);
         // Once on a short cut, see it through: from the footway another way to the same exit can lead through a wall.
         const bool crossing=std::any_of(route.roads.begin()+std::min(cursor,int(route.roads.size())),route.roads.end(),[](int id) {return id<0;});
-        const bool keep=!hunting && !drifted && left>=sight+300*mind.wits && !(range<150.f && dot(gap.xy(),forward)>0);
+        bool keep=!hunting && !drifted && left>=sight+300*mind.wits && !(range<150.f && dot(gap.xy(),forward)>0);
+        // With somebody close behind, the best think their next turn over all the time.
+        const auto at=std::ranges::find(route.nodes,car.road);
+        const int next=line.empty() || route.nodes.empty() ? -1 : at==route.nodes.end() ? route.nodes.front() : at+1==route.nodes.end() ? -1 : *(at+1);
+        const bool pressed=keep && next>=0 && mind.art>0 && dot(gap.xy(),forward)<0 && range<20.f+2.5f*len(player.velocity.xy());
         Route plan;
-        if (!hunting && !keep) plan=escapeRoute(city,start,forward,speed,limits,player,skill,mind,car.nitro,std::max(0.f,race.headStart()-race.elapsed));
+        if (!hunting && (!keep || pressed)) plan=escapeRoute(city,start,forward,speed,limits,player,skill,mind,car.nitro,std::max(0.f,race.headStart()-race.elapsed),next);
+        if (pressed) keep=plan.nodes.empty() || plan.nodes.front()==next;
         if (!hunting) goal=keep ? line.back() : plan.line.back();
+        const auto streets=keep ? route.nodes : plan.nodes;
         if (line.empty() || drifted || swing!=0 || (!committed && ((keep && !crossing) || (hunting && (range>60.f || changedArm)) || len2(goal-line.back())>25.f))) {
             // routeTo budgets for ordinary traffic: a second to react, then 5 m/s².
             // Ask with the speed whose budget is this driver's own braking distance.
@@ -1555,6 +1563,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
                 if (!hunting || swing==0) raceLine(city,ground,car,skill,current,plan);
                 plan.distance=route.distance; // The swerve under way goes on.
                 route=std::move(plan);
+                route.nodes=streets;
                 cursor=0;
             }
         }
