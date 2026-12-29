@@ -1292,7 +1292,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         // In a jam the car in front merges first.
         // Let in who has to get back from the other side before they meet that car.
         const bool lets=!driver && place<-.5f && rival.offset>.2f && gap<meet && meet-gap<3.5f*(std::max(0.f,otherSpeed)+coming)+10.f;
-        const float mirror=v<4.f ? -.75f*reach : -reach-1.5f-std::max(0.f,-dv)*1.2f;
+        // Whoever comes up from behind has the lane if they would be beside us in 1.5 s, also with the speed that they gain meanwhile.
+        const float mirror=v<4.f ? -.75f*reach : -reach-1.5f-std::max(0.f,1.125f*clamp(met->ax-rival.car.ax,0.f,10.f)-1.5f*dv);
         if (!(launching && driver) && gap>=mirror &&
             margin<1.5f+.75f*std::max(0.f,dv) && separation>.75f*space) {
             if (lateral>rival.offset) rightEdge=std::min(rightEdge,lateral-space);
