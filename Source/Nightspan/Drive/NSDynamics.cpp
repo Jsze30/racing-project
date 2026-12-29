@@ -394,6 +394,7 @@ struct TirePatch {
     V3 arm{}, normal{};
     float surface = 0.f, camber = 0.f, grip = 0.f, radius = 0.f;
     float drag = 0.f; // Share of the load that soft ground holds the tire back with.
+    float bumps = 0.f; // How much of it stands on a raised walk or beside the track, where a wheel hops.
     float frame = 0.f; // Load that the chassis itself passes to the road once the springs are at their end.
     float grade() const {return std::atan2(-normal.x, normal.z);}
 };
@@ -425,6 +426,12 @@ static void softGround(TirePatch& patch, float grip, float wet, float speed) {
     const bool turf = grip == speedway::TurfGrip;
     patch.surface = grip * lerp(1.f, turf ? .68f : .9f, wet);
     patch.drag = (turf ? .06f + .0024f * std::abs(speed) : .30f) * smooth(.5f, 4.f, std::abs(speed));
+}
+
+// Beside the road the wheels hop. That costs more the faster the car is, so a line over the walk is never the faster one.
+static void bumpyGround(TirePatch& patch, float share, float speed) {
+    patch.bumps = share;
+    patch.drag = std::max(patch.drag, .026f * share * std::min(speed, 60.f) * smooth(.5f, 4.f, speed));
 }
 
 static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, V2 forward, float dt, float wet) {
@@ -467,7 +474,10 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
         float grip = speedway::grip(spot, &w.rough);
         if (grip == speedway::TurfGrip && yardPaved(city, spot)) grip = 1.f;
         w.rough |= grip < 1.f;
-        if (grip < 1.f) softGround(patch, grip, wet, v.speed());
+        if (grip < 1.f) {
+            softGround(patch, grip, wet, v.speed());
+            bumpyGround(patch, 1.f, len(v.velocity.xy()));
+        }
         else patch.surface = lerp(1.f, .84f, wet);
     } else {
         patch.surface = city.garageHeight(contact, deck) ? lerp(1.f, .86f, wet) : lerp(.82f, .68f, wet);
@@ -475,8 +485,20 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
         const bool ground = std::abs(height - city.landHeight(spot)) < .3f;
         const bool walk = h.valid() && std::abs(h.groundZ - v.p.z) < 1.f && h.distance <= city.roads[h.road].edgeRadius();
         const bool lawn = ground && !walk && (zone == Zone::Skyport ? airfieldGrass(city, spot) : westside::lawn(spot));
-        w.rough = lawn || (ground && walk);
+        // Where the curb is lowered, the way over the walk is paved for cars. The strip between the walk and the first wall
+        // counts as well, or a car would just drive there.
+        const Road* street = h.valid() && std::abs(h.groundZ - v.p.z) < 1.f ? &city.roads[h.road] : nullptr;
+        float raised = lawn ? float(zone != Zone::Skyport) : 0.f;
+        if (!lawn && street && street->edgeRadius() > h.halfWidth && h.distance <= street->edgeRadius() + 1.85f) {
+            raised = smooth(.04f, .10f, height - h.groundZ);
+            // Whoever turns into a driveway crosses the walk for free. Along the walk it is no relief.
+            const float across = std::abs(cross(unit(h.tangent.xy()), unit(v.velocity.xy(), forward)));
+            if (raised > 0.f && across > .35f) for (const Road::Driveway& way : street->driveways)
+                if (way.side * h.offset > 0.f && std::abs(h.s - way.s) < .5f * way.width + 1.2f) raised *= 1.f - smooth(.35f, .6f, across);
+        }
+        w.rough = lawn || (ground && walk) || raised > .5f;
         if (lawn) softGround(patch, speedway::TurfGrip, wet, v.speed());
+        if (raised > 0.f) bumpyGround(patch, raised, len(v.velocity.xy()));
     }
     const float relative = height - v.p.z - v.heave - (nominal-patch.radius);
     const float compression = relative - x * std::sin(v.pitch)
@@ -1788,8 +1810,12 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     // With a flat tire the brakes hold the car instead of letting it spin its wheels.
     // Tires that are busy turning leave little for the engine, or the car runs wide as it gains speed.
     const float busy = (1.f - slide) * smooth(.55f, .95f, std::abs(velocity.x * v.yawRate) / (mu * steering * Gravity));
-    const float torque = (1.f - .8f * busy) * (1.f - oversteer)
-                       * (flat && controls.burnout ? 0.f : (1.f-unload) * acceleration) * axleTorque(v, s, driveSpeed, dt);
+    float torque = (1.f - .8f * busy) * (1.f - oversteer)
+                 * (flat && controls.burnout ? 0.f : (1.f-unload) * acceleration) * axleTorque(v, s, driveSpeed, dt);
+    // Hopping wheels pass on only so much of the engine, the less the faster. All wheels share the loss, so it never pulls to one side.
+    float bumps = 0.f;
+    for (int i = 0; i < 4; i += stride) bumps += patches[i].bumps * .25f * float(stride);
+    torque = lerp(torque, std::min(torque, lerp(1.9f, .2f, smooth(4.f, 40.f, slidingSpeed)) * s.mass * Gravity * s.rearRadius), bumps);
     const bool firing = !s.electric && v.gear > 0 && !v.damage.exploded() && v.damage.heat < .5f && v.crashAge > .4f;
     // Only the competition exhausts sustain a plume at high engine load.
     // Ordinary exhausts show brief overrun or hard-shift flashes.
@@ -1896,7 +1922,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         const V3 along = unit(V3{axis, -dot(patch.normal.xy(), axis) / patch.normal.z});
         const V3 traction = along * tire.x + cross(patch.normal, along) * tire.y;
         const V3 reaction = patch.normal * (w.load + patch.frame) + traction;
-        force += reaction - V3{course * (patch.drag * w.load), 0};
+        // The knock of climbing a curb loads the wheel, but must not brake it.
+        force += reaction - V3{course * (patch.drag * std::min(w.load, 1.3f * cornerMass(s, i) * Gravity)), 0};
         moment += cross(patch.arm, reaction);
         // Route the extra braking assistance through the mass center along
         // the course. The offset of a leaned tire must not amplify its yaw,
