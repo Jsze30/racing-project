@@ -1437,11 +1437,11 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
         passLeft=lateral-space-.18f;
         passRight=lateral+space+.18f;
     };
-    // Who comes up from behind so much faster that they may not get down to our speed in time, as the mirror shows it: seconds until they are here, and where that will be.
+    // Who comes up from behind so much faster that they may not get down to our speed in time, as the mirror shows it: seconds until they are here, and where that will be. From Elite up nobody makes room.
     struct {float time=2.5f,place=0,space=0;} comer;
     const auto caught=[&](float gap,float place,float speed,float length,float width) {
         const float closing=speed-v,time=std::max(0.f,-gap-.5f*(s.length+length))/std::max(1.f,closing);
-        if (closed && gap<0 && closing>12.f && time<comer.time) comer={time,place-alone*(groove.offset(distance+gap)-lineHere),.5f*(s.width+width)+.9f};
+        if (closed && level<5 && gap<0 && closing>12.f && time<comer.time) comer={time,place-alone*(groove.offset(distance+gap)-lineHere),.5f*(s.width+width)+.9f};
     };
     // People stop where they like, here or on another Mac.
     bool followed=false;
