@@ -103,6 +103,7 @@ So on a fast road full steering is the tightest line, and too much speed is what
 A key starts with a small correction and winds the front tires toward their peak, then beyond it in town if held.
 Fade the following rules in from 27 m/s, so nothing changes in town.
 Off the throttle give the front tires up to 12% more bite, so lifting tightens the line and power widens it.
+Fade that bite out as the tail swings from 2° to 6°, so a slide ends by itself once the driver lets go of the steering.
 Under full braking let the same steering ask for 70% of the turn, because the front tires have less left for it.
 Let the weight of a car follow the steering, at 2 per second into a bend and 0.7 per second out of it.
 Full steering thrown the other way while the car still leans hard takes up to 70% of the rear tires' grip for a moment, so the tail swings out about 20° unless the driver catches it.

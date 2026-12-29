@@ -1733,9 +1733,9 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     // Downforce lets the driver ask for more as speed builds.
     if (!s.bike) {
         mu *= pressed(s, speed);
-        // Off the throttle the nose bites harder and takes a tighter line.
+        // Off the throttle the nose bites harder and takes a tighter line, until the tail swings out, or the slide would never end.
         const float gripping = 1.f - std::max(slide, hook), fast = smooth(27.f, 45.f, speed) * gripping;
-        const float bite = 1.f + .12f * fast * (1.f - smooth(0.f, .5f, v.accelDemand));
+        const float bite = 1.f + .12f * fast * (1.f - smooth(0.f, .5f, v.accelDemand)) * smooth(.10f, .03f, std::abs(tail));
         // Its weight follows the steering late. Thrown out of a hard bend straight into the other way, it swings the tail out,
         // for the driver to catch, and steering into the slide is no throw. Near 180 mph no road is wide enough for that.
         const float thrown = smooth(1.3f, 1.55f, std::abs(controls.steer - v.strain)) * smooth(.12f, .04f, -tail * std::copysign(1.f, controls.steer));
