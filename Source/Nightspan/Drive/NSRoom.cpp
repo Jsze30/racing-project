@@ -31,7 +31,7 @@ constexpr float OffCourse=Race::OffCourse;
 
 // Older peers read bit 128 only on the ground, where it marks a loop.
 // In the air it marks a free jump. Plain Loose keeps the original transfer arc.
-enum Flag : std::uint16_t { Braking=1, Handbrake=2, Loose=4, Tumbling=8, Water=16, Menu=32, Burning=64, Stunt=128, Aboard=256 };
+enum Flag : std::uint16_t { Braking=1, Handbrake=2, Loose=4, Tumbling=8, Water=16, Menu=32, Burning=64, Stunt=128, Aboard=256, Wrecked=512, Flashing=1024 };
 
 struct CarState {
     int model=0,paint=0,flags=0,gear=1,road=-1;
@@ -50,6 +50,8 @@ void writeCar(Writer& out,int entrant,const Vehicle& v,int paint,std::uint8_t cu
     if (v.overboard) flags|=Water;
     if (menu) flags|=Menu;
     if (v.burn>.5f) flags|=Burning;
+    if (v.wreck.out()) flags|=Wrecked;
+    if (v.wreck.shielded()) flags|=Flashing;
     if (v.onLoop()) {
         flags|=Stunt;
         held={}; // A shrinking horizontal speed on the climb isn't a contact.
@@ -449,6 +451,11 @@ void hear(const City& city,Race::Rival& r,const CarState& c,double stamp,double 
     car.freeTime=f.loose ? 0.f : -1.f;
     car.tumbling=(c.flags&Tumbling)!=0;
     car.overboard=(c.flags&Water)!=0;
+    // Its own Mac decides about a wreck. Between two words of it the times run on here.
+    if (!(c.flags&Wrecked)) car.wreck.time=-1;
+    else if (!car.wreck.out()) car.wreck.time=0;
+    if (!(c.flags&Flashing)) car.wreck.shield=0;
+    else if (!car.wreck.shielded()) car.wreck.shield=Wreck::Shield;
     car.aimedJump=f.loose && !car.tumbling && !car.overboard && !(c.flags&Stunt);
     car.braking=(c.flags&Braking)!=0;
     car.gear=c.gear;
@@ -651,6 +658,7 @@ void struck(Game& game,Race::Rival& r,double time,const Knock& told) {
     rest.velocity*=std::min(1.f,hardest/size);
     rest.spin*=std::min(1.f,len(rest.velocity)/std::max(len(told.velocity),Lean));
     takeKnock(car,rest);
+    car.wreck.hit(dot(rest.velocity,rest.normal),rest.closing,rest.slide,int(&r-game.race.rivals.data()));
 }
 
 // One fixed step of a car driven on another Mac.
@@ -712,6 +720,8 @@ void follow(const Game& game,Race::Rival& r) {
     }
     r.speed=car.onLoop() ? len(f.velocity) : len(f.velocity.xy());
     if (r.progress.distance>OffCourse) r.progress.distance+=r.speed*FixedDt;
+    if (car.wreck.out()) car.wreck.time+=FixedDt;
+    if (car.wreck.shielded()) car.wreck.shield=std::max(FixedDt,car.wreck.shield-FixedDt);
     if (age>Solid || r.car.overboard) r.solid=false;
     else if (!r.solid) r.solid=!overlaps(game.player,r.car,.12f);
 }
@@ -764,7 +774,7 @@ void writePlan(Writer& out,const Room::Plan& plan) {
     out.put(plan.runners);
     out.put(plan.asked);
     out.put(std::uint8_t(plan.intro));
-    out.put(std::uint8_t(plan.repair));
+    out.put(std::uint8_t(0)); // Once the choice of repairs.
     out.put(std::uint8_t(plan.barricades));
     out.put(std::uint8_t(plan.own));
     out.put(plan.head);
@@ -784,7 +794,7 @@ Room::Plan readPlan(Reader& in,const City& city) {
     plan.runners=in.get<std::uint8_t>();
     plan.asked=in.get<std::uint8_t>();
     plan.intro=in.below(2)!=0;
-    plan.repair=in.below(2)!=0;
+    in.below(2); // Once the choice of repairs.
     plan.barricades=in.below(2)!=0;
     plan.own=in.below(2)!=0;
     plan.head=in.get<std::uint8_t>();
@@ -1049,7 +1059,6 @@ void enter(Game& game,const Lineup& line) {
     next.course=tag ? -1 : line.plan.course;
     next.duration=line.plan.duration;
     next.skill=line.plan.skill;
-    next.repair=line.plan.repair;
     next.own=line.plan.own;
     next.barricades=line.plan.barricades;
     if (tag) next.head=line.plan.head==next.usualHead() ? 0.f : line.plan.head;
@@ -1404,7 +1413,6 @@ Room::Plan planned(const Game& game) {
     plan.course=std::uint8_t(std::max(0,race.course));
     plan.duration=std::uint8_t(std::min(race.duration,Race::Endless-1));
     plan.skill=std::int8_t(race.skill);
-    plan.repair=race.repair;
     plan.own=race.own;
     plan.barricades=race.barricades;
     plan.head=race.head>0 ? std::uint8_t(race.head) : Race::FriendHead;

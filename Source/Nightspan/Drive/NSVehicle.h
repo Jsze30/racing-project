@@ -279,6 +279,7 @@ struct Wreck {
     int count=0;     // In this event.
     bool out() const {return time>=0;}
     bool shielded() const {return shield>0;}
+    bool drawn() const {return std::fmod(shield,.25f)<.15f;} // It flashes four times a second.
     bool safe() const {return out() || shielded();} // Cannot be caught, nor wrecked again.
     float back() const {return out() ? Scene-time : 0.f;} // Seconds until it is on the road again.
     int cause() const {return touched<Blame ? by : int(Nobody);}

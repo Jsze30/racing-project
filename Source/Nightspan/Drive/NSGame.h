@@ -115,6 +115,7 @@ struct Rig {
     void followBoat(const Boat& boat,const City& city,const Sea& sea,const Controls& controls,Screen screen,View view,float dt,
                     float previewAspect=.95f); // NSBoatCamera.cpp
     void followFall(const Vehicle& v,bool begin,bool switchView,float dt);
+    void followWreck(const Vehicle& v,const City& city,bool begin,float dt); // From beside the way it goes, where the view is free.
 };
 float sightRange(const City& city,V3 from,V3 to);
 bool openLine(const City& city,V3 from,V3 to); // No house, hill or deck in between.
@@ -338,7 +339,7 @@ struct Room {
         std::int8_t skill=0;
         std::uint8_t runners=0; // Who flees in a Chase, a bit per seat. Everyone else hunts them.
         std::uint8_t asked=255; // Whom it is open to, a bit per seat.
-        bool intro=true,repair=true,barricades=true;
+        bool intro=true,barricades=true;
         bool own=true; // Friends keep their own vehicles instead of driving the organizer's.
         std::uint32_t request=0; // Matches an Ask to its reply, even across an immediate retry.
         Spawn origin{};
@@ -638,7 +639,7 @@ struct Race {
     Records::Run run{}; // The player's, so far.
     float best=0; // What the player has to beat here, or zero without an earlier result.
     bool record=false; // This result did.
-    int repairs=0;
+    int repairs=0; // Of a boat. Nothing on wheels can be mended in an event.
     Weather weather{}; // At GO.
     int home=-1; // Rivals across the line when the log was last written.
     std::string facts{},entry{}; // What the log says of the player, and the whole line.
@@ -651,7 +652,6 @@ struct Race {
     Traffic::Density quietest=Traffic::Density::Busy; // Traffic turned down on the way counts for the whole run.
     int course=-1,skill=2,place=Field;
     bool own=true; // Friends keep their own vehicles instead of driving the organizer's.
-    bool repair=true; // Damage only shows and can be mended. Otherwise it counts to the end.
     bool barricades=true; // They close every way off a street course.
     const Course* fenced(const City& city)const {return active && !craft && barricades && !tag() && !closed ? &city.courses[course] : nullptr;}
     Model choice=Model::Kestrel;
@@ -706,7 +706,7 @@ struct Race {
     float holding=0;
     float over=0; // Seconds since the player finished. The world runs on behind the results.
     int field()const{return 1+int(std::count_if(rivals.begin(),rivals.end(),[](const Rival& r) {return r.placed();}));}
-    enum class Setup : std::uint8_t { Role, Course, Vehicle, Skill, Ghost, Limit, Head, Repair, Barricades, Traffic, Friends, Hunters, Runners, Invite };
+    enum class Setup : std::uint8_t { Role, Course, Vehicle, Skill, Ghost, Limit, Head, Barricades, Traffic, Friends, Hunters, Runners, Invite };
     std::vector<Setup> setupRows()const{return setupRows(closed);}
     std::vector<Setup> setupRows(bool track)const{
         if (joins>=0) return {Setup::Vehicle};
@@ -716,7 +716,6 @@ struct Race {
         else if (!friends) rows.insert(rows.begin(),Setup::Role); // With friends the teams say it.
         if (!tag()) rows.push_back(Setup::Ghost);
         if (tag()) rows.insert(rows.end(),{Setup::Limit,Setup::Head});
-        rows.push_back(Setup::Repair);
         if (!tag() && !track) rows.push_back(Setup::Barricades);
         if ((tag() || !track) && (!company || Room::StreetCars)) rows.push_back(Setup::Traffic);
         if (friends) rows.push_back(Setup::Friends);
@@ -863,6 +862,8 @@ struct Game {
     bool raceAction(Action command);
     void raceStep(float dt);
     void raceRecover();
+    float backAt(const Race::Progress& driver,float at)const; // Where on the lap a driver goes back on the road who was at this place of it. Never a gain.
+    bool crowded(const Vehicle& car)const; // Inside of any other one.
     void raceRoll(float distance,float speed); // Into a race that is running, on the move.
     void raceMoments(float dt); // Finds out about places won and lost and the final lap.
     // NSRecords.cpp. Nothing is kept or compared in an event with friends, where the cars are evened out.
@@ -888,6 +889,20 @@ struct Game {
     Music music{};
     std::shared_ptr<const City> city;
     Vehicle player{},previous{};
+    // The player's own wreck, noted step by step and shown slower than it happens. The race itself never waits for it.
+    struct Reel {
+        struct Step {
+            Vehicle player{};
+            std::array<Vehicle,Race::Field-1> rivals{};
+            std::vector<TrafficCar> cars{}; // Those close by.
+        };
+        static constexpr float Near=120.f; // Metres.
+        std::vector<Step> steps{};
+        V3 middle{};
+        const Step* at(float since,float& part)const; // The step after that moment, and how far it is on the way there from the one before.
+    } reel{};
+    void film(); // One more step of it.
+    const Reel::Step* scene(float& part)const; // What the screen shows of it now. Null while there is no wreck.
     struct TireTrail {
         struct Sample {
             V3 center,halfSpan;
@@ -1134,7 +1149,7 @@ struct Game {
     float panelEdge(float width)const; // Canvas width taken by the menu beside the vehicle.
     bool gridView()const{return race.intro() && race.elapsed<race.ready()-Race::Swing;} // Opening shot of the start line.
     // The driver's view is only shown between the start and the finish.
-    View shownView()const{return player.tumbling || race.intro() || race.over>Race::Leave ? View::Chase : view;}
+    View shownView()const{return player.tumbling || player.wreck.out() || race.intro() || race.over>Race::Leave ? View::Chase : view;}
     bool photoView()const{return screen==Screen::Photo || (screen==Screen::Time && timeInPhoto);}
     bool cockpitView()const{return mode()==Mode::Road && lastView==View::Cockpit && !player.overboard && !filtered.lookBack && screen!=Screen::Garage && !photoView() && !setup();}
     bool previewing()const{return screen==Screen::Photo || screen==Screen::Garage || setup();}

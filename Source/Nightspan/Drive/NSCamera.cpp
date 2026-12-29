@@ -1641,6 +1641,42 @@ void Rig::followFall(const Vehicle& v,bool begin,bool switchView,float dt) {
     lens.fov=damp(lens.fov,59.f,3.f,dt);
 }
 
+void Rig::followWreck(const Vehicle& v,const City& city,bool begin,float dt) {
+    const Spec& s=spec(v.model);
+    V3 focus=v.body().point({0,0,.45f*s.height});
+    if (v.rider.off()) focus=lerp(focus,v.rider.at[0],.5f);
+    if (v.overboard) focus.z=std::max(focus.z,v.splashOrigin.z+.2f);
+    const float far=1.15f*s.length+2.6f+(v.rider.off() ? .5f*len(v.rider.at[0]-v.body().origin) : 0.f);
+    const auto toward=[](float yaw,float rise) {return V3{dir(yaw)*std::cos(rise),std::sin(rise)};};
+    const auto reach=[&](float yaw,float rise) {return clearLength(*this,city,focus,toward(yaw,rise),far,v.p.z,true);};
+    if (begin) {
+        // Ahead of it and to one side. Beside a wall or below a deck the next best place that is free.
+        const float course=len2(v.velocity.xy())>4 ? heading(v.velocity.xy()) : v.yaw;
+        float best=-1;
+        int rank=0;
+        for (const float rise:{.24f,.75f}) for (const float turn:{.7f,1.15f,1.7f,2.4f}) {
+            for (const float to:{1.f,-1.f}) {
+                const float free=reach(course+to*turn,rise)/far-.02f*float(rank);
+                if (free<=best+1.e-4f) continue;
+                best=free;
+                followYaw=course+to*turn;
+                tilt=rise;
+                side=to;
+            }
+            ++rank;
+        }
+        camLength=reach(followYaw,tilt);
+        height=v.p.z;
+    }
+    followYaw+=side*.10f*dt; // A slow drift keeps the picture alive.
+    const float free=reach(followYaw,tilt);
+    camLength=std::min(free,camLength+3.f*dt);
+    const V3 out=toward(followYaw,tilt);
+    lens={focus+out*camLength,heading(-out.xy()),-tilt,0,50};
+    if (v.overboard) lens.p.z=std::max(lens.p.z,v.splashOrigin.z+1.2f);
+    cut=false;
+}
+
 void Rig::update(const Vehicle& v, const City& city, const Controls& controls, Screen screen, View view, float dt) {
     dt = clamp(dt, 0.f, .05f);
     shock = v.crashAge <= dt && v.crashSpeed > 3.f ? 5.f : std::max(0.f, shock - dt);

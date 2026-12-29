@@ -2096,7 +2096,7 @@ void advanceRivals(Game& game,float dt) {
     for (const auto& rival:race.rivals)
         if (rival.remote() && rival.here && (rival.progress.finish>0 || !rival.racing())) parkCar(rival.car); // Home, or not in the race at all.
     const auto driving=[&](const Race::Rival& r) {
-        return r.here && !r.remote() && !r.car.freeMotion() && !r.car.overboard && r.loose<=0 && race.elapsed>=r.reaction &&
+        return r.here && !r.remote() && !r.car.freeMotion() && !r.car.overboard && r.loose<=0 && !r.car.wreck.out() && race.elapsed>=r.reaction &&
             (!course.jump || r.progress.distance<course.jumpLip || r.progress.launched);
     };
     for (std::size_t i=0;i<race.rivals.size();++i) {

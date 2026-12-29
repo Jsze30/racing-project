@@ -609,7 +609,8 @@ The left thumb holds **Brake**, also for reverse, and slides up to **Handbrake**
 The nitro button fills up with what is left in the bottle.
 If sensor readings stop, the controller retries automatically.
 You can still steer by sliding sideways on a held pedal or across the steering scale.
-Tap **Repair** to fix the vehicle while driving, or hold it to reset the vehicle.
+Tap **Repair** to fix the vehicle in free drive, or hold it to reset the vehicle.
+In a race or Chase the button only resets a car or bike.
 Tap **View** for another camera, or hold it to look back.
 Every menu of the game is on the phone as well, with its values to change, the main choice in amber and **Back** in the top left corner.
 What you choose on one of the two is chosen on the other.
@@ -968,9 +969,12 @@ Each new fire starts its own countdown.
 A burnt-out wreck stays black until you repair it, which also restores its power.
 
 A car that slides sideways into a curb tips over the held wheels, and a fast one rolls over.
-By default, damage to your vehicle in a race or Chase is cosmetic.
-Turn **Repair** off in the setup, and damage counts there until the end, even after a reset.
-Among friends, whoever starts the event decides for everyone.
+In a race or Chase it is all or nothing, for you, your friends and the opponents alike.
+Small hits cost speed and leave marks, but your car or bike drives on as new.
+A crash that takes more than 50 km/h from it wrecks it, and so do a roll, a fall from a deck, the water, a rider thrown off, or a shove by another racer sideways into a curb.
+Scraping along a wall never does, and neither does anything that a car can knock over.
+You see your wreck in slow motion while the race goes on, and after two seconds you are back on the road just before that place, rolling and as good as new.
+For the next two seconds you flash: nobody can hit you, and you hit nobody.
 A crash that takes more than 70 km/h from a motorcycle throws its rider off.
 After a lighter touch, a hard landing or a hasty change of direction it only wobbles and loses some speed.
 They get back on within three seconds, or at once when you hold Backspace or pull the gas again.

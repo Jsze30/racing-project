@@ -1433,7 +1433,7 @@ MusicPlace musicPlace(const Canvas& c, const Game& game) {
 
 void drive(Canvas& c, const Game& game) {
     const V2 inset{c.width*.05f,c.height*.05f};
-    const bool instruments = game.screen == Screen::Drive && game.hud;
+    const bool instruments = game.screen == Screen::Drive && game.hud && !game.player.wreck.out(); // Nothing covers the wreck.
     const Spawn& garage = game.city->garage;
     const auto key = [&](Action command) { return std::string(game.key(command,Keys::Road)); };
     const bool inBay = game.player.road == garage.road;
@@ -1492,7 +1492,7 @@ void drive(Canvas& c, const Game& game) {
     else if (counting) {
         const int left = 1+int((Damage::FireTicks-1-damage.fireTicks)*FixedDt);
         hint = "Explosion in "+std::to_string(left)+" s";
-        if (const auto repair=key(Action::Repair); !repair.empty() && (!game.race.active || game.race.repair))
+        if (const auto repair=key(Action::Repair); !repair.empty() && !game.race.active)
             hint += "    "+repair+"  Repair";
         message = hint;
     } else if (near) {
@@ -3139,7 +3139,7 @@ Canvas drawInterface(const Game& game, float width, float height) {
         case Screen::Drive:
             drive(c,game);
             if (game.hud || (game.race.active && game.race.mode==Race::Mode::Escape)) friendTags(c,game); // The warning of a hunter stays.
-            if (game.mode()!=Mode::Plane && (!game.race.active || game.race.repair)) c.offer(Action::Repair,-1,"Repair");
+            if (game.mode()!=Mode::Plane && (!game.race.active || game.race.craft)) c.offer(Action::Repair,-1,"Repair");
             c.offer(Action::Camera,-1,"View");
             break;
         case Screen::Pause: pauseMenu(c,game); break;
