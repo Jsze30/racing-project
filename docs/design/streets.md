@@ -136,8 +136,12 @@ Let them get up again if no blow was harder than 30 km/h and they did not come d
 Let them lie for 0.5 to 5 s and take 1.9 to 3.4 s to rise, longer after a harder blow, over sitting or over all fours depending on the side they lie on.
 Nobody stands up where a wall or a vehicle is in the way.
 Then they walk back to where the clock has them, or fall behind it by the time they lost if they walk along a curb.
+On the way they follow the edge of whatever is parked in front of them, and wait while a vehicle stands on their place.
+Whoever walks by steps around a body on the sidewalk.
 Whoever was hit harder stays down until the player is 200 m away, and does not come back for ten minutes.
 Take from the vehicle only what it costs to carry a body of 91 kg along, and never damage it.
+Whoever lies across the front of a motorcycle slips off to one side, because it is too narrow to carry anybody.
+Let an umbrella, a crate or a case fly off on its own and stay where it lands.
 Rest a body that lies still, so that a street full of them costs nothing.
 Build the figure from the same clothes and the same head on those joints, so that nobody changes when they fall.
 A place that wants somebody within reach of a car calls `person` while its solids are laid out, and everybody drawn into a tile by `traveller` must be out of reach.
