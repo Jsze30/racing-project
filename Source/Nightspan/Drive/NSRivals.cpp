@@ -1257,10 +1257,10 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     // So they cross no faster than they can stop again, with the least that is left for it on the way there.
     const auto veer=[&](float lean,float away,float pace,const Groove::Point& at,float place,float weight,bool hurry,float time,float least=1e6f) {
         const float most=sidewaysLimit(pace,weight,hurry),quick=std::min(dodge,hurry ? 2.2f*swerve : lerp(6.5f,9.f,weight)),eager=lerp(3.2f,4.6f,weight);
-        if (hurry) return steer(s,lean,away,pace,eager,most,quick,time);
         const float left=spare(at,place,weight,pace,-1),right=spare(at,place,weight,pace,1),step=time/std::max(.5f,pace);
         const float stop=std::max(.5f,std::min(least,away>0 ? left : right));
-        return clamp(steer(s,lean,away,pace,eager,std::min(most,std::sqrt(2.f*stop*std::abs(away))),quick,time),lean-left*step,lean+right*step);
+        // The tires hold no more in an emergency.
+        return clamp(steer(s,lean,away,pace,eager,hurry ? most : std::min(most,std::sqrt(2.f*stop*std::abs(away))),quick,time),lean-left*step,lean+right*step);
     };
     if (!hazards.empty()) {
         float roadLow=-1e6f,roadHigh=1e6f;
