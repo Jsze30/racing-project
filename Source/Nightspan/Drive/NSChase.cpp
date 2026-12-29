@@ -1777,7 +1777,10 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         // The best see it coming when the player has to brake for a corner.
         const float dive=Dive*lerp(.3f,1.f,skill)*(1+.4f*mind.wits);
         const float slowing=mind.wits*clamp(-dot((player.velocity-game.previous.velocity).xy(),unit(gap.xy()))/dt,0.f,14.f);
-        if (direct && range-4.f<dive*(closing+.5f*slowing*dive)) limit=cruise*cruise;
+        // Nor do they let themselves be lured past a corner: what they cannot reach before it, they brake for.
+        const float touch=speed*std::max(0.f,range-4.f)/std::max(1.f,closing+.5f*slowing*dive);
+        const bool lured=mind.art>0 && std::any_of(bends.begin(),bends.end(),[&](V3 b) {return b.x<touch+10.f && b.y<lerp(.1f,.6f,mind.art)*speed*speed;});
+        if (direct && !lured && range-4.f<dive*(closing+.5f*slowing*dive)) limit=cruise*cruise;
         aim=behind ? player.p : lerp(aim,intercept,paved && reachable && (direct || range>=26.f) ? smooth(45.f,8.f,range) : 0.f);
     } else if (!hunting) {
         float dodge=0;
