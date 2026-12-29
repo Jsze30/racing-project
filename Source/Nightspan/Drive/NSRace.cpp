@@ -442,7 +442,7 @@ float Race::par(int skill,int place) {
 }
 
 float Race::pace(int skill,int place) {
-    constexpr std::array<float,levels.size()> quickest{.2f,.42f,.57f,.72f,.82f,.94f,1.07f,Perfect};
+    constexpr std::array<float,levels.size()> quickest{.27f,.42f,.55f,.65f,.77f,.94f,1.1f,Perfect};
     const auto level=std::size_t(std::max(0,skill));
     const float back=float(place)/float(Field-2); // The front half stays close together.
     // The last one is nearly as slow as the quickest of the level below.
