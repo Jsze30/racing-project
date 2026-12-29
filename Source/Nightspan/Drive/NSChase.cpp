@@ -1528,7 +1528,8 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
             const float lead=std::min(range/35.f,lerp(.45f,1.65f,skill))*(tail ? 1.f : 1+.6f*float(&rival-race.rivals.data()));
             const bool street=refuge.valid() && !below && refuge.distance<refuge.halfWidth+1;
             // The one on the tail only leaves it for a crossing that the player will most likely come to, and later than it.
-            const bool far=mind.art>0 && range>120.f && range>2.5f*len(player.velocity.xy());
+            const float runs=len(player.velocity.xy()); // Somebody who stands does not come to any crossing.
+            const bool far=mind.art>0 && range>120.f && runs>8.f && range>2.5f*runs;
             const auto crossing=street && !waits && (tail ? far : range>70) ? cutOff(game,rival,refuge,tail) : std::nullopt;
             if (crossing) goal=*crossing;
             else if (street) {
