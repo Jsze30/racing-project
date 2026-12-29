@@ -754,6 +754,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
                 // A motorcycle is so light that a lamp would stop it. It takes no more speed from one than from a car.
                 wall.invMass = (first == 0 && spec(v.model).bike ? 1500.f * a.invMass : 1.f) / piece.mass;
                 resolveImpact(a, wall, hit, v, true, dt);
+                // Light things are dragged along for a moment, so even a cone costs a little. A lamp weighs enough by itself.
+                a.velocity += hit.normal * (closing * (std::hypot(piece.mass, 36.f) - piece.mass) / 1700.f);
                 broken->push_back({*hit.prop, unit(wall.velocity, -hit.normal), closing, 0});
                 for (auto& body : bodies) body.swept = false;
                 a.redirect({}, remaining);
