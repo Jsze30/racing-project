@@ -404,6 +404,7 @@ void advanceBody(Rider& r,const Pose& sit,const City& city,std::span<const std::
             if (i<=Head) r.landed=std::max(r.landed,len(hit[i]));
             r.velocity[i]=(x[i]-from[i])/h+slip*(9*h);
             if (const float speed=len(hit[i]); speed>1.5f) r.velocity[i]+=hit[i]*std::min(.12f,2.f/speed);
+            if (!shells.empty()) r.velocity[i].z=std::min(r.velocity[i].z,11.5f); // However fast the car is, nobody flies over the houses.
         }
         // Flesh and muscle are no springs.
         Pose loose=r.velocity;

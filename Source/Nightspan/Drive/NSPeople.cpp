@@ -479,7 +479,7 @@ void Game::meetPeople(float dt) {
                 // It costs them no more than it takes to carry the body along.
                 const Spec& s=spec(v->model);
                 V3 push=close[i].push;
-                const float most=Weight*std::max(1.f,a.body.struck-struck+2.f);
+                const float most=Weight*(1.2f*(a.body.struck-struck)+25*dt); // The blow, and then no more than dragging them along.
                 if (const float hard=len(push); hard>most) push*=most/hard;
                 const V2 change=push.xy()/(s.mass+Weight);
                 if (len2(change)<1.e-8f) continue;
