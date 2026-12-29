@@ -505,6 +505,7 @@ void helicopterCourses(std::vector<Course>& out);
 V3 craftGateNormal(const Course& course,int index);
 void fallCraft(Airfield::Pilot& pilot,float dt);
 float cruisePitch(skyport::Craft craft,float speed,float altitude);
+float planePull(const skyport::Airframe& type,float speed,float altitude,float boost,float load); // Gain in speed in level flight at full gas, m/s^2, with the afterburner this far open and the wing carrying this many g.
 
 struct Race {
     static constexpr int Field=9;

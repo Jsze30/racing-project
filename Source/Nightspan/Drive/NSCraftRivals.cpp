@@ -28,6 +28,15 @@ std::pair<V3,float> bend(const Course& c,const Rival& r,int i) {
     return {change,trim};
 }
 
+// Sideways pull the craft can hold in a turn, m/s^2.
+float sideways(const Rival& r) {
+    const auto& hull=hullOf(r.skipper.boat.vessel);
+    // A ship that pushes through the water is slow to swing, the longer the slower.
+    if (r.skipper.active) return bendLimit(hull)*(hull.ride==Ride::Displace ? std::min(1.f,2.6f/std::sqrt(hull.bow+hull.stern)) : 1.f);
+    const auto& air=skyport::airframe(r.pilot.plane.craft);
+    return skyport::rotorcraft(r.pilot.plane.craft) ? air.thrust : 2*air.pull*Gravity;
+}
+
 // Position and its derivative with respect to station. Both agree at the lap seam.
 // The first departure goes straight down the start lane, even on a closed course.
 std::pair<V3,V3> lineAt(const Course& c,const Rival& r,float distance) {
@@ -64,7 +73,11 @@ std::pair<V3,V3> lineAt(const Course& c,const Rival& r,float distance) {
         const float pulse=16*t*t*(1-t)*(1-t),rate=32*t*(1-t)*(1-2*t)/((.91f-from)*span);
         const V2 side=right(unit((line[i+1]-line[i]).xy()));
         const float room=std::min({c.width[i],c.width[i+1],span*.16f});
-        const float swing=std::min(room*.34f,r.offset)*(i%2 ? -1.f : 1.f);
+        // At the pace of the level the break takes a third of what the craft can turn, and the bend at the gate the rest.
+        const float top=r.skipper.active ? hullOf(r.skipper.boat.vessel).top : skyport::airframe(r.pilot.plane.craft).top;
+        const float length=(.91f-from)*span,pace=top*(.22f+.60f*r.pace);
+        const float most=.35f*sideways(r)*length*length/(32*pace*pace);
+        const float swing=std::min({room*.34f,r.offset,most})*(i%2 ? -1.f : 1.f);
         const V3 dodge{side*swing,r.pilot.active ? -.18f*std::abs(swing) : 0.f};
         p+=dodge*pulse;
         tangent+=dodge*rate;
@@ -79,7 +92,22 @@ std::pair<V3,V3> lineAt(const Course& c,const Rival& r,float distance) {
     return {p,tangent};
 }
 
-float targetSpeed(const Course& c,const Rival& r,float brake) {
+// Up to Sport the levels differ in pace. From there each one comes closer to what the craft can do in the player's hands,
+// to its limit at one, by the line, the brakes and the bottle.
+float mastery(const Race& race) {return sat(float(race.skill-3)/float(Race::levels.size()-4));}
+
+// Brakes and airbrake hold with a constant pull, and drag adds to it with the square of the speed.
+struct Brakes {
+    float grab,drag;
+    float at(float speed) const {return grab+drag*speed*speed;}
+    // The speed from which they still get down to this one over that distance.
+    float before(float speed,float room) const {
+        const float share=drag>0 ? grab/drag : 0.f;
+        return std::sqrt(drag>0 ? (speed*speed+share)*std::exp(2*drag*room)-share : speed*speed+2*grab*room);
+    }
+};
+
+float targetSpeed(const Course& c,const Rival& r,const Brakes& brakes,float master) {
     const float s=station(c,r.progress.distance);
     const int i=leg(c,s);
     const float span=c.arc[i+1]-c.arc[i],u=sat((s-c.arc[i])/span);
@@ -93,7 +121,7 @@ float targetSpeed(const Course& c,const Rival& r,float brake) {
     const float cruise=top*(.22f+.60f*effort);
     const float scale=clamp(std::sqrt(top/(boat ? 36.f : rotor ? 85.f : 220.f)),.72f,1.46f);
     const float pace=lerp(c.pace[i],c.pace[i+1],smooth(0,1,u))*scale*effort;
-    float speed=std::min(cruise,pace);
+    float speed=std::min(cruise,pace),best=boat ? 1.1f*top+2.5f : rotor ? top : 1.05f*top; // What the bottle keeps up over a whole race.
     const float grade=(r.pursuit.line[i+1].z-r.pursuit.line[i].z)/span;
     if (rotor) speed=std::min(speed,skyport::climbSpeed(craft)*(grade<0 ? .69f : .95f)/std::max(.01f,std::abs(grade)));
     else if (!boat) speed*=clamp(1-.75f*grade,.78f,1.08f);
@@ -110,9 +138,35 @@ float targetSpeed(const Course& c,const Rival& r,float brake) {
         const float radius=trim*len2(mid)/(.75f*len(change));
         const float apex=std::min(turn*radius,std::sqrt(pull*radius))*(.65f+.35f*r.pace);
         const float room=std::max(0.f,std::abs(c.arc[k]-s)-.2f*trim);
-        speed=std::min(speed,std::sqrt(apex*apex+2*brake*room));
+        speed=std::min(speed,std::sqrt(apex*apex+2*brakes.at(r.speed)*room));
     }
-    if (c.pursuit>0) speed*=.89f-.18f*r.pilot.plane.damage;
+    // The best slow down for every bend within reach of the brakes, not only for the next.
+    // Their line takes the true tangent at the gate. The easier levels are tuned to the one above.
+    const int end=int(c.arc.size())-1;
+    for (int step=0;step<6 && i+step<=(c.circuit ? 2*end : end);++step) {
+        const int k=i+step>end ? i+step-end : i+step;
+        if (k==0 && r.progress.distance<c.length()) continue;
+        const auto [change,trim]=bend(c,r,k);
+        if (trim<=0 || len2(change)<.0001f) continue;
+        const int a=k==0 ? end : k;
+        const V3 middle=(r.pursuit.line[a]-r.pursuit.line[a-1])/(c.arc[a]-c.arc[a-1])+change*.5f;
+        const float arc=trim*len2(middle)/(.75f*len(change));
+        // A runner keeps some grip for the break.
+        const float held=(c.pursuit>0 ? .80f : .93f)*std::min(turn*arc,std::sqrt(sideways(r)*arc));
+        // The bend is tightest at the gate. Every point of it that still lies ahead has to be within reach of the brakes.
+        const float gap=std::abs(c.arc[k]-s+(i+step>end ? c.length() : 0.f)),within=std::min(gap,trim),tight=len(middle);
+        const auto way=[&](float x) {return x*(tight+(1-tight)*.5f*x/trim);}; // The bend cuts the corner, so it is shorter than the course line.
+        for (int j=step==0 ? 4 : 0;j<=4;++j) {
+            const float at=.25f*j*within,share=1-at*at/(trim*trim);
+            best=std::min(best,brakes.before(held/std::sqrt(std::max(.001f,share)),gap-within+way(within)-way(at)));
+        }
+    }
+    if (rotor) best=std::min(best,skyport::climbSpeed(craft)*(grade<0 ? .69f : .97f)/std::max(.01f,std::abs(grade)));
+    // Nobody passes the limit of the craft, and each level comes the same share closer to it. A faultless player still finds a little more.
+    best*=boat ? .98f : rotor ? .965f : .985f;
+    speed=std::min(speed,best);
+    speed*=std::pow(best/speed,master);
+    if (c.pursuit>0) speed*=lerp(.89f,.93f,master)-.18f*r.pilot.plane.damage;
     return speed;
 }
 
@@ -279,7 +333,7 @@ void Game::lineUpCraftRivals() {
     const float length=boat ? hull.bow+hull.stern : air.nose+air.tail;
     const float beam=boat ? hull.halfBeam : air.halfSpan;
     const float speed=boat ? 0.f : f.speed;
-    const float skill=std::min(4.f,4.f/3.f*float(std::max(0,race.skill)));
+    const float skill=std::min(4.f,4.f/3.f*float(std::max(0,race.skill))); // Sport has the pace and the gates of all levels above it.
     const float width=std::min(c.width[0],c.width[1]);
     const float step=std::max(1.28f*length,.65f*(boat ? hull.top : speed));
     const bool paired=.49f*width>1.25f*beam;
@@ -328,9 +382,10 @@ void Game::lineUpCraftRivals() {
             }
         } else {
             // A leader and two staggered lanes. Fall into single file where wings would overlap.
-            const float side=i%2 ? -1.f : 1.f;
-            const float interval=paired ? .58f*step : step;
-            const float lead=std::min(.84f*c.arc[1],.75f*step+interval*(race.pack-1));
+            const float side=i%2 ? -1.f : 1.f,master=mastery(race);
+            // The better they drive, the less of a head start they need.
+            const float row=std::max(1.28f*length,step*lerp(1.f,.4f,master)),interval=paired ? .58f*row : row;
+            const float lead=std::min(.84f*c.arc[1],.75f*row+interval*(race.pack-1));
             r.progress.distance=std::max(0.f,lead-interval*i);
             r.offset=side*std::max(2.4f*beam,std::min(width*.45f,step*(i==0 ? .33f : .58f)));
             auto& line=r.pursuit.line;
@@ -338,8 +393,15 @@ void Game::lineUpCraftRivals() {
                 const auto axis=j==0 ? unit(line[1]-line[0]) : craftGateNormal(c,j);
                 const float roomLeft=std::max(.05f*c.width[j],c.width[j]-1.1f*beam);
                 const float space=j==0 && !c.circuit ? .85f*c.width[j] : std::min(.49f*c.width[j],roomLeft);
-                const float offset=clamp(r.offset,-space,space);
-                line[j]+=unit(cross(Up,axis))*offset;
+                const V3 across=unit(cross(Up,axis));
+                float offset=clamp(r.offset,-space,space);
+                if (const int end=int(line.size())-1; j>0 && (j<end || c.circuit)) {
+                    // The best cut every gate on the inside, one a little deeper than the other.
+                    const auto& gate=c.route.line;
+                    const float turn=dot(unit(gate[j==end ? 1 : j+1]-gate[j])-unit(gate[j]-gate[j-1]),across);
+                    offset=lerp(offset,clamp(4*turn,-1,1)*std::min(space,(.32f-.07f*i)*c.width[j]),master);
+                }
+                line[j]+=across*offset;
             }
             if (c.circuit) line.back()=line.front();
         }
@@ -398,8 +460,9 @@ void Game::moveCraftRivals(float dt) {
         const bool rotor=!boat && skyport::rotorcraft(r.pilot.plane.craft);
         const float top=boat ? hull.top : air.top;
         const float push=boat ? 1.45f*hull.thrust : air.thrust*(rotor ? 1.f : 1.38f);
-        const float brake=boat ? hull.thrust+3.f : rotor ? 2.6f*air.thrust : 12+.00048f*r.speed*r.speed;
-        float goal=targetSpeed(c,r,brake);
+        const Brakes brakes{boat ? 2.2f+.5f*hull.thrust : rotor ? 2.6f*air.thrust : 5.2f,boat ? hull.thrust/(top*top) : rotor ? 0.f : .00049f+air.thrust/(top*top)};
+        const float master=mastery(race);
+        float goal=targetSpeed(c,r,brakes,master);
         if (race.pack>1) goal=followPack(race,r,goal,boat ? hull.bow+hull.stern : air.nose+air.tail,boat ? hull.halfBeam : air.halfSpan);
         if (!boat && !rotor) goal=std::max(goal,1.24f*air.rotate);
         if (boat && r.progress.finish>0 && !c.circuit) {
@@ -409,7 +472,17 @@ void Game::moveCraftRivals(float dt) {
         }
         if (race.elapsed<r.reaction) goal=0;
         const float old=r.speed;
-        r.speed=approach(old,damp(old,goal,rotor ? 4.f : 2.f,dt),dt*(goal<old ? brake : push));
+        // The player's engine, drag and bottle are the limit of every level.
+        float gain=push;
+        if (!rotor) {
+            auto [charge,flame,spent]=boat ? std::tie(r.skipper.boat.nitro,r.skipper.boat.boost,r.skipper.boat.spent) : std::tie(r.pilot.nitro,r.pilot.boost,r.pilot.spent);
+            burnBottle(charge,flame,spent,master>0 && goal>1.04f*old && charge>(flame>0 ? .02f : lerp(.9f,.2f,master)),dt,1,NitroRefill);
+            gain=boat ? boatPull(hull,old,flame) : planePull(air,old,r.pilot.plane.p.z,flame,r.pilot.load)-Gravity*r.pilot.plane.velocity.z/std::max(1.f,old);
+            if (master==0) gain=std::min(gain,push);
+            else gain-=(boat ? .05f : .12f)*master*std::max(0.f,gain); // Jets gain speed all the way to the finish, so a faultless player needs a little of it to pass.
+        }
+        const float next=goal<old ? goal : damp(old,goal,rotor ? 4.f : 2.f+3*master,dt); // They brake in time for a bend, not into it.
+        r.speed=std::max(old-dt*brakes.at(old),std::min(next,old+dt*gain)); // Past its level speed it slows down once the bottle is empty.
         const float demand=sat(r.speed*r.speed/(top*top)+(r.speed-old)/(dt*push));
         const float travel=.5f*(old+r.speed)*dt;
         const auto mid=lineAt(c,r,r.progress.distance+.5f*travel);

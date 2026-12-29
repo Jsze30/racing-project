@@ -18,6 +18,10 @@ V3 inertia(const Hull& h) { // Radii of gyration squared about the boat's own ax
     return {.115f*(beam*beam+.25f*h.height*h.height),.068f*length*length,.073f*length*length};
 }
 
+bool racing(const Hull& h) {return h.kind==Craftwork::Race && h.ride==Ride::Plane;}
+float briskness(const Hull& h) {return clamp(9.5f/std::sqrt(h.bow+h.stern),1.3f,6.f)*(racing(h) ? 1.7f : 1.f);} // How quickly a hull this size answers.
+float nitroPush(const Hull& h,float speed) {return (NitroPush+NitroShare*h.thrust)*smooth(NitroTop*h.top+NitroLead,h.top,speed);}
+
 // What the helm holds, before the water has its say.
 struct Motion {
     Frame b;
@@ -255,11 +259,22 @@ void repair(Boat& boat) {
     boat.flooded=0;
 }
 
+float bendLimit(const Hull& h) {
+    // What only skims over the water turns its nose first and slides after it.
+    const float drift=h.drive==Drive::Air ? .8f : h.drive==Drive::Ion ? .5f : h.ride==Ride::Foil ? .20f : .19f+.02f*briskness(h);
+    return drift*h.grip*h.top;
+}
+
+float boatPull(const Hull& h,float speed,float boost) {
+    const float pace=speed/h.top;
+    return (h.thrust+(Shove*h.thrust+ShoveLeast)*smooth(.55f,0,pace))*(1-pace*std::abs(pace))+nitroPush(h,speed)*boost;
+}
+
 void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::span<const std::pair<Footprint,V3>> moving,float dt,float harm) {
     const Hull& h=hullOf(boat.vessel);
     const float length=h.bow+h.stern;
-    const bool racer=h.kind==Craftwork::Race && h.ride==Ride::Plane;
-    const float brisk=clamp(9.5f/std::sqrt(length),1.3f,6.f)*(racer ? 1.7f : 1.f); // How quickly a hull this size answers.
+    const bool racer=racing(h);
+    const float brisk=briskness(h);
     const float speed=boat.speed();
 
     // Water comes in through every hole, and her pump only keeps up with a crack. Once it reaches the engine, that dies.
@@ -314,7 +329,7 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
     if (boat.power>0) push*=1+middle*smooth(.15f*h.top,.4f*h.top,speed)*smooth(h.top,.7f*h.top,speed);
     // Full gas throws her off the line. A tap still only nudges her, as onto a berth.
     push+=(Shove*h.thrust+ShoveLeast)*health*smooth(.55f,1,boat.power)*smooth(.55f*h.top,0,speed);
-    const float boost=(NitroPush+NitroShare*h.thrust)*boat.boost*dry*smooth(NitroTop*h.top+NitroLead,h.top,speed);
+    const float boost=nitroPush(h,speed)*boat.boost*dry;
     // Bow up runs free and fast, bow down digs in and turns.
     const float trim=clamp(input.pitch,-1,1);
     push*=1+(.10f+.05f*trim)*smooth(.5f*h.top,.9f*h.top,speed);
@@ -352,9 +367,7 @@ void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::
 
     // The helm asks for a yaw rate. Low down it comes from the wash over the rudder, at speed from the grip of the hull.
     const float flow=speed+(speed>-.5f ? 5.f : 0.f)*std::max(0.f,boat.power)+3*std::min(0.f,boat.power);
-    // What only skims over the water turns its nose first and slides after it.
-    const float drift=h.drive==Drive::Air ? .8f : h.drive==Drive::Ion ? .5f : h.ride==Ride::Foil ? .20f : .19f+.02f*brisk;
-    const float bend=drift*h.grip*h.top; // Sideways pull it can take, m/s^2.
+    const float bend=bendLimit(h);
     float most=std::min(h.turn,bend/std::max(4.f,std::abs(speed)));
     // Below a fast cruise it turns slower the slower it goes, or a held turn winds itself up to a pirouette. That takes the handbrake.
     if (h.ride!=Ride::Displace && !input.handbrake) {

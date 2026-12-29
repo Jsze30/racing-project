@@ -223,6 +223,9 @@ Press the same button again to enter the event or just drive or fly away.
 Aircraft hold position at an airborne start until you take control.
 You can also choose **Race** or **Chase** from the pause menu.
 Use left and right to change the course or rival skill.
+The eight levels work here too.
+From Rookie to Sport your rivals set a faster pace, and above Sport they take better lines, brake later and use their nitro or afterburner better.
+They never use more speed, grip or brakes than your own craft has.
 Choose **Time trial** to race the clock alone.
 
 Fly through the gold ring or steer between the gold buoys.
