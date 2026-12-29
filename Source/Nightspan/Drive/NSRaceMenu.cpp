@@ -588,7 +588,6 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
         if (together) row("Your ghost","Off",true,true);
         else row("Your ghost",!race.ghost.on ? "Off" : game.records.best(game.city->courses[race.course],race.choice,race.density()) ? "On" : "No run yet");
         break;
-    case Race::Setup::Repair: row("Repair",race.repair ? "On" : "Off"); break;
     case Race::Setup::Barricades: row("Barricades",race.barricades ? "On" : "Off"); break;
     case Race::Setup::Limit:
         row("Time limit",limit==Race::Endless ? "Endless" : std::to_string(Race::minutes[limit])+(Race::minutes[limit]==1 ? " minute" : " minutes"),

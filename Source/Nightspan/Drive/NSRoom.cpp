@@ -764,7 +764,7 @@ void writePlan(Writer& out,const Room::Plan& plan) {
     out.put(plan.runners);
     out.put(plan.asked);
     out.put(std::uint8_t(plan.intro));
-    out.put(std::uint8_t(plan.repair));
+    out.put(std::uint8_t(0)); // Once the choice of repairs.
     out.put(std::uint8_t(plan.barricades));
     out.put(std::uint8_t(plan.own));
     out.put(plan.head);
@@ -784,7 +784,7 @@ Room::Plan readPlan(Reader& in,const City& city) {
     plan.runners=in.get<std::uint8_t>();
     plan.asked=in.get<std::uint8_t>();
     plan.intro=in.below(2)!=0;
-    plan.repair=in.below(2)!=0;
+    in.below(2); // Once the choice of repairs.
     plan.barricades=in.below(2)!=0;
     plan.own=in.below(2)!=0;
     plan.head=in.get<std::uint8_t>();
@@ -1049,7 +1049,6 @@ void enter(Game& game,const Lineup& line) {
     next.course=tag ? -1 : line.plan.course;
     next.duration=line.plan.duration;
     next.skill=line.plan.skill;
-    next.repair=line.plan.repair;
     next.own=line.plan.own;
     next.barricades=line.plan.barricades;
     if (tag) next.head=line.plan.head==next.usualHead() ? 0.f : line.plan.head;
@@ -1404,7 +1403,6 @@ Room::Plan planned(const Game& game) {
     plan.course=std::uint8_t(std::max(0,race.course));
     plan.duration=std::uint8_t(std::min(race.duration,Race::Endless-1));
     plan.skill=std::int8_t(race.skill);
-    plan.repair=race.repair;
     plan.own=race.own;
     plan.barricades=race.barricades;
     plan.head=race.head>0 ? std::uint8_t(race.head) : Race::FriendHead;

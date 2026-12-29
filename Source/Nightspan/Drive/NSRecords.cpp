@@ -463,7 +463,7 @@ void Game::raceLog(bool leaving) {
         race.facts=row(date,records.version,course.name,vehicle(player,pilot,skipper),race.craft ? std::string(none) : settings,
             race.craft ? none : densities[int(race.quietest)],race.solo() ? "Off" : Race::levels[race.skill],
             race.weather.name(),race.weather.fixed ? "fixed" : std::to_string(int(race.weather.phase)),wet(race.weather)+">"+wet(weather),
-            race.craft || race.closed ? none : race.barricades ? "On" : "Off",race.repair ? std::to_string(race.repairs) : "Off",
+            race.craft || race.closed ? none : race.barricades ? "On" : "Off",race.craft ? std::to_string(race.repairs) : "Off",
             race.craft ? std::string(none) : std::to_string(std::ranges::count_if(race.run.path,&Records::Pose::cut)),
             std::to_string(race.craft ? race.field() : race.grid.back()+1),std::to_string(race.place)+" of "+std::to_string(race.field()),
             raceTime(time),raceSplit(race.cut.total));

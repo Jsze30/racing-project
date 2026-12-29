@@ -886,8 +886,7 @@ static void topple(const City& city, Traffic& traffic, V3 from) {
 // All the engines have taken their step before a blast can light a neighbour.
 // That gives every new fire its full ten seconds, in any traffic order.
 static void resolveFires(const City& city, Traffic& traffic, Vehicle& player, float dt, Race* grid, bool allowLocalSpread) {
-    const bool driving = !player.overboard && (!grid || !grid->active ||
-        (!grid->repair && grid->elapsed >= grid->launch() && !grid->finished()));
+    const bool driving = !player.overboard && (!grid || !grid->active);
     const bool held = grid && grid->active && grid->elapsed < grid->launch(); // On the grid nothing moves before GO.
     const auto current = [&](const TrafficCar& car) {
         return car.id >= 0 && (!traffic.seat || (car.id > 0 && traffic.clock-car.link.time <= Traffic::Forgotten));

@@ -338,7 +338,7 @@ struct Room {
         std::int8_t skill=0;
         std::uint8_t runners=0; // Who flees in a Chase, a bit per seat. Everyone else hunts them.
         std::uint8_t asked=255; // Whom it is open to, a bit per seat.
-        bool intro=true,repair=true,barricades=true;
+        bool intro=true,barricades=true;
         bool own=true; // Friends keep their own vehicles instead of driving the organizer's.
         std::uint32_t request=0; // Matches an Ask to its reply, even across an immediate retry.
         Spawn origin{};
@@ -631,7 +631,7 @@ struct Race {
     Records::Run run{}; // The player's, so far.
     float best=0; // What the player has to beat here, or zero without an earlier result.
     bool record=false; // This result did.
-    int repairs=0;
+    int repairs=0; // Of a boat. Nothing on wheels can be mended in an event.
     Weather weather{}; // At GO.
     int home=-1; // Rivals across the line when the log was last written.
     std::string facts{},entry{}; // What the log says of the player, and the whole line.
@@ -644,7 +644,6 @@ struct Race {
     Traffic::Density quietest=Traffic::Density::Busy; // Traffic turned down on the way counts for the whole run.
     int course=-1,skill=2,place=Field;
     bool own=true; // Friends keep their own vehicles instead of driving the organizer's.
-    bool repair=true; // Damage only shows and can be mended. Otherwise it counts to the end.
     bool barricades=true; // They close every way off a street course.
     const Course* fenced(const City& city)const {return active && !craft && barricades && !tag() && !closed ? &city.courses[course] : nullptr;}
     Model choice=Model::Kestrel;
@@ -699,7 +698,7 @@ struct Race {
     float holding=0;
     float over=0; // Seconds since the player finished. The world runs on behind the results.
     int field()const{return 1+int(std::count_if(rivals.begin(),rivals.end(),[](const Rival& r) {return r.placed();}));}
-    enum class Setup : std::uint8_t { Role, Course, Vehicle, Skill, Ghost, Limit, Head, Repair, Barricades, Traffic, Friends, Hunters, Runners, Invite };
+    enum class Setup : std::uint8_t { Role, Course, Vehicle, Skill, Ghost, Limit, Head, Barricades, Traffic, Friends, Hunters, Runners, Invite };
     std::vector<Setup> setupRows()const{return setupRows(closed);}
     std::vector<Setup> setupRows(bool track)const{
         if (joins>=0) return {Setup::Vehicle};
@@ -709,7 +708,6 @@ struct Race {
         else if (!friends) rows.insert(rows.begin(),Setup::Role); // With friends the teams say it.
         if (!tag()) rows.push_back(Setup::Ghost);
         if (tag()) rows.insert(rows.end(),{Setup::Limit,Setup::Head});
-        rows.push_back(Setup::Repair);
         if (!tag() && !track) rows.push_back(Setup::Barricades);
         if ((tag() || !track) && (!company || Room::StreetCars)) rows.push_back(Setup::Traffic);
         if (friends) rows.push_back(Setup::Friends);

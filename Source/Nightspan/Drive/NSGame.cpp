@@ -379,7 +379,6 @@ void setUpJoining(Game& game, const Game::Invitation& call) {
     next.head = plan.head;
     next.skill = plan.skill;
     next.density() = Traffic::Density(plan.traffic);
-    next.repair = plan.repair;
     next.own = plan.own;
     next.barricades = plan.barricades;
     const Model choice = editing ? game.race.choice : game.player.model;
@@ -1495,8 +1494,8 @@ void Game::advance(float delta, Controls raw) {
             if (!player.freeMotion() && !player.overboard && !player.onLoop()) player.velocity += V3{unit(player.velocity.xy())*(slipstream(*this,player)*FixedDt),0};
             if (race.active) {
                 raceStep(FixedDt);
-                // In an event a crash costs everyone only the time it takes. The rest is for the eye, unless nobody may repair.
-                if (race.repair) player.damage.restoreDrive();
+                // In an event a crash costs everyone only the time it takes. The rest is for the eye.
+                player.damage.restoreDrive();
             } else if (room.together()) raceContacts(from,FixedDt);
             else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
             if (racing && race.finished()) rig.side = openSide(*this);
@@ -2053,7 +2052,7 @@ bool Game::raceAction(Action command) {
         } else if (command==Action::RestartRace) restartRace();
         else if (command==Action::ExitRace) exitRace();
         else if (back) show(*this,Screen::Race);
-        else if ((command==Action::Repair && race.repair) || command==Action::Camera || command==Action::Hud || command==Action::FriendArrows ||
+        else if ((command==Action::Repair && race.craft) || command==Action::Camera || command==Action::Hud || command==Action::FriendArrows ||
                  command==Action::QualitySwitch || (command==Action::PlayTogether && race.friends)) return false;
         return true;
     }
@@ -2132,7 +2131,6 @@ bool Game::raceAction(Action command) {
             case Race::Setup::Ghost:
                 if (!wanting()) race.ghost.on=!race.ghost.on;
                 break;
-            case Race::Setup::Repair: race.repair=!race.repair; break;
             case Race::Setup::Friends: race.own=!race.own; break;
             case Race::Setup::Hunters: case Race::Setup::Runners: {
                 const bool fleeing=race.setupRows()[selection]==Race::Setup::Runners;
@@ -2381,7 +2379,6 @@ void Game::action(Action command) {
             return;
         }
         player.damage.repair();
-        race.repairs += damaged;
         previous.damage = player.damage;
         player.crashAge = previous.crashAge = 1;
         player.crashSpeed = previous.crashSpeed = 0;

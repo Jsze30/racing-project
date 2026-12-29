@@ -557,7 +557,6 @@ Race Race::fresh() const {
     Race next;
     next.skill=skill;
     next.ghost.on=ghost.on;
-    next.repair=repair;
     next.own=own;
     next.barricades=barricades;
     next.head=head;
@@ -833,22 +832,12 @@ void Game::exitRace() {
     noticeTime=0;
 }
 
-// Without repairs a reset only puts the car back on its wheels.
-static void putBack(Game& game,const Spawn& spawn) {
-    const Damage damage=game.player.damage;
-    game.setVehicle(game.player.model,spawn);
-    if (!game.race.repair) {
-        game.previous.damage=game.player.damage=damage;
-        if (damage.stalled()) game.previous.rpm=game.player.rpm=0.f;
-    }
-}
-
 void Game::chaseRecover() {
     const Spawn local=backOnRoad();
     const float speed=regained(player,20);
     // A viaduct overhead can be closer in plan than the street below it.
-    putBack(*this,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad);
-    if (speed>0 && !player.damage.stalled()) {roll(player,speed);previous=player;}
+    setVehicle(player.model,local.road>=0 && std::abs(local.p.z-player.p.z)<8 ? local : lastRoad);
+    if (speed>0) {roll(player,speed);previous=player;}
     for (auto& r:race.rivals) r.reroute=0;
     race.chaseNav={};
     needResetRelease=true;
@@ -932,8 +921,8 @@ void Game::raceRecover() {
     // On a race track wait at the bottom of the banking, out of the way of the pack.
     const Hit axis=course.at(s);
     const float speed=regained(player,std::min(35.f,course.targetSpeed(s)));
-    putBack(*this,gridPoint(*city,course,s,course.closed() && s>0 ? std::copysign(axis.halfWidth-2.f,axis.bank) : 0.f));
-    if (speed>0 && !player.damage.stalled()) {roll(player,speed);previous=player;}
+    setVehicle(player.model,gridPoint(*city,course,s,course.closed() && s>0 ? std::copysign(axis.halfWidth-2.f,axis.bank) : 0.f));
+    if (speed>0) {roll(player,speed);previous=player;}
     traffic.clearJam(course,player,player);
     if (room.guest()) ++room.street[0].round; // The host clears it too, and tells what is left.
     race.missedTime=0;

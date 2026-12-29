@@ -233,8 +233,8 @@ Show the abilities of the selected vehicle in the same strip as the setup of a r
 Cancel a reset hold on release or entry to a menu.
 Recovery looks for a clear lane on the current road, then a connecting road on the same deck, with West Quay Garage as the fallback.
 It clears dents, scrapes, wheel damage and power loss.
-Use Repair vehicle to clear the same damage without changing position or speed.
-In a race or Chase set up without Repair, neither clears anything.
+Use Repair vehicle in free drive to clear the same damage without changing position or speed.
+A race or Chase has no repair for cars and motorcycles: no setting, no effect of the input, and no button or hint.
 
 Start a separate 10-second countdown for each vehicle when it catches fire and clear it if the fire goes out.
 Show **Vehicle fire**, then the time left with instruments on.

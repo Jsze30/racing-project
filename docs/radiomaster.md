@@ -57,7 +57,7 @@ With the [USB defaults](#usb), CH9 is **Recover** and you can skip to [Mode 2 st
 On other Pocket and ExpressLRS profiles, the game detects the **POCKET** or **FPV DRONE** switches if CH9 is a joystick button.
 Press and release **SE** once after connecting so the game recognizes the stock layout.
 Hold **SE** (CH9) for the handbrake.
-Flip the top-left **SA** (CH5) either way to repair a car or bike.
+Flip the top-left **SA** (CH5) either way to repair a car or bike in free drive.
 Press **SD** (CH6 or CH8) to toggle nitro.
 Flip the switch on CH7 to look back and flip it again to look ahead.
 **SA** controls rear view only with the [dedicated mixes](#optional-dedicated-mixes), which put it on CH7.
