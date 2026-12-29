@@ -9,61 +9,18 @@
   <link rel="icon" type="image/png" href="/icon.png?v=62">
   <link rel="preload" href="/Manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/type.css">
-  <link rel="stylesheet" href="style.css?v=highlights15">
+  <link rel="stylesheet" href="style.css?v=airlock-loop">
 </head>
 <body>
   <main>
     <picture aria-hidden="true">
-      <source media="(orientation: portrait)" srcset="poster-mobile.jpg?v=highlights15-short">
-      <img src="poster.jpg?v=highlights15-short" alt="" fetchpriority="high">
+      <source media="(orientation: portrait)" srcset="poster-mobile.jpg?v=airlock-loop">
+      <img src="poster.jpg?v=airlock-loop" alt="" fetchpriority="high">
     </picture>
     <video autoplay muted playsinline loop disablepictureinpicture
            disableremoteplayback aria-hidden="true"></video>
     <h1>
-      <svg viewBox="-3 -3 1002 225" role="img" aria-label="The Racing Project" fill-rule="evenodd" stroke-linejoin="round">
-        <defs>
-          <path id="letter-t" d="M0 0H88V18H55V80H33V18H0Z"/>
-          <path id="letter-e" d="M0 0H79V17H22V32H72V48H22V63H79V80H0Z"/>
-          <path id="letter-r" d="M0 80V0H66Q91 0 91 23V30Q91 48 74 52L94 80H68L49 54H22V80ZM22 17V37H61Q69 37 69 29V25Q69 17 61 17Z"/>
-          <path id="letter-c" d="M84 0V18H34Q22 18 22 30V50Q22 62 34 62H84V80H29Q0 80 0 53V27Q0 0 29 0Z"/>
-          <g id="mark" transform="matrix(1.018 0 -.13 1 30 0)">
-            <!-- THE RACING -->
-            <use href="#letter-t"/>
-            <path transform="translate(110)" d="M0 0H22V31H66V0H88V80H66V49H22V80H0Z"/>
-            <use href="#letter-e" x="222"/>
-            <use href="#letter-r" x="369"/>
-            <path transform="translate(480)" d="M0 80L39 0H69L108 80H84L77 65H31L24 80ZM39 48H69L56 18H52Z"/>
-            <use href="#letter-c" x="593"/>
-            <path d="M696 0H718V80H696Z"/>
-            <path transform="translate(742)" d="M0 80V0H23L70 49V0H92V80H69L22 31V80Z"/>
-            <path transform="translate(856)" d="M90 0V18H34Q22 18 22 30V50Q22 62 34 62H69V49H45V33H90V80H29Q0 80 0 53V27Q0 0 29 0Z"/>
-            <!-- PROJECT -->
-            <g transform="translate(0 109) scale(1.292)">
-              <path d="M0 80V0H64Q89 0 89 23V33Q89 56 64 56H22V80ZM22 18V38H59Q67 38 67 30V26Q67 18 59 18Z"/>
-              <use href="#letter-r" x="109"/>
-              <path transform="translate(222)" d="M0 27Q0 0 29 0H65Q94 0 94 27V53Q94 80 65 80H29Q0 80 0 53ZM22 30V50Q22 62 34 62H60Q72 62 72 50V30Q72 18 60 18H34Q22 18 22 30Z"/>
-              <path transform="translate(334)" d="M9 0H80V53Q80 80 51 80H0V62H46Q58 62 58 50V18H9Z"/>
-              <use href="#letter-e" x="438"/>
-              <use href="#letter-c" x="538"/>
-              <use href="#letter-t" x="644"/>
-            </g>
-          </g>
-          <mask id="silver-face" mask-type="alpha">
-            <use href="#mark" y="1.5" fill="#fff"/>
-          </mask>
-        </defs>
-        <!-- Machined sidewall, lower bevel, polished rim and silver face. -->
-        <use href="#mark" y="7" fill="#192431" stroke="#192431" stroke-width="4"/>
-        <use href="#mark" y="5" fill="#475768" stroke="#475768" stroke-width="4"/>
-        <use href="#mark" y="2" fill="#99a6b3" stroke="#99a6b3" stroke-width="4"/>
-        <use href="#mark" fill="#fff" stroke="#fff" stroke-width="3"/>
-        <use href="#mark" y="1.5" fill="#e8eef4"/>
-        <g mask="url(#silver-face)">
-          <path fill="#fff" d="M0 33Q500 50 1000 30V84H0ZM0 150Q500 171 1000 146V216H0Z"/>
-          <path fill="#aabccc" d="M0 38Q500 55 1000 35V84H0ZM0 156Q500 177 1000 152V216H0Z"/>
-          <path fill="#c6d2dd" d="M0 68Q500 59 1000 68V84H0ZM0 196Q500 184 1000 196V216H0Z"/>
-        </g>
-      </svg>
+      <img src="airlock.webp" alt="The Racing Project" width="1800" height="401" fetchpriority="high">
     </h1>
     <a href="https://github.com/Jsze30/racing-project/releases/latest/download/The-Racing-Project-Mac.dmg"
        aria-label="Download for Mac (The Racing Project, DMG, Apple silicon, macOS 14 or later, not notarized)"
@@ -110,15 +67,50 @@
       }
 
       const time = drive.currentTime;
-      drive.src = portrait.matches ? 'drive-mobile.mp4?v=highlights15-short' : 'drive.mp4?v=highlights15-short';
+      drive.src = portrait.matches ? 'drive-mobile.mp4?v=airlock-loop' : 'drive.mp4?v=airlock-loop';
       drive.currentTime = time;
     }
 
     drive.addEventListener('playing', () => drive.classList.add('ready'));
-    drive.addEventListener('pause', showPoster);
     drive.addEventListener('error', showPoster);
     motion.addEventListener('change', syncMotion);
     portrait.addEventListener('change', syncMotion);
+
+    if (drive.requestVideoFrameCallback) {
+      let frame, timer;
+
+      function cancelWrap() {
+        if (frame != null) drive.cancelVideoFrameCallback(frame);
+        clearTimeout(timer);
+        frame = timer = null;
+      }
+
+      function nearEnd() {
+        return drive.loop && !motion.matches && !drive.paused && !drive.seeking && !drive.error &&
+          drive.currentSrc === drive.src && drive.duration - drive.currentTime < 0.5;
+      }
+
+      function watchEnd() {
+        if (frame != null || timer != null || !nearEnd()) return;
+        frame = drive.requestVideoFrameCallback((_, { mediaTime, expectedDisplayTime }) => {
+          frame = null;
+          if (!nearEnd()) return;
+          if (mediaTime < drive.duration - 1.25 / 60) return watchEnd();
+
+          // Start the native seek as the last 60 fps frame reaches the display.
+          timer = setTimeout(() => {
+            timer = null;
+            if (nearEnd() && performance.now() < expectedDisplayTime + 1000 / 60) drive.currentTime = 0;
+          }, expectedDisplayTime - performance.now());
+        });
+      }
+
+      drive.addEventListener('timeupdate', watchEnd);
+      for (const type of ['seeking', 'pause', 'emptied', 'error']) drive.addEventListener(type, cancelWrap);
+      portrait.addEventListener('change', cancelWrap);
+      motion.addEventListener('change', cancelWrap);
+    }
+
     syncMotion();
   </script>
 </body>

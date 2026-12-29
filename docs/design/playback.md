@@ -187,22 +187,27 @@ Run [`./Tools/Build/reel.sh`](../../Tools/Build/reel.sh) from the project root.
 To use a different Development build, set `NIGHTSPAN_APP` to the path of its `.app` bundle.
 
 The script records 15 highlights at native speed with the HUD and audio off.
-Both cuts run for 2,379 frames (39.65 seconds at 60 fps).
-Each `shot` line gives the name, drive, automatic lead-in, first saved frame, saved frame count and total playback length, followed by the game's options.
+Both cuts run for 2,167 frames (about 36.12 seconds at 60 fps).
+Each highlight lasts at most 150 frames (2.5 seconds).
+Each `shot` line gives the name, drive, automatic lead-in, first saved frame, saved frame count and total playback length, then the desktop and phone bitrates in Mb/s and the game's options.
 Frame zero comes after the lead-in.
 Only the selected frames go into `-NightFrames`, while `-NightLength` lets scripted inputs finish after recording stops.
-For example, `capstan` saves 178 frames starting at frame 238 and keeps playing through frame 437 to release the throttle.
-The script disables the road motion effect for cars and motorcycles to keep passing scenery sharp.
+For example, `capstan` saves frames 258 through 407 and keeps playing through frame 437 to release the throttle.
+The capture settings disable dynamic resolution, anti-aliasing, motion blur and the road motion effect.
 Unreal's `-NoWrite` option keeps the recording resolution out of the player's settings.
 
-The desktop cut uses 2880×1620 captures for 1920×1080 video.
-The phone cut uses separate 1440×1620 captures for `rosso`, `fastbend`, `metropolis`, `speedway`, `pursuit` and `ledger` to keep the action in view.
-For the other shots, it crops the center 1440×1620 from the desktop capture.
+The desktop cut uses 3840×2160 captures for 2560×1440 video.
+The 1536×1728 phone cut uses separate 2160×2430 captures for `rosso`, `fastbend`, `metropolis`, `speedway`, `pursuit` and `ledger` to keep the action in view.
+For the other nine shots, it crops the center 1920×2160 from the desktop capture.
 Both versions of `pursuit` use a tighter crop to keep the guardrail posters out of frame.
-The 960×1080 phone video uses the same frame numbers as the desktop cut.
+Both cuts use identical frame numbers.
 
-The script verifies each encode before removing its bitmaps, so the longest capture needs about 2.35 GiB for raw frames.
-It joins the clips without recompression and keeps one 60 Hz clock across every cut.
+Each view of `rosso` comes from one continuous capture of frames 17 through 166.
+The video opens with frames 60 through 166 and ends with frames 17 through 59, so the loop advances directly from frame 59 to 60.
+Each poster comes from the uncompressed frame 60 of its own view.
+
+The script encodes each segment in two passes with x264 and verifies the results before removing the source bitmaps.
+The largest capture needs about 3.48 GiB for raw frames.
+It joins the 16 segments without recompression and verifies the 60 Hz clock, keyframes at every cut and a 95 MB limit per video.
 Review `drive.mp4`, `drive-mobile.mp4`, `poster.jpg` and `poster-mobile.jpg` in the new `Saved/Gameplay/take-*` directory.
-Each poster comes from its cut's first uncompressed frame.
 The script leaves `Site/` untouched.

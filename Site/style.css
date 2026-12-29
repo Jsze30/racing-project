@@ -42,7 +42,6 @@ video {
 
 video.ready {
   opacity: 1;
-  transition: opacity .2s;
 }
 
 h1 {
@@ -52,9 +51,10 @@ h1 {
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 55%)) drop-shadow(0 3px 9px rgb(0 0 0 / 44%));
 }
 
-h1 svg {
+h1 img {
   display: block;
   width: 100%;
+  height: auto;
 }
 
 a {
