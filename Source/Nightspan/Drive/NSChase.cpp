@@ -154,25 +154,22 @@ void Ground::read(const City& city) {
 
 namespace {
 
-float heldBrakes(const Spec& s,const Handling& handling,float speed,float wet) {
-    return (s.bike ? lerp(.9f,.81f,wet) : .93f)*brakeLimit(s,handling,speed,wet);
-}
-
 // What this driver is willing to ask of the vehicle, in m/s², read off once per step.
 struct Limits {
     static constexpr float Every=5.f;
     std::array<float,25> corners{},pulls{}; // By speed.
     float braking=0; // Over a whole stop from the current speed.
     Limits(const Spec& s,const Handling& handling,float speed,float wet,float corner,float brake) {
+        const CarLimits& real=limitsOf(s,handling,wet);
         for (int i=0;i<int(corners.size());++i) {
-            corners[i]=corner*cornerLimit(s,handling,Every*float(i),wet);
-            pulls[i]=std::max(0.f,driveLimit(s,handling,Every*float(i),wet));
+            corners[i]=corner*real.turning(Every*float(i));
+            pulls[i]=std::max(0.f,real.pulling(Every*float(i))*driveLimit(s,handling,Every*float(i),wet));
         }
         // Distance adds up as speed over braking, so weigh it that way.
         float run=0,energy=0;
         for (int i=0;i<4;++i) {
             const float v=std::max(8.f,speed)*(.25f*float(i)+.125f);
-            run+=v/heldBrakes(s,handling,v,wet);
+            run+=v/real.stopping(v);
             energy+=v;
         }
         braking=brake*energy/run;
@@ -196,8 +193,9 @@ struct Limits {
 };
 
 // How well a driver sees what is coming. The eye reads the road and the other car, and is complete from Sport on.
-// Only wits above that weigh several ways on against each other.
-struct Mind { float eye=0,wits=0; };
+// Only wits above that weigh several ways on against each other. The art is the last bit of the car: later
+// brakes, less margin in a bend, and the way of the other car read before it is taken.
+struct Mind { float eye=0,wits=0,art=0; };
 
 // A corner on the way: how far off, and the speed squared that it takes.
 struct Corner { float distance,carried; };
@@ -1273,11 +1271,10 @@ bool blockedBehind(const City& city,const Traffic& traffic,const Vehicle& car,fl
 // So the levels feel the same in every vehicle, wild is what they master on a sport bike.
 // The gas says how much of the engine they dare to use on the way out of a corner or off the line.
 // The eye watches the road ahead and the player, the wits plan several streets on.
-struct Rank { float craft,wild,gas,eye,wits; };
-constexpr Rank Full{1,1,1,1,1};
+struct Rank { float craft,wild,gas,eye=1,wits=1,art=0; };
 constexpr std::array<std::array<Rank,Race::levels.size()>,2> Ranks{{
-    {{{-.2f,-.1f,.7f,0,0},{.15f,.2f,.75f,.5f,0},{.75f,.75f,.9f,1,0},Full,Full,Full,Full,Full}}, // Fleeing.
-    {{{-.2f,-.3f,.2f,0,0},{.3f,.25f,.6f,.5f,0},{.95f,.9f,.9f,1,0},Full,Full,Full,Full,Full}}, // Hunting.
+    {{{-.2f,-.1f,.7f,0,0},{.15f,.2f,.75f,.5f,0},{.75f,.75f,.9f,1,0},{1,1,1},{1,1,1,1,1,.25f},{1,1,1,1,1,.5f},{1,1,1,1,1,.75f},{1,1,1,1,1,1}}}, // Fleeing.
+    {{{-.2f,-.3f,.2f,0,0},{.3f,.25f,.6f,.5f,0},{.95f,.9f,.9f,1,0},{1,1,1},{1,1,1,1,1,.25f},{1,1,1,1,1,.5f},{1,1,1,1,1,.75f},{1,1,1,1,1,1}}}, // Hunting.
 }};
 
 // Each new opponent in an endless Chase gains half a level, up to full driving skill.
@@ -1287,7 +1284,7 @@ Rank ranked(float level,bool hunting) {
     const std::size_t low=std::min(std::size_t(level),table.size()-2);
     const float t=level-float(low);
     const Rank &a=table[low],&b=table[low+1];
-    return {lerp(a.craft,b.craft,t),lerp(a.wild,b.wild,t),lerp(a.gas,b.gas,t),lerp(a.eye,b.eye,t),lerp(a.wits,b.wits,t)};
+    return {lerp(a.craft,b.craft,t),lerp(a.wild,b.wild,t),lerp(a.gas,b.gas,t),lerp(a.eye,b.eye,t),lerp(a.wits,b.wits,t),lerp(a.art,b.art,t)};
 }
 
 constexpr float Dive=.9f; // Seconds before the touch from which a hunter keeps its foot down.
@@ -1370,7 +1367,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const bool hunting=race.mode==Race::Mode::Escape;
     const float level=levelOf(race,hunting ? int(&rival-race.rivals.data()) : race.caught);
     const Rank rank=ranked(level,hunting);
-    const Mind mind{rank.eye,rank.wits};
+    const Mind mind{rank.eye,rank.wits,rank.art};
     const Handling& tuning=game.tuning();
     const Spec& s=spec(car.model);
     const float skill=lerp(rank.craft,rank.wild,sat(driveLimit(s,tuning,50,wet)/cornerLimit(s,tuning,20,wet)-.5f));
@@ -1393,9 +1390,9 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const float soft=lerp(.82f,.68f,wet)/lerp(1.f,WetGrip,wet); // Share of the grip of a street that open ground leaves.
     const float passage=.5f*s.width+.35f; // Room to pass between two things.
     // Share of the vehicle's measured limit that this driver dares to use.
-    const float nerve=lerp(.34f,.98f,skill);
-    const Limits limits(s,tuning,speed,wet,nerve,lerp(.5f,.95f,skill));
-    const float full=std::max(1.f,cornerLimit(s,tuning,speed,wet)); // Right now.
+    const float nerve=lerp(.3f,lerp(.86f,.97f,mind.art),skill);
+    const Limits limits(s,tuning,speed,wet,nerve,lerp(.45f,lerp(.86f,.97f,mind.art),skill));
+    const float full=std::max(1.f,limitsOf(s,tuning,wet).turning(speed)); // Right now.
     auto& route=rival.pursuit;
     auto& line=route.line;
     int& cursor=rival.progress.next;
@@ -1768,7 +1765,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     // Undo each vehicle's own steering response, so the wheel asks for the
     // cornering force the line needs and no more.
     const float force=std::min(1.f,std::abs(curvature)*speed*speed/full);
-    const float turn=rackShare(s,tuning,speed,wet,force);
+    const float turn=rackShare(s,tuning,speed,wet,force*full/std::max(1.f,cornerLimit(s,tuning,speed,wet)));
     float steer=s.bike ? lerp(curvature*s.wheelbase/.52f,std::copysign(turn,curvature),smooth(3,7,speed))
                        : lerp(std::atan(s.wheelbase*curvature)/.63f,std::copysign(turn,curvature),smooth(5,14,speed));
     if (dot(unit(delta),forward)<.55f) {
