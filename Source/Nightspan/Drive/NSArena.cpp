@@ -514,6 +514,10 @@ void pitBay(Tile& out,const Bay& bay,int detail) {
         at.fixture({.8f,.9f},4.4f,{0,.45f,0});
         if (!open) at.fixture({w,.4f},4.4f,{0,.5f,0});
         if (car) at.fixture({2.1f,4.8f},1.2f,stall);
+        if (open) for (int i=0;i<3;++i) {
+            const unsigned v=mixBits(k+unsigned(i)*29u);
+            person(at.local({stall.x*(i==2 ? -1.f : 1.f)+(i==0 ? 1.9f : -1.8f),3.2f+1.7f*float(i),0},float(v&63)*.1f),v);
+        }
         return;
     }
     if (out.mesh.loose) return;
@@ -576,10 +580,6 @@ void pitBay(Tile& out,const Bay& bay,int detail) {
             for (int i=0;i<3;++i) at.box({.25f*w-1.2f+1.2f*float(i),GarageDepth-.1f,2.f},{1.05f,.06f,.62f},lit(i%2 ? 0x2f8cffu : 0x3dffb0u,1.1f));
             for (int i=0;i<4;++i) for (int j=0;j<2;++j)
                 at.tube({.25f*w-1.3f+.74f*float(i),GarageDepth-.75f,.36f+.72f*float(j)},{.25f*w-1.3f+.74f*float(i),GarageDepth-.42f,.36f+.72f*float(j)},.34f,rubber(),12);
-            for (int i=0;i<3;++i) {
-                const unsigned v=mixBits(k+unsigned(i)*29u);
-                traveller(at.local({stall.x*(i==2 ? -1.f : 1.f)+(i==0 ? 1.9f : -1.8f),3.2f+1.7f*float(i),0},float(v&63)*.1f),v,false);
-            }
             if (car) at.mesh.append(showCar(crew%ShowCars.size()),at.frame.compose(pose(stall+Up*.02f,-.5f*Pi)));
             out.lights.push_back({at.frame.point({0,1.2f,3.9f}),0xe9f4ff,14,5200,unit(V3{at.frame.y.xy()*-.35f,-1}),66});
         }
@@ -1186,6 +1186,10 @@ void teamAwning(Geo g,const Team& team,unsigned seed,int detail) { // Between tw
     const float w=6.2f,d=6.5f;
     if (g.mesh.layout) {
         for (float s:{-1.f,1.f}) g.fixture({.3f,.3f},4,{s*.5f*w,d,0});
+        for (int i=0;i<4;++i) {
+            const unsigned v=mixBits(seed+unsigned(i)*17u);
+            person(g.local({float(int(v&7))*.6f-2.1f,-3+2.4f*float(i),0},float(v>>4&63)*.1f),v);
+        }
     } else if (!g.mesh.loose) {
         const Mat cloth{team.color,.75f,0,.05f},under{mixColor(team.color,0xffffff,.55f),.8f,0,.16f};
         for (float s:{-1.f,1.f}) {
@@ -1206,10 +1210,6 @@ void teamAwning(Geo g,const Team& team,unsigned seed,int detail) { // Between tw
             g.box({0,-d+1,.5f},{3.4f,.8f,1},{0xb9c1c4,.4f,.4f});
             g.box({0,-d+.7f,1.7f},{2.2f,.08f,1.1f},lit(0x2f8cff,.8f));
         }
-        if (!detail) for (int i=0;i<4;++i) {
-            const unsigned v=mixBits(seed+unsigned(i)*17u);
-            traveller(g.local({float(int(v&7))*.6f-2.1f,-3+2.4f*float(i),0},float(v>>4&63)*.1f),v,i<2);
-        }
     }
     if (g.mesh.loose) return;
     for (int i=0;i<3;++i) tyreStack(g.local({-2.6f+.8f*float(i%2),2.2f+.85f*float(i),0}),4-(i&1),team.color,detail);
@@ -1217,6 +1217,10 @@ void teamAwning(Geo g,const Team& team,unsigned seed,int detail) { // Between tw
 
 void teamHouse(Geo g,const Team& team,unsigned seed,int detail) { // Two glass floors and a roof terrace, open towards -y.
     const float w=15,d=8;
+    for (int i=0;i<3;++i) {
+        const unsigned v=mixBits(seed+unsigned(i)*41u);
+        person(g.local({(float(i)-1)*4+float(v&7)*.2f,-.5f*d-1.6f-float(v>>3&3)*.5f,0},float(v>>6&63)*.1f),v);
+    }
     if (g.fixture({w,d},7.2f) || g.mesh.fixturesOnly()) return;
     const Mat body{team.color,.35f,.15f,.03f};
     for (int f=0;f<3;++f) g.box({0,f==2 ? -.6f : 0,3.4f*float(f)+.12f},{w+(f==2 ? 1.2f : .2f),d+(f==2 ? 1.6f : .2f),.3f},f==2 ? shellWhite : dark);
@@ -1257,7 +1261,6 @@ void teamHouse(Geo g,const Team& team,unsigned seed,int detail) { // Two glass f
     }
     for (int i=0;i<3;++i) {
         const unsigned v=mixBits(seed+unsigned(i)*41u);
-        traveller(g.local({(float(i)-1)*4+float(v&7)*.2f,-.5f*d-1.6f-float(v>>3&3)*.5f,0},float(v>>6&63)*.1f),v,false);
         traveller(g.local({(float(i)-1)*4.4f,-1.5f,6.96f},float(v>>12&63)*.1f),v+3,true);
     }
 }
@@ -1276,16 +1279,15 @@ void lotLamp(Tile& out,V3 foot,float yaw,int detail) {
 }
 
 void table(Geo g,unsigned seed,int detail) {
+    for (int i=0;i<2+int(seed>>4&1);++i) {
+        const float a=Tau*float(i)/3+float(seed&7);
+        person(g.local({dir(a)*.95f,0},a+Pi),mixBits(seed+unsigned(i)));
+    }
     if (g.fixture({1.1f,1.1f},1.08f) || g.mesh.fixturesOnly() || detail==2) return;
     const Mat shade{Teams[seed%Teams.size()].color,.8f,0,.07f};
     g.tube({0,0,0},{0,0,2.5f},.035f,frame,detail ? 4 : 8,false);
     g.tube({0,0,1.02f},{0,0,1.07f},.52f,{0xc9c6bb,.4f},detail ? 6 : 16);
     g.cone({0,0,2.25f},{0,0,2.85f},1.6f,.05f,shade,8,false);
-    if (detail) return;
-    for (int i=0;i<2+int(seed>>4&1);++i) {
-        const float a=Tau*float(i)/3+float(seed&7);
-        traveller(g.local({dir(a)*.95f,0},a+Pi),mixBits(seed+unsigned(i)),false);
-    }
 }
 
 void planter(Geo g,unsigned seed,int detail) {
@@ -1326,10 +1328,10 @@ void paddock(Tile& out,const Cell& cell,int detail) {
             if (!g.fixture({.42f,.42f},.78f,{},Fixture::Cone) && !g.mesh.fixturesOnly() && detail<2) apronPiece(g,Fixture::Cone,0,detail);
         }
         if (i%2==0 && here(lamp)) lotLamp(out,{site.center+lamp,speedway::Paving},0,detail);
-        if (detail || out.mesh.fixturesOnly() || !here({x,0})) continue;
+        if (!here({x,0})) continue;
         for (int k=0;k<5;++k) { // Crews on the lane.
             const unsigned v=mixBits(seed+unsigned(k)*53u);
-            traveller(spot({x+34*float(v&255)/255.f-17,-4+7*float(v>>8&255)/255.f},float(v>>16&63)*.1f),v,k>1);
+            person(spot({x+34*float(v&255)/255.f-17,-4+7*float(v>>8&255)/255.f},float(v>>16&63)*.1f),v);
         }
     }
 }
@@ -1401,6 +1403,10 @@ void kiosk(Geo g,int kind,unsigned seed,int detail) { // Counter towards -y.
     }};
     const Trade& trade=trades[std::size_t(kind)%trades.size()];
     const float w=7.2f,d=3.2f;
+    for (int i=0;i<2+int(seed%4);++i) { // The queue.
+        const unsigned v=mixBits(seed+unsigned(i)*13u);
+        person(g.local({.6f*float(int(seed>>5&3))-1+.18f*float(v&3),-.5f*d-1.1f-.85f*float(i),0},.5f*Pi+.12f*float(int(v>>3&7)-3)),v);
+    }
     if (g.fixture({w,d},3.2f) || g.mesh.fixturesOnly()) return;
     const Mat body{trade.color,.42f,.2f,.03f,Surface::Metal},trim{0xe8e6de,.7f,0,.05f};
     g.box({0,.25f,1.5f},{w,d-.5f,3},body);
@@ -1431,11 +1437,6 @@ void kiosk(Geo g,int kind,unsigned seed,int detail) { // Counter towards -y.
         g.text({s*(.5f*w+.02f),.25f,2},{0,-s,0},Up,trade.name,std::min(.5f,2.5f/(.58f*float(trade.name.size()))),painted);
         g.beam({s*(.5f*w-.1f),-.5f*d-1.45f,2.5f},{s*(.5f*w-.1f),-.5f*d+.3f,2.1f},.05f,.05f,frame);
         g.box({s*2.4f,-.5f*d+.38f,2.42f},{1.5f,.05f,.5f},lit(0xffc46a,1.4f));
-    }
-    const int queue=2+int(seed%4);
-    for (int i=0;i<queue;++i) {
-        const unsigned v=mixBits(seed+unsigned(i)*13u);
-        traveller(g.local({.6f*float(int(seed>>5&3))-1+.18f*float(v&3),-.5f*d-1.1f-.85f*float(i),0},.5f*Pi+.12f*float(int(v>>3&7)-3)),v,i>1);
     }
 }
 

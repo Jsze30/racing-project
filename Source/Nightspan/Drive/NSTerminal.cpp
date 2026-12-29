@@ -165,13 +165,17 @@ void curtain(Geo g,float x,float y,float lean,float sill,bool south,int detail) 
     }
 }
 
-void crowd(Geo g,V3 low,V3 high,int count,unsigned seed,bool indoors=true) {
+void crowd(Geo g,V3 low,V3 high,int count,unsigned seed,bool indoors=true) { // Outdoors a car can reach them.
     Rng rng{seed};
     for (int i=0;i<count;++i) {
         const V3 p{rng.range(low.x,high.x),rng.range(low.y,high.y),low.z};
         const float yaw=rng.range(0,Tau);
-        traveller(g.local(p,yaw),mixBits(seed+unsigned(i)*77),indoors,true);
-        if (rng.index(3)==0) traveller(g.local(p+V3{.7f,.5f,0},yaw+2.4f),mixBits(seed+unsigned(i)*77+9),indoors,true);
+        if (!indoors) person(g.local(p,yaw),mixBits(seed+unsigned(i)*77));
+        else traveller(g.local(p,yaw),mixBits(seed+unsigned(i)*77),true,true);
+        if (rng.index(3)) continue;
+        const Geo beside=g.local(p+V3{.7f,.5f,0},yaw+2.4f);
+        if (!indoors) person(beside,mixBits(seed+unsigned(i)*77+9));
+        else traveller(beside,mixBits(seed+unsigned(i)*77+9),true,true);
     }
 }
 
@@ -391,6 +395,8 @@ void lowerFront(Tile& out,Geo g,int k,float x,int detail) {
 
 void kerbFurniture(Geo g,int k,float x,int detail) {
     const float line=Kerbside+1.35f;
+    crowd(g,{x-Half+1,-8.4f,Level+.02f},{x+Half-1,-3,0},4,mixBits(unsigned(k)+400u),false);
+    if (!passage(k)) crowd(g,{x-Half+1,-6,.02f},{x+Half-1,-3,0},3,mixBits(unsigned(k)+900u),false);
     const bool open=!g.mesh.fixturesOnly();
     // A low lit wall and bollards at the doors keep cars off the walk.
     auto wall=[&](V3 c,V2 size) {
@@ -445,8 +451,6 @@ void kerbFurniture(Geo g,int k,float x,int detail) {
             sign.text({0,s*.13f,0},read,Up,label,1.3f,lit(0xffffff,2.4f));
         }
     }
-    crowd(g,{x-Half+1,-8.4f,Level+.02f},{x+Half-1,-3,0},4,mixBits(unsigned(k)+400u),false);
-    if (!passage(k)) crowd(g,{x-Half+1,-6,.02f},{x+Half-1,-3,0},3,mixBits(unsigned(k)+900u),false);
 }
 
 // Open lane below the hall, wide enough for two cars side by side.

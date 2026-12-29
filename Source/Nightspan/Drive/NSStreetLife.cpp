@@ -1378,6 +1378,12 @@ struct Clutter {
         const auto cell=cells.find(cellKey(cellCoord(p.x),cellCoord(p.y)));
         return cell!=cells.end() && std::any_of(cell->second.begin(),cell->second.end(),[&](const Footprint& box) {return covers(box,p,room);});
     }
+    bool fills(V3 p) const { // Not only below or above whoever stands there.
+        const auto cell=cells.find(cellKey(cellCoord(p.x),cellCoord(p.y)));
+        return cell!=cells.end() && std::any_of(cell->second.begin(),cell->second.end(),[&](const Footprint& box) {
+            return covers(box,p.xy(),.12f) && box.base.z<p.z+1.6f && box.base.z+box.height>p.z+.2f;
+        });
+    }
 };
 
 // How many of those who live here are out, from 0 to 1. Zone, hour and rain decide.
@@ -1443,7 +1449,11 @@ bool footpath(const City& city,V2 p,float kerb,float& z) {
 } // namespace
 
 void person(Geo at,unsigned seed,bool seated) {
-    if (at.mesh.layout) at.mesh.layout->people.push_back({at.frame.origin,heading(at.frame.x.xy()),-1,mixBits(seed^0x71c3u),int(seed%unsigned(Passersby::Looks)),seated});
+    if (!at.mesh.layout) return;
+    const V3 p=at.frame.origin;
+    // Two stalls of one kind can have the same seed, but everybody needs a number of their own.
+    const unsigned id=mixBits(seed^0x71c3u^unsigned(int(8*p.x))*73856093u^unsigned(int(8*p.y))*19349663u);
+    at.mesh.layout->people.push_back({p,heading(at.frame.x.xy()),-1,id,int(seed%unsigned(Passersby::Looks)),seated});
 }
 
 Passersby::Passersby(const City& city) {
@@ -1689,7 +1699,8 @@ Passersby::Passersby(const City& city) {
             if (any) since=0;
         }
     }
-    for (const auto& [key,cell]:city.cells) for (const Standing& who:cell.people) groups[cellKey(cellCoord(who.p.x),cellCoord(who.p.y))].push_back(who);
+    for (const auto& [key,cell]:city.cells) for (const Standing& who:cell.people)
+        if (who.seated || !clutter.fills(who.p)) groups[cellKey(cellCoord(who.p.x),cellCoord(who.p.y))].push_back(who);
     for (const auto& [key,cell]:city.cells) for (const Footprint& stop:cell.fixtures) {
         const bool shelter=stop.size.x==4.78f && stop.size.y==1.36f && stop.height==2.52f;
         const bool stall=stop.fixture==Fixture::Counter || (stop.size.x==2.8f && stop.size.y==4.2f && stop.height==2.9f);

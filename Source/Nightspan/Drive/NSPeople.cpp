@@ -374,8 +374,12 @@ void Game::meetPeople(float dt) {
         const auto blocked=[&](V3 p) { // For somebody on their feet.
             for (const auto& [box,moving]:a.around) {
                 if (box.base.z>p.z+1.6f || box.base.z+box.height<p.z+.3f) continue;
-                const V2 f=dir(box.yaw),d=(p-box.base).xy();
-                if (std::abs(dot(f,d))<.5f*box.size.x+.24f && std::abs(cross(f,d))<.5f*box.size.y+.24f) return true;
+                const V2 f=dir(box.yaw);
+                const auto covers=[&](V3 q) {
+                    const V2 d=(q-box.base).xy();
+                    return std::abs(dot(f,d))<.5f*box.size.x+.24f && std::abs(cross(f,d))<.5f*box.size.y+.24f;
+                };
+                if (covers(p) && !covers(a.home)) return true; // Some belong close to a shop window.
             }
             V3 out;
             for (const Shell& s:close) for (float z:{.4f,1.2f}) if (s.meets(p+Up*z,.3f,out)>0) return true;
@@ -474,6 +478,12 @@ void Game::meetPeople(float dt) {
                     const bool ahead=l.x>.55f*below->shape->half.x;
                     const V3 off=(ahead ? below->at.x : below->at.y*std::copysign(1.f,l.y))*1.6f+Up*.5f;
                     for (std::size_t i=0;i<a.body.velocity.size();++i) a.body.velocity[i]+=off*(1+.5f*dot(a.body.at[i]-middle,Up));
+                    a.body.rest=0;
+                    continue;
+                }
+                if (const Frame trunk=trunkOf(a.body.at); trunk.z.z>.5f && a.stays && a.body.time<20) {
+                    // Whoever stays does not sit there, but tips over backward.
+                    for (int joint:{ShoulderL,ShoulderR,Head,ElbowL,ElbowR,WristL,WristR}) a.body.velocity[std::size_t(joint)]-=trunk.x*2.2f;
                     a.body.rest=0;
                     continue;
                 }
