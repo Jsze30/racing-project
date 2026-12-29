@@ -1794,6 +1794,12 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     return decision;
 }
 
+// How much higher than its middle the road is that far to the side.
+float climbTo(const Course& course,const Hit& axis,float lane) {
+    const float tilt=std::tan(axis.bank);
+    return speedway::onOval(course,axis) ? speedway::climb(tilt,0)-speedway::climb(tilt,lane) : -tilt*lane;
+}
+
 void move(const City& city,const Course& course,const Groove& groove,Race::Rival& rival,Step step,float dt) {
     Vehicle& car=rival.car;
     const Spec& s=spec(car.model);
@@ -1824,7 +1830,7 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
     const float lane=clamp(step.offset,-edge,edge);
     rival.offset=lane;
     const float tilt=std::tan(axis.bank);
-    car.p=axis.p+V3{right(forward)*lane,speedway::onOval(course,axis) ? speedway::climb(tilt,0)-speedway::climb(tilt,lane) : -tilt*lane};
+    car.p=axis.p+V3{right(forward)*lane,climbTo(course,axis,lane)};
     // Sample the actual pavement under the axle, including road crown and
     // reversed travel. The course still owns the heading through junctions.
     const Hit road=city.sample(car.p,axis.road);
@@ -2015,7 +2021,7 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     rival.remainder=0;
     rival.loose+=dt;
     if (car.freeMotion() || car.overboard) return;
-    const bool inside=std::abs(rival.offset)<axis.halfWidth && std::abs(car.p.z-axis.p.z)<3.f;
+    const bool inside=std::abs(rival.offset)<axis.halfWidth && std::abs(car.p.z-axis.p.z-climbTo(course,axis,rival.offset))<3.f;
     const bool steady=std::abs(away(0))<.15f && std::abs(car.yawRate)<.6f && std::abs(cross(along,car.velocity.xy()))<1.5f;
     if (inside && rival.loose>.2f && (steady || (rival.loose>Longest && std::abs(away(0))<.5f))) rival.loose=0;
     else if (rival.loose>Longest) { // recoverRival() looks for a free place on the road at once, and then every quarter of a second.
