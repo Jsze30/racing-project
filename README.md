@@ -71,12 +71,12 @@ Set rival skill from Rookie to Legend, or **Off** to drive alone against the clo
 With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
 The game keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are.
 You face eight cars or eight motorcycles to match your vehicle.
-Computer rivals keep their own bodywork but share your vehicle's limits for acceleration, speed, braking and grip.
+Computer rivals keep their own bodywork but accelerate, brake and corner exactly as well as your own vehicle can.
 Skill decides how well they drive and never adds speed.
-On an empty road the best of them takes about 16% longer than a perfect run in your own car on Rookie, 10% on Club, 6% on Sport, 3% on Expert and 1% on Elite.
+On an empty road the best of them plans to take 17% longer than a perfect run in your own car on Rookie, 11% on Amateur, 7% on Club, 4% on Sport, 3% on Expert, 2% on Elite, 1% on Master and no longer at all on Legend.
 Every street car they come up to or meet makes them lift a little, so traffic costs them as much time as it costs you.
 They earn [nitro](#nitro) by the same rules as you.
-Rookies burn it at once, the best save it for a straight.
+Rookies burn it at once, the best save it for the places where it gains the most.
 At [Sable Speedway](#skyport-and-sable-speedway) they fill it in the slipstream before they attack, and burn the last of it for the line.
 They use the oncoming lane to get past you or a slow car, and get themselves back on the road after a crash without skipping a checkpoint.
 A check marks each skill level you have won on a course, and the bar under its flag on the atlas fills up with them.
@@ -120,9 +120,9 @@ Choose a skill level, traffic level, head start and a limit of 1, 3, 5 or 10 min
 **Vehicle** opens the [garage](#garage) menu, as in the setup of a race.
 Your opponent drives the same model with its own number plate, in a color far from yours.
 The eight levels differ in how your opponent drives, and nobody ever has more top speed than you.
-Rookie and Club brake early, hold back on the gas and leave room for mistakes.
-Sport reads the road and your moves well enough for an even fight.
-Expert and Elite use all of the engine and the tires, plan several streets ahead and earn launch nitro with the same timing rules you use.
+From Rookie to Club they brake early, hold back on the gas and leave room for mistakes.
+Sport uses the whole engine, plans several streets ahead and earns launch nitro with the same timing rules you use.
+From Expert to Legend they brake later, leave less and less of the grip unused, read where you are about to turn and lose little time after a mistake.
 As runners they stay away from corners where you could ram them, and as hunters they keep the foot down when you have to brake.
 Opponents cut across open ground, use the oncoming lane and drive on within seconds of a crash.
 You both start on the same line, and whoever is being chased leaves first.

@@ -247,6 +247,15 @@ Flush held menu actions before returning to driving and discard paused time from
 Gas, brake and steering are the exception: whoever holds them while a menu closes drives on at once.
 On focus loss or active pad disconnect, pause and require neutral controls before returning to the road.
 
+## Computer drivers
+
+A level is a share of the best time that the player's own vehicle can do on that course, solved anew for each race from handling, weather and course, so a change to the physics needs no new numbers.
+Before a race let the car drive itself round an empty pad and read its real grip, brakes and pull from there (`limitsOf`), as `cornerLimit` and its kin are only estimates.
+No computer driver may use more than that at any level, neither in a race nor in a Chase.
+Raise a level by better driving: later brakes, a better line, nitro where it gains the most, a turn thought over in time.
+Take a cheap way to win away by better driving or a fair rule, never by extra speed or grip.
+Judge the levels with players who drive through `Controls` and the full physics, starting last.
+
 ## Friends
 
 Friends fill the same slots as race rivals, so they share their models, engine voices, map marks and results.
