@@ -1266,20 +1266,22 @@ bool blockedBehind(const City& city,const Traffic& traffic,const Vehicle& car,fl
 // The more a vehicle pulls compared to what it holds in a bend, the more whoever follows gains at every corner.
 // So the levels feel the same in every vehicle, wild is what they master on a sport bike.
 // The gas says how much of the engine they dare to use on the way out of a corner or off the line.
-struct Rank { float craft,wild,gas; };
-constexpr std::array<std::array<Rank,5>,2> Ranks{{
-    {{{-.2f,-.1f,.7f},{.15f,.2f,.75f},{.75f,.75f,.9f},{1,1,1},{1,1,1}}}, // Fleeing.
-    {{{-.2f,-.3f,.2f},{.3f,.25f,.6f},{.95f,.9f,.9f},{1,1,1},{1,1,1}}}, // Hunting.
+// The eye watches the road ahead and the player, the wits plan several streets on.
+struct Rank { float craft,wild,gas,eye,wits; };
+constexpr Rank Full{1,1,1,1,1};
+constexpr std::array<std::array<Rank,Race::levels.size()>,2> Ranks{{
+    {{{-.2f,-.1f,.7f,0,0},{.15f,.2f,.75f,.5f,0},{.75f,.75f,.9f,1,0},Full,Full,Full,Full,Full}}, // Fleeing.
+    {{{-.2f,-.3f,.2f,0,0},{.3f,.25f,.6f,.5f,0},{.95f,.9f,.9f,1,0},Full,Full,Full,Full,Full}}, // Hunting.
 }};
 
 // Each new opponent in an endless Chase gains half a level, up to full driving skill.
-float levelOf(const Race& race,int before) {return std::min(4.f,float(std::clamp(race.skill,0,4))+.5f*float(before));}
+float levelOf(const Race& race,int before) {return std::min(float(Race::levels.size()-1),float(std::max(0,race.skill))+.5f*float(before));}
 Rank ranked(float level,bool hunting) {
     const auto& table=Ranks[hunting];
     const std::size_t low=std::min(std::size_t(level),table.size()-2);
     const float t=level-float(low);
     const Rank &a=table[low],&b=table[low+1];
-    return {lerp(a.craft,b.craft,t),lerp(a.wild,b.wild,t),lerp(a.gas,b.gas,t)};
+    return {lerp(a.craft,b.craft,t),lerp(a.wild,b.wild,t),lerp(a.gas,b.gas,t),lerp(a.eye,b.eye,t),lerp(a.wits,b.wits,t)};
 }
 
 constexpr float Dive=.9f; // Seconds before the touch from which a hunter keeps its foot down.
@@ -1362,14 +1364,9 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const bool hunting=race.mode==Race::Mode::Escape;
     const float level=levelOf(race,hunting ? int(&rival-race.rivals.data()) : race.caught);
     const Rank rank=ranked(level,hunting);
-    const Mind mind{sat(.5f*level),sat(.75f*(level-2))};
-    Handling tuning=game.tuning();
+    const Mind mind{rank.eye,rank.wits};
+    const Handling& tuning=game.tuning();
     const Spec& s=spec(car.model);
-    // Only the best hunter has a little more pull and grip. Toward the top speed the extra pull is gone, which is the player's as well.
-    if (const float edge=hunting ? sat(level-3) : 0.f; edge>0) {
-        tuning.acceleration+=int(8*edge*sat(.5f*driveLimit(s,tuning,car.speed(),wet)-.5f));
-        tuning.grip+=int(10*edge);
-    }
     const float skill=lerp(rank.craft,rank.wild,sat(driveLimit(s,tuning,50,wet)/cornerLimit(s,tuning,20,wet)-.5f));
     const float speed=std::max(0.f,car.speed());
     const V2 forward=dir(car.yaw);

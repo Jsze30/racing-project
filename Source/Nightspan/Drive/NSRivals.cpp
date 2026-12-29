@@ -679,7 +679,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     // Until then nobody pulls out to pass or makes room for the player. Later they may go round somebody who never left.
     const bool launching=stretched<1 && game.race.elapsed<rival.reaction+7.f;
     // How well a driver handles street cars and nitro comes with the level, whatever pace the car needs for its time.
-    constexpr std::array<float,5> cares{0.f,.35f,.73f,1.f,1.f},lifts{.08f,.065f,.045f,.025f,.01f};
+    constexpr std::array<float,Race::levels.size()> cares{0.f,.35f,.73f,1.f,1.f,1.f,1.f,1.f},lifts{.08f,.065f,.045f,.01f,.01f,.01f,.01f,.01f};
     const auto level=std::size_t(std::max(0,game.race.skill));
     const float care=cares[level];
     const float alone=stretched*commitment(rival,course),line=alone*solitude(game,course,groove,rival,hazards,playerAxis,playerAt);

@@ -279,7 +279,7 @@ void Game::lineUpCraftRivals() {
     const float length=boat ? hull.bow+hull.stern : air.nose+air.tail;
     const float beam=boat ? hull.halfBeam : air.halfSpan;
     const float speed=boat ? 0.f : f.speed;
-    const float skill=float(std::clamp(race.skill,0,4));
+    const float skill=std::min(4.f,4.f/3.f*float(std::max(0,race.skill)));
     const float width=std::min(c.width[0],c.width[1]);
     const float step=std::max(1.28f*length,.65f*(boat ? hull.top : speed));
     const bool paired=.49f*width>1.25f*beam;

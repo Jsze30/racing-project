@@ -542,7 +542,7 @@ struct Race {
     bool solo()const{return skill<=Off && !tag() && !event;} // Only the clock to beat.
     bool won()const{return endless() ? record : tag() ? (mode==Mode::Chase ? tagged : timedOut) : solo() ? record : place==1;}
     std::shared_ptr<Ground> ground{};
-    static constexpr std::array<std::string_view,5> levels{"Rookie","Club","Sport","Expert","Elite"};
+    static constexpr std::array<std::string_view,8> levels{"Rookie","Amateur","Club","Sport","Expert","Elite","Master","Legend"};
     static constexpr int Off=-1; // Leaves only people on the grid.
     int lowest()const{return tag() ? 0 : Off;}
     static constexpr float Perfect=1.5f; // The pace of a driver who uses all that the car has.

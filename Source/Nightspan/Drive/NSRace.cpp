@@ -398,7 +398,7 @@ float runOut(const Course& c,V3 p,float distance) {
 } // namespace
 
 float Race::par(int skill,int place) {
-    constexpr std::array<float,5> quickest{1.165f,1.11f,1.07f,1.047f,1.036f},spread{.06f,.05f,.04f,.035f,.03f};
+    constexpr std::array<float,levels.size()> quickest{1.165f,1.11f,1.07f,1.036f,1.026f,1.017f,1.008f,1.f},spread{.06f,.05f,.04f,.03f,.025f,.02f,.015f,.01f};
     const auto level=std::size_t(std::max(0,skill));
     const float back=float(place)/float(Field-2); // The front half stays close together.
     return quickest[level]+spread[level]*back*back;
@@ -745,7 +745,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         const int seed=std::max(0,race.origin.road)+race.skill;
         // Both sides get the same drivetrain and gearing in a one-on-one.
         rival.finish=rivalFinish(model,finish(),seed);
-        rival.reaction=.08f+.045f*(4-race.skill)+race.headStart()-race.launch();
+        rival.reaction=.08f+.06f*std::max(0,3-race.skill)+race.headStart()-race.launch();
         const auto grid=chaseGrid();
         race.line=startLine(*city,model,grid[0]);
         setVehicle(model,grid[0]);
@@ -790,11 +790,11 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         if (!race.event) r.finish=(id+i*3+1)%FinishCount;
         r.offset=lane(i);
         r.progress.distance=place(i);
-        r.reaction=.08f+.05f*(4-race.skill)+.014f*((i*3+id)%8);
+        r.reaction=.08f+.065f*std::max(0,3-race.skill)+.014f*((i*3+id)%8);
         const auto drive=[&](float pace) {return run(pace,i);};
         const float time=best*Race::par(race.skill,i)-r.reaction;
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
-        const float fade=clamp(1-drive(race.skill==4 ? Race::Perfect : 1.2f)/time,0.f,Fade);
+        const float fade=clamp(1-drive(race.skill>=3 ? Race::Perfect : 1.2f)/time,0.f,Fade);
         r.pace=paceFor(time*(1-fade),drive);
         r.late=paceFor(time*(1+fade),drive);
         r.car=spawnVehicle(other,gridPoint(*city,c,r.progress.distance,r.offset));

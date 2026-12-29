@@ -92,7 +92,7 @@ V3 craftGateNormal(const Course& course,int index) {
 
 V2 Game::craftGateSize(int index) const {
     const Course& c=*race.craft;
-    const float factor=race.solo() ? 1.f : 1.16f-.08f*race.skill;
+    const float factor=race.solo() ? 1.f : 1.16f-.08f*std::min(4.f,4.f/3.f*float(race.skill));
     if (skipper.active) return {std::max(c.width[index]*factor,1.35f*hullOf(skipper.boat.vessel).halfBeam+2),0};
     const auto& type=skyport::airframe(pilot.plane.craft);
     return {std::max(c.width[index]*factor,1.16f*type.halfSpan+1),
@@ -139,7 +139,7 @@ void Game::positionCraft(int course,int index,bool fresh) {
             // Approach in the next lane, with the runner already visible.
             // A burst straight ahead should need at least one correction.
             const float span=type.halfSpan*(rotor && !skyport::drone(craft) ? .46f : 1.1f);
-            const float angle=radians(3.f+1.4f*race.skill+.75f*(c.rating-1));
+            const float angle=radians(3.f+1.4f*std::min(4.f,4.f/3.f*float(race.skill))+.75f*(c.rating-1));
             const float stagger=std::min(.72f*c.width[0],span+1.4f*f.speed*std::tan(angle));
             f.p-=V3{right(forward)*stagger,0};
         }
