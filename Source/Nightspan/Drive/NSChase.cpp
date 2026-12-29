@@ -20,6 +20,7 @@ struct Ground {
     int column=0,row=0,band=0; // The square under way, and how much of it is read.
     std::vector<V3> bends; // Reuse the full braking horizon across drivers and steps.
     std::vector<V3> trail; // The way the player's car took from the street. Another one of its kind fits through there, too.
+    V3 stuck{}; // Where a car last had to back out.
 
     static std::size_t index(V2 p) {
         const auto cell=[](float x) {return std::clamp(int((x-float(cellCoord(x))*CellSize)/Step),0,Side-1);};
@@ -1745,7 +1746,10 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const bool nearby=range<48 && std::abs(gap.z)<2.f+.09f*range;
     const bool same=nearby && here.road==player.road;
     const bool close=hunting && nearby && (same || distance<range+5.f || range<10.f);
-    const bool behind=!hiding && !(hunting && std::abs(swing)>1.5f) && close && range<20 && dot(gap.xy(),forward)<-.45f*range;
+    // Shot past somebody who hardly moves: straight back at them is quicker than turning round.
+    const bool backing=mind.art>0 && std::abs(swing)<1.5f && close && speed<12.f && range<20+25*mind.art && len2(player.velocity.xy())<36.f && dot(gap.xy(),forward)<-.93f*range;
+    if (backing) swing=0;
+    const bool behind=!hiding && !(hunting && std::abs(swing)>1.5f) && close && (backing || (range<20 && dot(gap.xy(),forward)<-.45f*range));
     if (close) {
         const float closing=dot((car.velocity-player.velocity).xy(),unit(gap.xy()));
         // Estimate time to bumper contact from closing speed, keeping the same short horizon.
@@ -1861,7 +1865,10 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
             // Whatever holds it up out here is on no map, so go another way.
             if (off && !queued(game.traffic,car,3.f)) ground.bar(car.p.xy()+forward*(.5f*s.length+.6f));
             // Steering round a car that stands still takes a longer run at it.
-            rival.stalled=queued(game.traffic,car,3.f) ? -3.f : s.bike ? -2.5f : -1.5f;
+            // Stuck in the same place again, a longer way back gives the next plan something to work with.
+            const bool again=mind.wits>0 && len2(ground.stuck-car.p)<20*20;
+            ground.stuck=car.p;
+            rival.stalled=again ? -4.f : queued(game.traffic,car,3.f) ? -3.f : s.bike ? -2.5f : -1.5f;
         }
     } else rival.stalled=0;
     // Never back into a car. Pull forward again instead, or wait for a way out.
@@ -1913,7 +1920,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         const float stop=.35f+speed/(1.4f*limits.braking); // Time to cover the stopping distance.
         if (arcClear(game,car,full,stop,steer)<stop) limit=0;
     }
-    const float error=reverse ? 4.f+car.speed() : std::sqrt(limit)-speed;
+    const float error=reverse ? (backing ? std::max(4.f,std::min(12.f,.6f*range)) : behind ? 4.f : lerp(4.f,9.f,mind.wits))+car.speed() : std::sqrt(limit)-speed;
     input.steer=clamp(steer,-1.f,1.f);
     if (reverse!=(car.gear<0)) input.brake=1;
     else {
