@@ -2187,9 +2187,10 @@ void camp(const Plot& p,const Look& k,bool infield,Rng rng) { // Inside the oval
                 for (float e:{-1.2f,1.2f}) tableSet(c.at(at+V2{e,own.range(-.6f,.6f)}),{0xb98a5a,.6f},0,k.glow,p.detail);
             }
             if (number%5==0) flag(c.at(at+V2{pitch.x*.5f-.5f,pitch.y*.5f-.6f},own.range(-.4f,.4f)),own.range(6.f,8.5f),other,p.detail);
-            if (p.near()) for (int j=own.index(3);j--;) {
-                const unsigned v=own.next();
-                traveller(c.at(seat+V2{own.range(-2.6f,2.6f),own.range(-.7f,1.1f)},own.range(0,Tau)),v,false);
+            Rng others{own.next()}; // The camp is laid out and drawn with the same numbers.
+            for (int j=others.index(3);j--;) {
+                const unsigned v=others.next();
+                person(c.at(seat+V2{others.range(-2.6f,2.6f),others.range(-.7f,1.1f)},others.range(0,Tau)),v);
             }
         }
         // A hedge or the crowd's fence closes the field, and bins stand at the corner of the ways.

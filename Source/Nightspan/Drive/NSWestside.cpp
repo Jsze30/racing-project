@@ -733,6 +733,7 @@ void horses(Geo g,double time) {
 
 // A stall under a striped awning. The counter faces +X.
 void stall(Geo g,std::uint32_t seed,int detail) {
+    for (int i=0;i<2+int(seed>>10)%2;++i) person(g.local({3.1f+.5f*(i%2),-1.1f+1.2f*i,0},Pi+.4f*(i-1)),mixBits(seed+unsigned(i)));
     if (g.fixture({2.8f,4.2f},2.9f)) return;
     constexpr RGB stripes[]{0xd8354f,0x1f8f8a,0xe59a2c,0x5a4bb0};
     constexpr std::string_view goods[]{"NOODLES","COCOA","PRIZES","CRAB ROLLS","DUMPLINGS","SORBET","RECORDS","TEA"};
@@ -749,8 +750,6 @@ void stall(Geo g,std::uint32_t seed,int detail) {
     if (detail==2) return;
     g.text({1.1f,0,3.25f},{0,-1,0},Up,goods[(seed>>4)%8],.62f,(seed>>8)%2 ? Cyan : Warm);
     lightPool(g.local({2.6f,0,0}),4.6f,0xffcf96,.3f,10);
-    if (detail) return;
-    for (int i=0;i<2+int(seed>>10)%2;++i) traveller(g.local({3.1f+.5f*(i%2),-1.1f+1.2f*i,0},Pi+.4f*(i-1)),mixBits(seed+unsigned(i)),false);
 }
 
 // Under the bypass its pillars wear bands of light. A night market fills four of the bays

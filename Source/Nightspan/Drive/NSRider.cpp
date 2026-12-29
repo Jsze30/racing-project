@@ -225,13 +225,12 @@ static void throwRider(Vehicle& v) {
     r.free=false;
 }
 
-static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<Footprint,V3>> solids,float dt) {
-    Rider& r=v.rider;
+void advanceBody(Rider& r,const Pose& sit,const City& city,std::span<const std::pair<Footprint,V3>> solids,
+                 std::span<Shell> shells,const Vehicle* bike,float dt) {
     // From near by: far out in the city a float is too coarse for the little that friction takes in one step.
     const V3 origin{std::round(r.at[HipL].x),std::round(r.at[HipL].y),0};
     Pose x=r.at;
     for (V3& joint:x) joint-=origin;
-    const Pose& sit=bonesOf(v.model);
     r.time+=dt;
     V3 center{},velocity{};
     float mass=0;
@@ -263,6 +262,7 @@ static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<F
         ground[i]=x[i].z<plane+.45f ? floorAt(x[i]+Up*.3f,nullptr,same) : plane;
     }
     r.road=road;
+    r.floor=under;
     const V3 normal=unit(V3{-slope,1});
     const V2 over=(center+origin).xy();
     const bool wet=waterAt(over) && under<waterLevel(over)-.5f;
@@ -274,11 +274,12 @@ static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<F
     const float ready=r.down<0 ? smooth(.55f,.28f,left) : 0.f;
     const float tucked=smooth(5,10,pace)*smooth(1.1f,.5f,r.down),spread=smooth(1.5f,5.f,pace);
     const float effort=r.down<0 ? 13.f : lerp(3.f,12.f,std::max(tucked,spread));
-    Frame wreck=v.body();
+    Frame wreck=bike ? bike->body() : Frame{};
     wreck.origin-=origin;
     const V3 ahead=unit(velocity-Up*(2.f+.4f*len(velocity)),-Up);
 
-    const int steps=std::clamp(int(std::ceil(len(velocity)*dt/.09f)),2,5);
+    int steps=std::clamp(int(std::ceil(len(velocity)*dt/.09f)),2,5);
+    for (const Shell& shell:shells) steps=std::max(steps,std::min(9,int(std::ceil(len(velocity-shell.velocity)*dt/.09f))));
     const float h=dt/float(steps);
     bool touch=false;
     for (int step=0;step<steps;++step) {
@@ -320,15 +321,16 @@ static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<F
         balance(x,aim);
         for (int i=0;i<Joints;++i) x[i]+=aim[i];
 
-        const auto stop=[&](int i,V3 n,float depth,V3 moving) {
+        const auto stop=[&](int i,V3 n,float depth,V3 moving,float grip=Friction) {
             // Whoever already lies in something comes out of it slowly.
             depth=std::min(depth,std::max(0.f,-dot(x[i]-from[i]-moving*h,n))+.25f*h);
             x[i]+=n*depth;
             const V3 move=x[i]-from[i]-moving*h,slide=move-n*dot(move,n);
-            x[i]-=slide*std::min(1.f,Friction*depth/std::max(1.e-7f,len(slide)));
+            x[i]-=slide*std::min(1.f,grip*depth/std::max(1.e-7f,len(slide)));
             const float speed=-dot(r.velocity[i]-moving,n);
             if (speed>len(hit[i])) hit[i]=n*speed;
             pushed=std::max(pushed,mass*len2(moving));
+            return speed;
         };
         for (int pass=0;pass<6;++pass) {
             Pose bent=x;
@@ -340,10 +342,21 @@ static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<F
                 const float deep=(ground[i]+Radius[i]-x[i].z)*normal.z;
                 if (deep>0 && deep<.8f) {stop(i,normal,deep,{}); touch=true;}
                 // The motorcycle lies around as well, once they have come free of it.
-                if (r.time>.3f) for (float along:{-.55f,0.f,.55f}) {
+                if (bike && r.time>.3f) for (float along:{-.55f,0.f,.55f}) {
                     const V3 d=x[i]-wreck.point({along,0,.45f});
                     const float far=len(d),deeper=.30f+Radius[i]-far;
-                    if (deeper>0 && far>.001f) stop(i,d/far,deeper,v.velocity+Up*v.heaveRate);
+                    if (deeper>0 && far>.001f) stop(i,d/far,deeper,bike->velocity+Up*bike->heaveRate);
+                }
+                for (Shell& shell:shells) {
+                    V3 n;
+                    const V3 there=x[i]+origin+shell.velocity*(dt-h*float(step+1));
+                    const float depth=shell.meets(there,Radius[i],n);
+                    if (depth<=0) continue;
+                    const V3 before=x[i];
+                    const float speed=stop(i,n,depth,shell.velocityAt(there),.35f);
+                    shell.push-=(x[i]-before)*(Mass[i]/h);
+                    r.struck=std::max(r.struck,speed);
+                    touch=touch || n.z>.7f;
                 }
                 for (const auto& [box,moving]:solids) {
                     const V3 base=box.base-origin-moving*(dt-h*float(step+1));
@@ -382,6 +395,7 @@ static void advanceRider(Vehicle& v,const City& city,std::span<const std::pair<F
                 V3 in;
                 if (const float depth=glassDepth(*park,x[i]+local,Radius[i],in);depth>0) x[i]+=in*depth;
             }
+            if (i<=Head) r.landed=std::max(r.landed,len(hit[i]));
             r.velocity[i]=(x[i]-from[i])/h;
             if (const float speed=len(hit[i]); speed>1.5f) r.velocity[i]+=hit[i]*std::min(.12f,2.f/speed);
         }
@@ -404,7 +418,7 @@ void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const st
     if (!spec(v.model).bike) return;
     Rider& r=v.rider;
     if (r.off()) {
-        if (v.tumbling || v.overboard) advanceRider(v,city,solids,dt);
+        if (v.tumbling || v.overboard) advanceBody(r,bonesOf(v.model),city,solids,{},&v,dt);
         else r={}; // Back in the saddle on the Mac that drives it.
         return;
     }
@@ -448,18 +462,35 @@ void ride(Vehicle& v,const Vehicle& previous,const City& city,std::span<const st
     if (v.tumbling || v.overboard) throwRider(v);
 }
 
+static bool within(const Footprint& box,V3 at,float reach) {
+    const V2 d=box.base.xy()-at.xy();
+    const float range=.5f*len(box.size)+reach;
+    return len2(d)<range*range && box.base.z<at.z+reach && box.base.z+box.height>at.z-reach;
+}
+
+void Game::solidsNear(V3 at,float reach,std::vector<std::pair<Footprint,V3>>& out) const {
+    const auto add=[&](const Footprint& box) {if (within(box,at,reach)) out.push_back({box,{}});};
+    for (int y=cellCoord(at.y)-1;y<=cellCoord(at.y)+1;++y) for (int x=cellCoord(at.x)-1;x<=cellCoord(at.x)+1;++x) {
+        if (const Course* fenced=race.fenced(*city))
+            if (const auto found=fenced->barricades.find(cellKey(x,y)); found!=fenced->barricades.end())
+                for (const Footprint& f:found->second) add(f);
+        const auto cell=city->cells.find(cellKey(x,y));
+        if (cell==city->cells.end()) continue;
+        for (int id:cell->second.lots) if (const Lot& lot=city->lots[id]; lot.landmark==Landmark::None) add(lot.solid(at.z));
+        for (const Footprint& f:cell->second.fixtures)
+            if (std::none_of(traffic.broken.begin(),traffic.broken.end(),[&](const Breakage& b) {return b.matches(f.base);})) add(f);
+    }
+}
+
 void Game::rideOn(float dt) {
+    meetPeople(dt);
     std::vector<std::pair<Footprint,V3>> solids;
     const auto step=[&](Vehicle& v,const Vehicle& before,bool ours,float forward) {
         solids.clear();
         if (v.rider.off()) {
             const V3 at=v.rider.at[Head];
             const float reach=2.5f+len(v.rider.velocity[Head])*dt;
-            const auto add=[&](const Footprint& box,V3 velocity) {
-                const V2 d=box.base.xy()-at.xy();
-                const float range=.5f*len(box.size)+reach;
-                if (len2(d)<range*range && box.base.z<at.z+reach && box.base.z+box.height>at.z-reach) solids.push_back({box,velocity});
-            };
+            const auto add=[&](const Footprint& box,V3 velocity) {if (within(box,at,reach)) solids.push_back({box,velocity});};
             // A hood is low, a roof is high.
             const auto car=[&](V3 p,float yaw,V2 size,float height,V3 velocity) {
                 const bool box=height>1.9f;
@@ -470,16 +501,7 @@ void Game::rideOn(float dt) {
                 const Spec& s=spec(other.model);
                 if (!s.bike) car(other.p,other.yaw,{s.length,s.width},s.height,other.velocity);
             };
-            for (int y=cellCoord(at.y)-1;y<=cellCoord(at.y)+1;++y) for (int x=cellCoord(at.x)-1;x<=cellCoord(at.x)+1;++x) {
-                if (const Course* fenced=race.fenced(*city))
-                    if (const auto found=fenced->barricades.find(cellKey(x,y)); found!=fenced->barricades.end())
-                        for (const Footprint& f:found->second) add(f,{});
-                const auto cell=city->cells.find(cellKey(x,y));
-                if (cell==city->cells.end()) continue;
-                for (int id:cell->second.lots) if (const Lot& lot=city->lots[id]; lot.landmark==Landmark::None) add(lot.solid(at.z),{});
-                for (const Footprint& f:cell->second.fixtures)
-                    if (std::none_of(traffic.broken.begin(),traffic.broken.end(),[&](const Breakage& b) {return b.matches(f.base);})) add(f,{});
-            }
+            solidsNear(at,reach,solids);
             for (const TrafficCar& c:traffic.cars) car(c.p,c.yaw,{2*c.halfLength(),2*c.halfWidth()},c.height(),c.velocity);
             for (const auto& [part,velocity]:traffic.movers) add(part,velocity);
             vehicle(player);

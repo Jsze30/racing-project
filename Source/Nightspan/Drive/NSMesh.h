@@ -1,5 +1,5 @@
 #pragma once
-#include "NSVehicle.h"
+#include "NSPeople.h"
 #include <functional>
 #include <span>
 
@@ -310,7 +310,9 @@ void airfieldGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void speedwayGeometry(Tile& out,const Cell& cell,int detail);
 void skyportBuildings(Tile& out,const City& city,const Cell& cell,int detail);
 void airsideGeometry(Tile& out,const City& city,const Cell& cell,int detail);
-void traveller(Geo g,unsigned seed,bool outline,bool luggage=false); // A standing figure, plain for behind glass and far walks.
+void traveller(Geo g,unsigned seed,bool outline,bool luggage=false); // A standing figure, plain for behind glass and where no car gets.
+// Somebody a car can reach, on their feet or on a seat. Call it in the layout pass. The crowd draws them, this draws nothing.
+void person(Geo at,unsigned seed,bool seated=false);
 void apronPiece(Geo g,Fixture kind,int variant,int detail);
 void parkedAircraft(Tile& out,const City& city,const Cell& cell,int detail);
 void garageGeometry(Tile& out,const City& city,const Cell& cell,int detail);
@@ -323,20 +325,11 @@ void ferrySolids(V3 near,double time,std::vector<std::pair<Footprint,V3>>& out);
 void arenaMotion(Mesh& out,V3 observer,double time,int detail,float daylight);
 void landmarkMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
 void crossingMotion(Mesh& out,const City& city,V3 observer,double time,int detail);
-// Somebody on the walks, as they stand or walk at this moment.
-struct Passerby {
-    V3 p{};
-    float yaw=0,cycle=0,pace=0,idle=0,glance=0,size=1;
-    float rise=0; // Of the ground, per metre ahead.
-    int look=0; // Which outfit.
-    bool fenced=false; // Watches a race from behind its fence, where no car comes.
-    unsigned id=0;
-    float distance=0;
-};
 // A mesh with every body the graphics chip can show at once, and what it needs to move them: for each vertex of a body
 // its place and normal in every picture of a step, and after those a few for standing.
 struct PosedCrowd {
-    static constexpr int Slots=200,Walk=12,Idle=5,Width=1024,Texels=4;
+    static constexpr int Seats=16; // Outfits that can also sit. Each has a slot for every distance.
+    static constexpr int Slots=248,Standing=Slots-3*Seats,Walk=12,Idle=5,Width=1024,Texels=4;
     struct Body {int look=0,first=0,count=0,shade=0; float neck=0;}; // The vertices of the umbrella come last, from shade on.
     std::array<Mesh,2> mesh; // Those close by, who throw shadows, and all others. U holds the vertex within its body, shelter the slot.
     static constexpr float Spot=2; // Glow of the card on the ground on which the material draws how a body shades it.
@@ -356,10 +349,12 @@ public:
         bool street=false; // Keeps to its lane by itself.
     };
     explicit Passersby(const City& city);
-    void update(const City& city,const Frame& eye,double time,float dt,float hour,float rain,std::span<const Moving> cars,
-                const Course* race,bool fenced=false);
+    void update(const City& city,const Frame& eye,double time,float hour,float rain,std::span<const Moving> cars,const People& people,
+                float late,const Course* race,bool fenced=false); // The picture shows a moment late seconds after the last step.
     void table(const PosedCrowd& crowd,V3 origin,float sheltered,std::vector<float>& out) const; // What each slot shows. Umbrellas open from 0 to 1.
     std::vector<Passerby> seen; // Nearest first.
+    bool wet=false; // They have umbrellas and hoods up, as posed.
+    std::vector<Passerby> homes; // Where those should be by now who are off their way.
 
 private:
     struct File { // People one behind the other on a closed way.
@@ -377,7 +372,6 @@ private:
         std::array<V3,2> ends{};
         std::array<std::array<Stop,Spots>,2> stops{};
     };
-    struct Standing {V3 p{}; float yaw=0,rank=0; unsigned seed=0; int look=0;};
     void react(std::span<const Moving> cars);
     bool raced(V3 p) const;
     const std::vector<Standing>& watching(const City& city,int key);
@@ -394,7 +388,9 @@ private:
     float lastHour=-1;
     std::array<float,Looks> strides{}; // The length of a whole step, left and right.
 };
-void streetLife(Mesh& out,const City& city,const Passersby::Moving& player,double time,int detail);
+// Those with work to do, and everybody whom a vehicle has knocked down. Adds whom it draws on their feet to met.seen.
+void streetLife(Mesh& out,const City& city,const Passersby::Moving& player,double time,int detail,const Frame& eye,const People& people,People& met,float late);
+void fallen(Mesh& out,const Astray& who,int lod,float late); // One of them.
 void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,const Frame* eye=nullptr,
               float daylight=0.f);
 void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,
@@ -601,7 +597,8 @@ void contactPatch(Geo g,const City& city,float length,float width,const Vehicle*
 // and only their shade, smoke, spray and light are added here.
 std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Sea& sea,const Vehicle& player,const Traffic& traffic,
                         double time,bool cockpit,int detail,int finish,const Frame& eye,
-                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet=1.f,float daylight=0.f,bool plane=false);
+                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight,bool plane,
+                        const People& people,People& met,float late); // How far the picture is ahead of the last step.
 Mesh raceMesh(const Mesh& mesh,float spacing);
 Mesh rivalParts(Model model,int finish,bool thrown=false); // With or without a rider's upper body.
 void barricadeGeometry(Mesh& out,const City& city,std::span<const Footprint> pieces);

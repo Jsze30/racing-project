@@ -511,18 +511,18 @@ void Game::restoreScenery(float dt) {
     // Everyone in this street, and how many cars too many are around them.
     struct Person { const Vehicle* car; const Sight* sight; int excess; };
     std::array<Person,Room::Seats> all{{{&player,&shown,int(cars.size())-trafficTarget(*city,player,race.active ? race.density() : traffic.density)}}};
-    const auto people=std::span(all).first(1+traffic.guests.size());
-    if (people.size()>1) {
-        for (std::size_t i=1;i<people.size();++i) people[i]={traffic.guests[i-1].car,&traffic.guests[i-1].sight,-traffic.guests[i-1].limit};
-        people[0].excess-=int(cars.size());
-        for (Person& person:people) for (const TrafficCar& car:cars) person.excess+=Traffic::around(*person.car,car.p);
+    const auto viewers=std::span(all).first(1+traffic.guests.size());
+    if (viewers.size()>1) {
+        for (std::size_t i=1;i<viewers.size();++i) viewers[i]={traffic.guests[i-1].car,&traffic.guests[i-1].sight,-traffic.guests[i-1].limit};
+        viewers[0].excess-=int(cars.size());
+        for (Person& person:viewers) for (const TrafficCar& car:cars) person.excess+=Traffic::around(*person.car,car.p);
     }
     const auto within=[&](V3 p,float radius) {
-        return std::any_of(people.begin(),people.end(),[&](const Person& person) {return len2(p-person.car->p)<=radius*radius;});
+        return std::any_of(viewers.begin(),viewers.end(),[&](const Person& person) {return len2(p-person.car->p)<=radius*radius;});
     };
     const auto spare=[&](const TrafficCar& car) {
-        return std::none_of(people.begin(),people.end(),[&](const Person& person) {
-            return person.excess<=0 && (people.size()==1 || Traffic::around(*person.car,car.p));
+        return std::none_of(viewers.begin(),viewers.end(),[&](const Person& person) {
+            return person.excess<=0 && (viewers.size()==1 || Traffic::around(*person.car,car.p));
         });
     };
     const bool ours=!room.guest() || !race.company; // The host looks after everyone's street.
@@ -541,7 +541,7 @@ void Game::restoreScenery(float dt) {
             car.unseen=0;
             continue;
         }
-        const bool seen=std::any_of(people.begin(),people.end(),[&](const Person& person) {
+        const bool seen=std::any_of(viewers.begin(),viewers.end(),[&](const Person& person) {
             for (int part=0; part<Damage::Parts; ++part)
                 if (car.damage.lying(part) && person.sight->sees(car.damage.loose[part].center,1.2f)) return true;
             return person.sight->sees(car.p+Up*.85f,3.f) ||
@@ -558,7 +558,7 @@ void Game::restoreScenery(float dt) {
     }
     if (ours) std::erase_if(cars,[&](const TrafficCar& car){
         if (car.unseen<.14f || !spare(car) || within(car.p,18.f)) return false;
-        for (Person& person:people) person.excess-=people.size()==1 || Traffic::around(*person.car,car.p);
+        for (Person& person:viewers) person.excess-=viewers.size()==1 || Traffic::around(*person.car,car.p);
         return true;
     });
     std::erase_if(traffic.broken,[&](Breakage& hit){

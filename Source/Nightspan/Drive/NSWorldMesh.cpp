@@ -264,6 +264,7 @@ void indexFixtures(City& city) {
     for (auto& [key, cell] : city.cells) {
         Tile plan;
         cell.fixtures.clear();
+        cell.people.clear();
         cell.roofs.clear();
         cell.stays.clear();
         cell.yards.clear();

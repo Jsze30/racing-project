@@ -1,6 +1,7 @@
 #pragma once
 #include "NSAircraft.h"
 #include "NSBoat.h"
+#include "NSPeople.h"
 #include "NSSea.h"
 #include <map>
 #include <functional>
@@ -855,6 +856,9 @@ struct Game {
     Vehicle visibleGhost()const;
     float ghostStrength(const Vehicle& car)const; // Zero where it would block the view, and at the end of its run.
     void raceContacts(V3 from,float dt);
+    People people{}; // On foot around the player. The picture says who stands or walks there, the steps what vehicles do to them.
+    void meetPeople(float dt); // NSPeople.cpp. Before the riders, since a hit takes speed from a motorcycle too.
+    void solidsNear(V3 at,float reach,std::vector<std::pair<Footprint,V3>>& out)const; // Walls, fixtures and fences.
     void rideOn(float dt); // NSRider.cpp. Everyone's riders, after the contacts of a step.
     void watchStart(float gas,float dt);
     Vehicle visibleRival(int index)const;

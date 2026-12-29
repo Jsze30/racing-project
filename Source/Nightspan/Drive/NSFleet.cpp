@@ -517,7 +517,8 @@ Frame wheelFrame(const Vehicle& v, int wheelIndex) {
 
 std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Sea& sea, const Vehicle& player, const Traffic& traffic,
                         double time, bool cockpit, int detail, int finish, const Frame& eye,
-                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight,bool plane) {
+                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight,bool plane,
+                        const People& people,People& met,float late) {
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
     if (!plane) {
@@ -542,9 +543,9 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Sea& 
     crossingMotion(out.mesh,city,player.p,time,detail);
     arenaMotion(out.mesh,player.p,time,detail,daylight);
     westsideMotion(out.mesh,player.p,time,detail);
-    dock::dockMotion(out.mesh,city,sea,player.p,time,detail,daylight);
+    dock::dockMotion(out.mesh,city,sea,player.p,time,detail,daylight,people,met);
     eastsideMotion(out.mesh,city,player.p,time,detail,daylight);
-    streetLife(out.mesh,city,{.p=player.p,.half={.5f*s.length,.5f*s.width},.yaw=player.yaw},time,detail);
+    streetLife(out.mesh,city,{.p=player.p,.half={.5f*s.length,.5f*s.width},.yaw=player.yaw},time,detail,eye,people,met,late);
     for (const Breakage& hit : traffic.broken) {
         const float d = len2(hit.source.base - eye.origin);
         if (d > 160.f * 160.f) continue;

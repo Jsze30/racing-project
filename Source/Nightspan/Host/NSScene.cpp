@@ -250,6 +250,7 @@ class StreamedScene final : public Scene {
     };
     TFuture<TUniquePtr<Passersby>> settling;
     TUniquePtr<Passersby> people;
+    People met; // Whom this picture shows.
     TFuture<Crowd> dressing;
     Crowd crowd;
     float sheltered = 0; // How far the umbrellas are open.
@@ -1077,6 +1078,7 @@ class StreamedScene final : public Scene {
 
     void updateCrowd(const Game& game, const Vehicle& car, const Traffic& traffic, const Frame& eye, double time, float dt) {
         if (!people) {
+            met.seen.clear(); // Until then the outlines of the vehicles are not ready either.
             if (!settling.IsReady()) return;
             people = settling.Consume();
         }
@@ -1111,10 +1113,13 @@ class StreamedScene final : public Scene {
         for (std::size_t i = 0; i < visibleOpponents; ++i) if (game.race.rivals[i].here && !game.race.craft) drive(game.visibleRival(int(i)));
         for (const TrafficCar& other : traffic.cars)
             add(other.p,other.velocity,other.yaw,other.yawRate,{other.halfLength(),other.halfWidth()},other.damage.revision==0);
-        people->update(*city,eye,time+game.room.ahead,dt,float(game.localSeconds/3600.),game.weather.rain,movers,
+        people->wet = crowd.wet;
+        people->update(*city,eye,time+game.room.ahead,float(game.localSeconds/3600.),game.weather.rain,movers,game.people,game.frozen() ? 0.f : float(game.accumulator-FixedDt),
                        game.race.active && !game.race.craft && !game.race.tag() ? &city->courses[game.race.course] : nullptr,game.race.fenced(*city));
         const V3 anchor{std::round(eye.origin.x/64)*64,std::round(eye.origin.y/64)*64,std::round(eye.origin.z/64)*64};
         people->table(crowd.posed,anchor,sheltered,table);
+        met.seen.insert(met.seen.end(),people->seen.begin(),people->seen.end());
+        met.homes.insert(met.homes.end(),people->homes.begin(),people->homes.end());
         const auto bytes = table.size()*sizeof(float);
         auto* copy = static_cast<uint8*>(FMemory::Malloc(bytes));
         FMemory::Memcpy(copy,table.data(),bytes);
@@ -1658,8 +1663,11 @@ class StreamedScene final : public Scene {
         const Frame eye = pose(lens.p,lens.yaw,lens.pitch,lens.roll);
         const int detail = quality == Quality::High ? 0 : 1;
         const Traffic traffic = game.visibleTraffic();
+        met.seen.clear();
+        met.homes.clear();
         const auto placed = movingScene(motion,parts,*city,game.sea,car,traffic,game.seconds,interior,
-                                        detail,finish,eye,cars,game.weather.wet,daylight,away);
+                                        detail,finish,eye,cars,game.weather.wet,daylight,away,game.people,met,
+                                        game.frozen() ? 0.f : float(game.accumulator-FixedDt));
         for (std::size_t i=0;i<visibleOpponents;++i)
             if (!game.race.craft && game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
                 roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,&eye,daylight); // Its splash.
@@ -1837,6 +1845,7 @@ public:
     }
 
     bool ready() const override { return rehearsed == 3; }
+    const People& onFoot() const override { return met; }
 };
 
 } // namespace

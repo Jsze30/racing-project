@@ -278,7 +278,7 @@ class DriveAudio final : public Audio {
     std::array<int, Moment::Count> toned{}; // How many of each moment have had their tone.
     int called = 0; // The friend's call that has had one.
     int loudest = -1;
-    double lastBreak=-1, lastCrash=-1, lastExplosion=-1;
+    double lastBreak=-1, lastCrash=-1, lastExplosion=-1, lastThump=-1;
     // Passing crashes and explosions, heard from where they happen.
     std::array<Track, 3> others;
     int nextOther=0;
@@ -354,6 +354,15 @@ class DriveAudio final : public Audio {
             voice.place(p,0,0);
             return voice;
         };
+        // A body against sheet metal: dull, without a ring.
+        if (const auto& thump=game.people.thump; thump.time!=lastThump) {
+            lastThump=thump.time;
+            if (live && game.seconds-thump.time<.2 && len(thump.at-listener)<90.f) {
+                const float hard=smooth(1.f,16.f,thump.speed);
+                at(suspension,thump.at).hit(.35f+.65f*hard,(.30f+.45f*hard)*level,FMath::FRandRange(.56f,.66f));
+                if (hard>.25f) at(chassis,thump.at).hit(hard,.28f*level,FMath::FRandRange(.50f,.58f));
+            }
+        }
         const Damage::Burst* explosion=nullptr;
         float nearest=420.f;
         const auto overhear=[&](const Damage& damage) {
