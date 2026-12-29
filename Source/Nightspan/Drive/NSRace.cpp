@@ -402,12 +402,11 @@ float runOut(const Course& c,V3 p,float distance) {
 
 } // namespace
 
-float Race::par(int skill,int place,bool bike) {
-    // Motorcycles were driven closer to their limit before, so their first four levels start from there.
-    constexpr std::array<float,levels.size()> cars{1.167f,1.112f,1.072f,1.038f,1.028f,1.019f,1.009f,1.f},bikes{1.145f,1.091f,1.052f,1.019f,1.014f,1.009f,1.005f,1.f},spread{.06f,.05f,.04f,.03f,.025f,.02f,.015f,.01f};
+float Race::par(int skill,int place) {
+    constexpr std::array<float,levels.size()> quickest{1.167f,1.112f,1.072f,1.038f,1.028f,1.019f,1.009f,1.f},spread{.06f,.05f,.04f,.03f,.025f,.02f,.015f,.01f};
     const auto level=std::size_t(std::max(0,skill));
     const float back=float(place)/float(Field-2); // The front half stays close together.
-    return (bike ? bikes : cars)[level]+spread[level]*back*back;
+    return quickest[level]+spread[level]*back*back;
 }
 
 void rank(Race& race) {
@@ -701,13 +700,13 @@ std::vector<Model> Game::opponents(int course,Model model,int skill) const {
     std::ranges::sort(all,{},[](const auto& entry) {return std::abs(entry.first-1);});
     // A much quicker car could not crawl slowly enough for a beginner, a slower one not keep up. With nobody near, this car races its own kind.
     // On a race track whoever cannot hold the pace never comes back.
-    const float slowest=city->courses[course].closed() ? std::min(1.12f,Race::par(skill,Race::Field-2,spec(model).bike)) : 1.12f;
+    const float slowest=city->courses[course].closed() ? std::min(1.12f,Race::par(skill,Race::Field-2)) : 1.12f;
     for (const auto& entry:all) if (near.size()<race.rivals.size() && entry.first>.85f && entry.first<slowest) near.push_back(entry);
     while (near.size()<2) near.push_back({1.f,model});
     for (std::size_t i=0;i<race.rivals.size();++i) left.push_back(near[(std::size_t(course)*3+i)%near.size()]);
     std::vector<Model> grid;
     for (int i=0;!left.empty();++i) {
-        auto next=std::ranges::find_if(left,[&](const auto& entry) {return entry.first<=Race::par(skill,i,spec(model).bike);});
+        auto next=std::ranges::find_if(left,[&](const auto& entry) {return entry.first<=Race::par(skill,i);});
         if (next==left.end()) next=std::ranges::min_element(left);
         grid.push_back(next->second);
         left.erase(next);
@@ -801,7 +800,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         // The best are on the gas with the lights, which fills their nitro as it does the player's.
         const float slow=sat(1-float(race.skill)/float(Race::levels.size()-1));
         r.reaction=.02f+.26f*slow*slow+lerp(.004f,.014f,slow)*float((i*3+id)%8);
-        const float time=best*Race::par(race.skill,i,mine.bike)-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(i))/(place(0)-place(Race::Field-1));
+        const float time=best*Race::par(race.skill,i)-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(i))/(place(0)-place(Race::Field-1));
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
         const float fade=clamp(1-paces.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,0.f,Fade);
         r.pace=paces.of(time*(1-fade));

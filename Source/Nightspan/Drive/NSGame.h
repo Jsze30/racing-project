@@ -549,7 +549,7 @@ struct Race {
     static constexpr float Perfect=1.5f; // The pace of a driver who uses all that the car has.
     // How long the opponent from this place on the grid takes, as a share of the best that the player's own car can do.
     // The quickest one starts in front, so they are met one after the other.
-    static float par(int skill,int place,bool bike);
+    static float par(int skill,int place);
     struct Progress {
         float distance=0; // Cumulative metres. Negative behind the stripe on the grid.
         int next=0;
