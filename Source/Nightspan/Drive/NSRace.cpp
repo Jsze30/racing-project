@@ -5,7 +5,6 @@
 #include <set>
 
 namespace night {
-float roughSeconds(const Course& course,const Spec& s,const Handling& handling,float wet);
 namespace {
 
 Spawn gridPoint(const City& city,const Course& course,float station,float offset) {
@@ -784,7 +783,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     // The whole field plans against the same car it will drive with. Only
     // the body, line, reaction, grid position and skill vary by opponent.
     const Spec mine=race.performance();
-    // From the first box. Those behind it need longer by what the best driver would.
+    // From the first box. Those behind it need longer in step with the distance.
     Paces paces{[&](float pace) {return raceSeconds(c,mine,rules,weather.wet,pace,place(0));}};
     raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.
     const float best=raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1));
@@ -801,7 +800,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         // The best are on the gas with the lights, which fills their nitro as it does the player's.
         const float slow=sat(1-float(race.skill)/float(Race::levels.size()-1));
         r.reaction=.02f+.26f*slow*slow+lerp(.004f,.014f,slow)*float((i*3+id)%8);
-        const float time=best*Race::par(race.skill,i)-r.reaction-raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(i))+paces.seconds(Race::Perfect);
+        const float time=best*Race::par(race.skill,i)-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(i))/(place(0)-place(Race::Field-1));
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
         const float fade=clamp(1-paces.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,0.f,Fade);
         r.pace=paces.of(time*(1-fade));
