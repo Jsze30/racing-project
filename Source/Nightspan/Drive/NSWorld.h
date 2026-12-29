@@ -234,6 +234,15 @@ struct Curb {
     bool driveway=false;
     static constexpr float entrance=.025f;
 };
+// Somebody who stays in one place. Seated, the origin lies on the floor below the hips, and the seat is SeatHeight high.
+struct Standing {
+    static constexpr float SeatHeight=.47f;
+    V3 p{};
+    float yaw=0,rank=0; // The higher the rank, the busier it has to be before they come out. Below 0 they always do.
+    unsigned seed=0;
+    int look=0; // Which outfit.
+    bool seated=false;
+};
 struct Cell {
     int x=0,y=0;
     std::vector<Span> spans; // Midpoint ownership, each span appears once.
@@ -245,6 +254,7 @@ struct Cell {
     std::vector<std::array<V3,3>> promenades; // Clipped footprints of closed city blocks.
     bool onPromenade(V2 point) const;
     std::vector<Footprint> fixtures; // Street hardware, independent of streamed visual detail.
+    std::vector<Standing> people; // Drawn by the crowd, so a car can hit them.
     std::vector<Footprint> roofs; // Canopies over open ground, clear of road traffic.
     std::vector<std::pair<V3,V3>> stays; // Bridge cables, from the deck to the pylon.
 };

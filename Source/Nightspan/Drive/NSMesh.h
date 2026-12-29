@@ -310,7 +310,9 @@ void airfieldGeometry(Tile& out,const City& city,const Cell& cell,int detail);
 void speedwayGeometry(Tile& out,const Cell& cell,int detail);
 void skyportBuildings(Tile& out,const City& city,const Cell& cell,int detail);
 void airsideGeometry(Tile& out,const City& city,const Cell& cell,int detail);
-void traveller(Geo g,unsigned seed,bool outline,bool luggage=false); // A standing figure, plain for behind glass and far walks.
+void traveller(Geo g,unsigned seed,bool outline,bool luggage=false); // A standing figure, plain for behind glass and where no car gets.
+// Somebody a car can reach, on their feet or on a seat. Call it in the layout pass. The crowd draws them, this draws nothing.
+void person(Geo at,unsigned seed,bool seated=false);
 void apronPiece(Geo g,Fixture kind,int variant,int detail);
 void parkedAircraft(Tile& out,const City& city,const Cell& cell,int detail);
 void garageGeometry(Tile& out,const City& city,const Cell& cell,int detail);
@@ -377,7 +379,6 @@ private:
         std::array<V3,2> ends{};
         std::array<std::array<Stop,Spots>,2> stops{};
     };
-    struct Standing {V3 p{}; float yaw=0,rank=0; unsigned seed=0; int look=0;};
     void react(std::span<const Moving> cars);
     bool raced(V3 p) const;
     const std::vector<Standing>& watching(const City& city,int key);

@@ -1467,6 +1467,10 @@ bool footpath(const City& city,V2 p,float kerb,float& z) {
 
 } // namespace
 
+void person(Geo at,unsigned seed,bool seated) {
+    if (at.mesh.layout) at.mesh.layout->people.push_back({at.frame.origin,heading(at.frame.x.xy()),-1,mixBits(seed^0x71c3u),int(seed%unsigned(Passersby::Looks)),seated});
+}
+
 Passersby::Passersby(const City& city) {
     for (int look=0;look<Looks;++look) strides[std::size_t(look)]=Stride*dress(look).scale;
     const Clutter clutter(city);
@@ -1707,6 +1711,7 @@ Passersby::Passersby(const City& city) {
             if (any) since=0;
         }
     }
+    for (const auto& [key,cell]:city.cells) for (const Standing& who:cell.people) groups[cellKey(cellCoord(who.p.x),cellCoord(who.p.y))].push_back(who);
     for (const auto& [key,cell]:city.cells) for (const Footprint& stop:cell.fixtures) {
         const bool shelter=stop.size.x==4.78f && stop.size.y==1.36f && stop.height==2.52f;
         const bool stall=stop.fixture==Fixture::Counter || (stop.size.x==2.8f && stop.size.y==4.2f && stop.height==2.9f);
@@ -1893,7 +1898,7 @@ bool Passersby::raced(V3 p) const {
 }
 
 // Those who watch the race from behind its fences, in one map cell.
-const std::vector<Passersby::Standing>& Passersby::watching(const City& city,int key) {
+const std::vector<Standing>& Passersby::watching(const City& city,int key) {
     const auto [entry,fresh]=watchers.try_emplace(key);
     const auto pieces=course->barricades.find(key);
     if (!fresh || pieces==course->barricades.end()) return entry->second;
