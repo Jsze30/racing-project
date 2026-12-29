@@ -1418,8 +1418,8 @@ Route anyWay(const City& city,const Hit& from,const Hit& to,float most,bool& aga
 }
 
 // Where another car will be this far down the road, as whoever follows it reads it: from the way it turns, from the side
-// of the street it swings out to and from the brakes. Without a sign it goes straight on.
-V3 bound(const City& city,const Hit& on,const Vehicle& car,V3 before,float far,float dt) {
+// of the street it swings out to and from the brakes. Without a sign, or too fast for the turn, it goes straight on.
+V3 bound(const City& city,const Hit& on,const Vehicle& car,V3 before,const Limits& limits,float far,float dt) {
     const V2 way=unit(car.velocity.xy());
     const float pace=len(car.velocity.xy()),slowing=clamp(-dot((car.velocity-before).xy(),way)/dt,0.f,14.f);
     int road=on.road;
@@ -1434,13 +1434,17 @@ V3 bound(const City& city,const Hit& on,const Vehicle& car,V3 before,float far,f
         const bool soon=leg==0 && left<2.5f*pace;
         const V2 to=soon ? rotate(in,clamp(wrapAngle(heading(way)-heading(in)),-.8f,.8f)+clamp(.8f*car.yawRate,-1.3f,1.3f)) : in;
         const float aside=soon ? cross(in,(car.p-on.p).xy())/std::max(1.f,on.halfWidth) : 0.f;
-        float best=-1;
+        float best=-9;
         int next=-1;
         for (const int arm:city.nodes[node].roads) {
             const Road& out=city.roads[arm];
             if (arm==road || city.apron(out) || (out.oneWay && out.a!=node)) continue;
             const V2 axis=out.outwardAxis(node);
-            const float straight=dot(in,axis),fits=dot(to,axis)-(soon ? slowing/14.f*std::max(0.f,straight)+.3f*aside*cross(in,axis) : 0.f);
+            const float straight=dot(in,axis);
+            const bool fork=straight>.8f; // Nobody swings out for the exit of an expressway.
+            const float radius=9.f/std::max(.001f,1-std::sqrt(.5f*std::max(0.f,1+straight))); // The widest line through a turn like this.
+            const bool late=!fork && pace*pace-2*limits.braking*(run+left)>1.2f*limits.carry(radius);
+            const float fits=dot(to,axis)-(late ? 4.f : 0.f)-(soon ? slowing/14.f*std::max(0.f,straight)+(fork ? 0.f : .3f*aside*cross(in,axis)) : 0.f);
             if (straight>-.85f && fits>best) { best=fits; next=arm; }
         }
         if (next<0) return city.nodes[node].p;
@@ -1528,7 +1532,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
                 const Road& path=city.roads[refuge.road];
                 goal=path.at(clamp(refuge.s+dot(player.velocity,refuge.tangent)*lead,0.f,path.length()));
                 // The best plan their way through a corner past the player, so it ends out wide and with the foot down.
-                if (tail && mind.art>0 && len2(player.velocity.xy())>64.f) goal=bound(city,refuge,player,game.previous.velocity,std::max(len(goal-refuge.p),150*mind.art),dt);
+                if (tail && mind.art>0 && len2(player.velocity.xy())>64.f) goal=bound(city,refuge,player,game.previous.velocity,limits,std::max(len(goal-refuge.p),150*mind.art),dt);
             } else if (const V3 there=player.p+player.velocity*lead; ground.open(player.p,there,passage)) goal=there;
         }
         // Stay committed through the mouth of a turn. The new street can
@@ -1543,7 +1547,19 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
             const float carried=limits.carry(1.f/std::max(.0001f,std::abs(bendAt(line,i))));
             if (carried<.8f*speed*speed && bend<20.f+1.35f*(speed*speed-carried)/(2*limits.braking)) braking=true;
         }
-        const bool committed=((fork && !changedArm) || braking || std::abs(car.yawRate)>.32f) &&
+        // A guess where the player turns off is over once it went another way.
+        bool fooled=false;
+        if (hunting && mind.art>0 && refuge.valid() && !below && line.size()>1) {
+            float nearest=1e9f;
+            int by=0;
+            for (int i=std::max(1,cursor);i<int(line.size());++i) {
+                const V3 span=line[i]-line[i-1];
+                const float off=len2(line[i-1]+span*sat(dot(player.p-line[i-1],span)/std::max(.01f,len2(span)))-player.p);
+                if (off<nearest) { nearest=off; by=i; }
+            }
+            fooled=nearest>15*15 && by+1<int(line.size());
+        }
+        const bool committed=((!fooled && ((fork && !changedArm) || braking)) || std::abs(car.yawRate)>.32f) &&
                              !line.empty() && len2(line.back()-car.p)>120.f*120.f;
         const bool drifted=!line.empty() && len2(line[cursor]-car.p)>18.f*18.f;
         // A runner sticks with an exit until the plan runs short or the player cuts it off.
