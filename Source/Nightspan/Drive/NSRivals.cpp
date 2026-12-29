@@ -591,6 +591,16 @@ struct Grip {
     }
     // Share of the grip that a signed bend takes, per squared speed.
     float busy(float speed,float bend,float slope) const {return bend==0 ? 0 : std::abs(bend)/held(speed,std::copysign(slope,slope*bend),1.f);}
+    // What a bend leaves of the push of the engine, m/s². Measured on a level pad and in the turns of the Speedway.
+    float driven(float push,float speed,float bend,float slope) const {
+        if (bend==0) return push;
+        const float aside=speed*speed*std::abs(bend),used=std::min(1.f,speed*speed*busy(speed,bend,slope));
+        // The rear tire of a leaning bike takes a third of the drive. The turn itself costs it nothing.
+        if (bike) return push>0 ? push*lerp(1.f,.34f,smooth(.1f,.5f,used)) : push;
+        // A bank helps to turn, not to pull. Near the limit the tires scrub off speed as well.
+        const float level=std::min(1.f,aside/car.turning(speed));
+        return (push>0 ? push*std::sqrt(1.f-level*level) : push)-.1f*aside*used*used*used*used;
+    }
     // Square of the speed some metres before a point that is passed at speed2.
     // Tires still busy with the bend have less left to brake with.
     float before(float speed2,float bend,float slope,float metres,float share) const {
@@ -637,11 +647,11 @@ bool climbs(const Course& course,const Spec& s,const Handling& handling,float we
     return .75f*Grip(s,handling,wet,1,rough).held(top,slope,1)<top*top/(speedway::Oval::radius+low);
 }
 
-// Everyone can hold the gas down, but beginners are a little slow on it out of a corner. Tires busy cornering have less left to pull with.
-float pull(const Spec& s,const Handling& handling,float wet,float speed,float used,float skill,bool rough=false) {
+// Everyone can hold the gas down, but beginners are a little slow on it out of a corner.
+float pull(const Spec& s,const Handling& handling,float wet,float speed,float skill,bool rough=false) {
     const float drive=driveLimit(s,handling,speed,wet);
     if (drive<=0) return drive; // Gear changes cannot save any of the drag above top speed.
-    return lerp(lerp(.9f,1.f,skill),1.f,smooth(12.f,36.f,speed))*limitsOf(s,handling,wet,rough).pulling(speed)*drive*std::sqrt(1.f-used*used);
+    return lerp(lerp(.9f,1.f,skill),1.f,smooth(12.f,36.f,speed))*limitsOf(s,handling,wet,rough).pulling(speed)*drive;
 }
 
 constexpr float Income=.03f; // Seconds of nitro that a driver counts on earning in each second of the race.
@@ -1367,10 +1377,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     }
 
     const auto& spot=groove.points[groove.index(cellHere)];
-    const float used=std::min(.98f,v*v*grip.busy(v,curve(spot,line,rival.offset),spot.fall(rival.offset)));
     const float strip=course.jump && distance<course.jumpLip ?
         course.jump->stripAcceleration(*game.city,rival.car.p,dir(rival.car.yaw),v) : 0;
-    const float unboosted=pull(performance,rules,game.weather.wet,v,used,skill)+strip+draft-Gravity*axis.tangent.z;
+    const float unboosted=grip.driven(pull(performance,rules,game.weather.wet,v,skill),v,curve(spot,line,rival.offset),spot.fall(rival.offset))+strip+draft-Gravity*axis.tangent.z;
     const float accel=unboosted+nitroPush(rival.car,performance);
 
     // Drive the intended move ahead against every nearby car. If they would
@@ -1697,7 +1706,7 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
     const float gentle=.4f*share*slowest/top2; // A bend for full speed.
     std::array<float,96> gas{};
     constexpr float Interval=2.f;
-    for (std::size_t i=0;i<gas.size() && float(i)*Interval<most+Interval;++i) gas[i]=pull(s,handling,wet,float(i)*Interval,0,skill,rough);
+    for (std::size_t i=0;i<gas.size() && float(i)*Interval<most+Interval;++i) gas[i]=pull(s,handling,wet,float(i)*Interval,skill,rough);
     const int n=int(groove.points.size())-1;
     thread_local std::vector<float> limit2;
     limit2.assign(n+1,top2);
@@ -1720,20 +1729,20 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
     Vehicle flame;
     flame.yaw=0;
     flame.burn=1;
-    const auto drive=[&](float distance,float bound2,float used,float climb,bool nitro) {
+    const auto drive=[&](float distance,float bound2,float bend,float slope,float climb,bool nitro) {
         const float at=std::min(speed/Interval,float(gas.size()-1)-.001f);
         const float push=lerp(gas[std::size_t(at)],gas[std::size_t(at)+1],at-std::floor(at));
-        const float left=push>0 ? push*std::sqrt(1.f-used*used) : push;
-        const float calm=left-Gravity*climb,boost=nitro ? (flame.velocity={speed,0,0},nitroPush(flame,s)) : 0.f;
+        const float left=grip.driven(push,speed,bend,slope);
+        const float calm=(speed<top ? std::max(.1f,push-Gravity*climb) : push-Gravity*climb)+left-push,boost=nitro ? (flame.velocity={speed,0,0},nitroPush(flame,s)) : 0.f;
         const float fastest=nitro ? most : std::max(top,speed);
-        const float next=std::sqrt(clamp(speed*speed+2.f*(speed<top ? std::max(.1f,calm+boost) : calm+boost)*distance,.01f,std::min(bound2,fastest*fastest)));
+        const float next=std::sqrt(clamp(speed*speed+2.f*(calm+boost)*distance,.01f,std::min(bound2,fastest*fastest)));
         const float dt=2.f*distance/std::max(.1f,speed+next);
         seconds+=dt;
         if (nitro) charge=std::max(0.f,charge-dt/NitroSeconds); // Alone on the road nobody earns any.
         speed=next;
         driven+=distance;
     };
-    for (float left=-grid;left>0;left-=groove.step) drive(std::min(left,groove.step),limit2[0],0,0,false);
+    for (float left=-grid;left>0;left-=groove.step) drive(std::min(left,groove.step),limit2[0],0,0,0,false);
     float lapsed=0;
     for (int lap=0;lap<std::min(2,course.laps);++lap) {
         lapsed=-seconds;
@@ -1741,13 +1750,13 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
         for (int i=0;i<n;++i) {
             const auto& point=groove.points[i];
             const float bent=curve(point,line,0);
-            const float used=std::abs(bent)>gentle ? std::min(.98f,speed*speed*grip.busy(speed,bent,point.fall(line*point.offset))) : 0.f;
+            const float turn=std::abs(bent)>gentle ? bent : 0.f,fall=point.fall(line*point.offset);
             const float at=float(i+1)+early(skill)*speed/groove.step;
             const int next=int(at);
             const float ahead=lerp(limit2[groove.index(next)],limit2[groove.index(next+1)],at-float(next));
             burning=!clock && charge>(burning ? 0.f : NitroMinimum) && speed>12.f && worthNitro(point,course.laps-1-lap,charge,(whole-driven)/std::max(20.f,speed),burning);
-            if (speeds) {(*speeds)[i]=speed;(*shares)[i]=used/share;}
-            drive(metres(i),std::min({limit2[i],limit2[i+1],ahead}),used,(groove.points[i+1].axis.z-point.axis.z)/groove.step,burning);
+            if (speeds) {(*speeds)[i]=speed;(*shares)[i]=std::min(.98f,speed*speed*grip.busy(speed,turn,fall))/share;}
+            drive(metres(i),std::min({limit2[i],limit2[i+1],ahead}),turn,fall,(groove.points[i+1].axis.z-point.axis.z)/groove.step,burning);
             if (clock) clock->push_back(seconds+lapsed);
         }
         if (speeds) {speeds->back()=course.circuit ? speeds->front() : speed;shares->back()=course.circuit ? shares->front() : 0;}
