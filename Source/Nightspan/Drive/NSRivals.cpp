@@ -584,7 +584,9 @@ struct Grip {
         if (!bike && inward==0) return std::max(.5f,level);
         const float bite=level/(Gravity+car.lift*speed*speed);
         const float banked=bankedCorner(bite,inward,level-bite*Gravity);
-        return std::max(.5f,bike ? banked : bankedLock(level,banked,inward,speed));
+        // Measured in the turns of the Speedway, cars and motorcycles hold no more than this of what the formulas promise there.
+        const float real=lerp(1.f,bike ? .36f : .73f,sat(inward/speedway::Oval::turnSlope));
+        return std::max(.5f,real*(bike ? banked : bankedLock(level,banked,inward,speed)));
     }
     // Share of the grip that a signed bend takes, per squared speed.
     float busy(float speed,float bend,float slope) const {return bend==0 ? 0 : std::abs(bend)/held(speed,std::copysign(slope,slope*bend),1.f);}
