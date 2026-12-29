@@ -1775,20 +1775,31 @@ void Passersby::update(const City& city,const Frame& eye,double time,float hour,
     };
     // Nobody keeps an even pace.
     const auto walkedBy=[](const File& file,double now,float wobble) {return now*double(file.speed)+.45*std::sin(now*.21+double(wobble));};
-    // Past whoever lies in the way, on the side that is closer.
+    // Past whoever lies in the way, on the side that is closer, unless a vehicle stands there.
     const auto around=[&](V3 p,V2 way) {
         float aside=0;
         for (const Astray& a:people.strays) {
-            if (!a.asleep || len2(a.body.at[0]-p)>9) continue;
+            if (a.standing() || len2(a.body.at[0]-p)>9) continue;
+            // They need a moment to see it, make no room for a body that flies past, and come back when it is almost on its feet.
+            const float share=a.up>=0 ? 1-smooth(.75f,1,a.up) : smooth(4,1.5f,len(a.body.velocity[0]))*smooth(0,.8f,a.body.time);
+            if (share<=0) continue;
             V2 low{1e6f,1e6f},high{-1e6f,-1e6f}; // Along the way and across it, as seen from here.
-            for (V3 joint:a.body.at) {
+            for (V3 joint:a.pose()) {
                 const V2 d=(joint-p).xy(),l{dot(d,way),dot(d,right(way))};
                 low={std::min(low.x,l.x),std::min(low.y,l.y)};
                 high={std::max(high.x,l.x),std::max(high.y,l.y)};
             }
-            const float gap=std::max(low.x,-high.x),left=low.y-.35f,over=high.y+.35f;
+            const float gap=std::max(low.x,-high.x),left=low.y-.45f,over=high.y+.45f;
             if (left>=0 || over<=0) continue;
-            aside+=(-left<over ? left : over)*smooth(1.3f,.25f,gap);
+            const auto taken=[&](float side) {
+                const V2 q=p.xy()+way*(.5f*(low.x+high.x))+right(way)*side;
+                return std::ranges::any_of(cars,[&](const Moving& car) {
+                    const V2 d=q-car.p.xy(),f=dir(car.yaw);
+                    return std::abs(car.p.z-p.z)<2 && std::abs(dot(d,f))<car.half.x+.3f && std::abs(cross(f,d))<car.half.y+.3f;
+                });
+            };
+            const bool first=-left<over;
+            aside+=(first!=(taken(first ? left : over) && !taken(first ? over : left)) ? left : over)*smooth(1.6f,.25f,gap)*share;
         }
         if (aside==0) return p;
         p+=V3{right(way)*aside,.3f};
@@ -1870,7 +1881,7 @@ void Passersby::update(const City& city,const Frame& eye,double time,float hour,
                     z+=city.tireHeight(level,city.sample(level),0)/3;
                 }
             }
-            enter({.p={p.xy(),z},.yaw=yaw,.pace=moving ? smooth(0,.4f,std::min(t-leg.start,leg.end-t)) : 0.f,
+            enter({.p=around({p.xy(),z},dir(yaw)),.yaw=yaw,.pace=moving ? smooth(0,.4f,std::min(t-leg.start,leg.end-t)) : 0.f,
                    .look=Strolling+int(mixBits(unsigned(c.node))%Over+unsigned(k*Crossing::Spots+spot))%Over,.id=id,.distance=distance},
                   double(speed*(t-leg.start)));
         }
@@ -1900,7 +1911,7 @@ void Passersby::update(const City& city,const Frame& eye,double time,float hour,
             const double walked=walkedBy(file,time-a.late,who.wobble);
             const auto [p,way,rise]=follow(file,walked+who.start);
             Passerby home=who;
-            home.p={p.xy()+way*who.beside.x+right(way)*who.beside.y,p.z};
+            home.p=around({p.xy()+way*who.beside.x+right(way)*who.beside.y,p.z},way);
             home.yaw=heading(way);
             home.rise=rise;
             home.pace=1;

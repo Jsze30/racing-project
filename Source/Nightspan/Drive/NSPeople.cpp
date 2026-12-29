@@ -390,8 +390,16 @@ void Game::meetPeople(float dt) {
             }
             return false;
         };
+        const auto lain=[&](V3 p) { // Where somebody else lies, unless the step leads away from them.
+            return std::ranges::any_of(people.strays,[&](const Astray& b) {
+                return &b!=&a && !b.standing() && len2(b.body.velocity[HipL])<4 && len2(b.body.at[HipL]-p)<4 && std::ranges::any_of(b.body.at,[&](V3 joint) {
+                    const float far=len2((joint-p).xy());
+                    return far<.4f*.4f && far<len2((joint-a.who.p).xy());
+                });
+            });
+        };
         const auto blocked=[&](V3 p) {
-            if (walled(p)) return true;
+            if (walled(p) || lain(p)) return true;
             V3 out;
             for (const Shell& s:close) for (float z:{.25f,.6f,1.f,1.4f}) if (s.meets(p+Up*z,.3f,out)>0) return true;
             return false;
