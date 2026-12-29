@@ -285,6 +285,7 @@ void advanceBody(Rider& r,const Pose& sit,const City& city,std::span<const std::
     for (int step=0;step<steps;++step) {
         const Pose from=x;
         std::array<V3,Joints> hit{}; // Where each joint touches something, and how fast it came.
+        V3 slip{};
         float energy=0,pushed=0;
         for (int i=0;i<Joints;++i) {
             V3& u=r.velocity[i];
@@ -353,7 +354,10 @@ void advanceBody(Rider& r,const Pose& sit,const City& city,std::span<const std::
                     const float depth=shell.meets(there,Radius[i],n);
                     if (depth<=0) continue;
                     // A motorcycle is too narrow to carry anybody along. They slip off over the side that they hang on.
-                    if (shell.shape->half.y<.6f) n=unit(n+shell.at.y*std::copysign(.4f,dot(center+origin-shell.at.origin,shell.at.y)));
+                    if (shell.shape->half.y<.75f) {
+                        slip=shell.at.y*std::copysign(1.f,dot(center+origin-shell.at.origin,shell.at.y));
+                        n=unit(n+slip*(.4f-std::min(0.f,dot(n,slip)))+shell.at.x*.2f);
+                    }
                     const V3 before=x[i];
                     const float speed=stop(i,n,depth,shell.velocityAt(there),.35f);
                     shell.push-=(x[i]-before)*(Mass[i]/h);
@@ -398,7 +402,7 @@ void advanceBody(Rider& r,const Pose& sit,const City& city,std::span<const std::
                 if (const float depth=glassDepth(*park,x[i]+local,Radius[i],in);depth>0) x[i]+=in*depth;
             }
             if (i<=Head) r.landed=std::max(r.landed,len(hit[i]));
-            r.velocity[i]=(x[i]-from[i])/h;
+            r.velocity[i]=(x[i]-from[i])/h+slip*(9*h);
             if (const float speed=len(hit[i]); speed>1.5f) r.velocity[i]+=hit[i]*std::min(.12f,2.f/speed);
         }
         // Flesh and muscle are no springs.
