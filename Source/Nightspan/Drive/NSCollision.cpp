@@ -18,6 +18,9 @@ struct Contact {
     }
 };
 
+// Whether a rival that slides or attacks can hit the other rivals. Off, they only ever pass through each other.
+constexpr bool RivalsMeet = true;
+
 // One unconsumed portion of a fixed step. Positions refer to the axle midpoint,
 // velocity to the mass center. A stationary footprint has zero inverse mass.
 struct SweepBody {
@@ -770,7 +773,7 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             for (int j = i + 1; j < count; ++j) {
                 const SweepBody& b = bodies[j];
                 if (b.correction < 0) continue;
-                const bool meet = a.rival && b.rival && (a.loose || b.loose || a.target == b.racer || b.target == a.racer) &&
+                const bool meet = RivalsMeet && a.rival && b.rival && (a.loose || b.loose || a.target == b.racer || b.target == a.racer) &&
                                   !a.rival->wreck.safe() && !b.rival->wreck.safe();
                 if (i != 0 && !a.car && !meet && (a.driver == b.driver || b.driver == SweepBody::Driver::None)) continue;
                 if (elsewhere(a, b)) continue;
