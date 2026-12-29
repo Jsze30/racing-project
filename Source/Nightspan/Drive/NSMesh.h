@@ -391,6 +391,7 @@ private:
 // Those with work to do, and everybody whom a vehicle has knocked down. Adds whom it draws on their feet to met.seen.
 void streetLife(Mesh& out,const City& city,const Passersby::Moving& player,double time,int detail,const Frame& eye,const People& people,People& met,float late);
 void fallen(Mesh& out,const Astray& who,int lod,float late); // One of them.
+void dropped(Mesh& out,const Astray& a,int lod); // What fell out of their hands.
 void roadMist(Mesh& out,const City& city,const Vehicle& player,double time,int detail,const Frame* eye=nullptr,
               float daylight=0.f);
 void rainfall(Mesh& out,const City& city,const Vehicle& player,const Frame& eye,double time,int detail,

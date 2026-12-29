@@ -2116,6 +2116,24 @@ Rider::Pose stance(const Passerby& who) {
     return joints;
 }
 
+// What fell out of somebody's hands. Its origin is the point that comes to lie on the ground.
+void dropped(Mesh& out,const Astray& a,int lod) {
+    const auto [site,wear]=clothes(a.who);
+    const float t=smooth(0,1,a.settled);
+    // An umbrella leans on its handle and its rim, a case lies on its side.
+    const bool brolly=a.who.umbrella,luggage=!brolly && a.who.task==Duty::Case;
+    const float lift=brolly ? .051f : luggage ? .1f : a.who.task==Duty::Linen ? .041f : .168f;
+    Frame at=pose(a.load.origin+Up*(lift*wear.scale),heading(a.load.x.xy()),brolly ? -.965f*t : 0.f,luggage ? .5f*Pi*t : 0.f);
+    at.x*=wear.scale;
+    at.y*=wear.scale;
+    at.z*=wear.scale;
+    const Geo g{out,at};
+    if (brolly) umbrella(g,lod,{},wear.shade,wear.pole);
+    else if (luggage) travelCase(g,lod);
+    else if (a.who.task==Duty::Linen) foldedLinen(g,lod);
+    else fishCrate(g,lod,a.who.task==Duty::Catch);
+}
+
 // The same clothes on joints that can lie any way. Every limb keeps the cut it has in a step.
 void fallen(Mesh& out,const Astray& a,int lod,float late) {
     const Passerby& who=a.who;
@@ -2249,6 +2267,8 @@ void streetLife(Mesh& out,const City& city,const Passersby::Moving& player,doubl
     int near=0;
     for (const Astray& who:people.strays) {
         const bool down=!who.standing();
+        if (const float away=len(who.load.origin-eye.origin); who.settled>=0 && away<120 && (away<6 || dot(who.load.origin-eye.origin,eye.x)>away*.2f))
+            dropped(out,who,away<20 ? 0 : away<45 ? 1 : 2);
         if (!down && who.who.look!=Passerby::Working) continue;
         const V3 at=down ? who.body.at[0] : who.who.p;
         const float distance=len(at-eye.origin);

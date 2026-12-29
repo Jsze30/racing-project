@@ -259,8 +259,15 @@ void Game::meetPeople(float dt) {
         a.homeYaw=who.yaw;
         return a;
     };
-    const auto fall=[&](Astray& a,V3 speed) {
+    const auto fall=[&](Astray& a,V3 speed,V3 blow) {
         a.bones=stance(a.who);
+        if (const auto task=a.who.task; !a.who.empty && (a.who.umbrella || (task>Duty::Idle && task<=Duty::Case))) {
+            // It flies some of the way with the vehicle.
+            a.settled=0;
+            a.load=night::pose(a.who.p,a.who.yaw);
+            a.load.origin=a.load.point(V3{.3f,a.who.umbrella ? .15f : 0.f,a.who.task==Duty::Case ? .85f : 1.2f}*a.who.scale);
+            a.loadVelocity=speed+blow*(a.who.umbrella ? .35f : .6f)+Up*(.8f+.08f*len(blow));
+        }
         a.who.empty=true;
         a.who.seated=false;
         a.who.pace=0;
@@ -297,12 +304,13 @@ void Game::meetPeople(float dt) {
                 const int steps=std::clamp(int(std::ceil(len(relative)*dt/.12f)),1,12);
                 const float tall=who.seated ? .78f*who.scale : who.scale;
                 bool met=false,shoved=false;
+                V3 blow{};
                 for (int k=steps-1;k>=0 && !met;--k) for (float z:{.25f,.6f,1.f,1.4f}) {
                     const V3 p=who.p+Up*(z*tall)+relative*(dt*float(k)/float(steps));
                     V3 out;
                     if (shell.meets(p,.12f,out)<=0) continue;
                     const V3 at=shell.velocityAt(p)-V3{pace,0};
-                    if (len(at)>Touch || (who.seated && len(at)>.3f)) met=true;
+                    if (len(at)>Touch || (who.seated && len(at)>.3f)) {met=true; blow=at;}
                     else if (!shoved && !who.seated) {
                         // Hardly moving: it pushes them out of its way on their feet.
                         shoved=true;
@@ -315,8 +323,7 @@ void Game::meetPeople(float dt) {
                     break;
                 }
                 if (met) {
-                    const V3 walks{pace,0};
-                    fall(stray(who),walks);
+                    fall(stray(who),{pace,0},blow);
                     continue;
                 }
             }
@@ -371,7 +378,7 @@ void Game::meetPeople(float dt) {
             close.back().push={};
             which.push_back(s);
         }
-        const auto blocked=[&](V3 p) { // For somebody on their feet.
+        const auto walled=[&](V3 p) { // For somebody on their feet.
             for (const auto& [box,moving]:a.around) {
                 if (box.base.z>p.z+1.6f || box.base.z+box.height<p.z+.3f) continue;
                 const V2 f=dir(box.yaw);
@@ -381,10 +388,31 @@ void Game::meetPeople(float dt) {
                 };
                 if (covers(p) && !covers(a.home)) return true; // Some belong close to a shop window.
             }
+            return false;
+        };
+        const auto blocked=[&](V3 p) {
+            if (walled(p)) return true;
             V3 out;
             for (const Shell& s:close) for (float z:{.25f,.6f,1.f,1.4f}) if (s.meets(p+Up*z,.3f,out)>0) return true;
             return false;
         };
+
+        if (V3& u=a.loadVelocity; a.settled>=0 && (a.settled<1 || len2(u)>0)) {
+            V3& p=a.load.origin;
+            u.z-=9.81f*dt;
+            if (a.who.umbrella) u*=std::exp(-2.2f*dt); // The canopy brakes it.
+            V3 out;
+            for (const Shell& s:close) if (s.meets(p+Up*.3f,.3f,out)>0) u={s.velocityAt(p).xy()+out.xy(),u.z};
+            if (walled(p+V3{u.xy()*dt,-.8f})) u={0,0,u.z};
+            p+=u*dt;
+            a.settled=std::min(1.f,a.settled+1.6f*dt);
+            if (const float level=ground(p+Up*.3f); p.z<level) {
+                p.z=level;
+                const float slower=std::exp(-7*dt);
+                u={u.xy()*slower,u.z<-1.5f ? -.25f*u.z : 0.f};
+                if (a.settled>=1 && len2(u)<.01f) u={};
+            }
+        }
 
         if (!a.standing()) {
             // Lying, or on the way up. A vehicle that comes close can still move them.

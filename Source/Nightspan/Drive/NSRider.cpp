@@ -352,6 +352,8 @@ void advanceBody(Rider& r,const Pose& sit,const City& city,std::span<const std::
                     const V3 there=x[i]+origin+shell.velocity*(dt-h*float(step+1));
                     const float depth=shell.meets(there,Radius[i],n);
                     if (depth<=0) continue;
+                    // A motorcycle is too narrow to carry anybody along. They slip off over the side that they hang on.
+                    if (shell.shape->half.y<.6f) n=unit(n+shell.at.y*std::copysign(.4f,dot(center+origin-shell.at.origin,shell.at.y)));
                     const V3 before=x[i];
                     const float speed=stop(i,n,depth,shell.velocityAt(there),.35f);
                     shell.push-=(x[i]-before)*(Mass[i]/h);

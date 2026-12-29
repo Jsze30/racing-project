@@ -52,8 +52,9 @@ struct Astray {
     float calm=0;   // Seconds since a car last scared them.
     std::vector<std::pair<Footprint,V3>> around; // Solid things close by, looked up now and then.
     float looked=0;
-    V3 load{},loadVelocity{}; // What fell out of their hands, once it has.
-    float loadYaw=0;
+    Frame load{};   // What fell out of their hands: an umbrella, a crate, linen or a case.
+    V3 loadVelocity{};
+    float settled=-1; // How far it has come to lie, from 0 to 1. Less than 0 while they hold it.
     bool standing() const {return !body.off();}
     Rider::Pose pose(float ahead=0) const; // Falling, lying or getting up, so many seconds after the last step.
 };
