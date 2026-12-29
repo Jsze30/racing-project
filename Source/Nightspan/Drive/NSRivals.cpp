@@ -159,7 +159,7 @@ struct Groove {
             if (i>0) l[i-1][1]=(h[i-1][1]-(i>1 ? l[i-2][2]*l[i-2][0]*l[i-2][1] : 0.))/l[i-1][0];
             l[i][0]=h[i][0]+hold-(i>0 ? l[i-1][1]*l[i-1][1]*l[i-1][0] : 0.)-(i>1 ? l[i-2][2]*l[i-2][2]*l[i-2][0] : 0.);
         }
-        for (int turn=0;turn<60;++turn) {
+        for (int turn=0;turn<25;++turn) {
             for (int i=0;i<count;++i) x[i]=g[i]+hold*(z[i]-u[i])-(i>0 ? l[i-1][1]*x[i-1] : 0.)-(i>1 ? l[i-2][2]*x[i-2] : 0.);
             for (int i=count-1;i>=0;--i) x[i]=x[i]/l[i][0]-(i+1<count ? l[i][1]*x[i+1] : 0.)-(i+2<count ? l[i][2]*x[i+2] : 0.);
             for (int i=0;i<count;++i) {
@@ -494,10 +494,10 @@ struct Trial {
         // The best steady turn over the way of the wheel. Past it the front tires only scrub.
         for (std::size_t i=1;i<corner.size() && float(i)*Every<=top;++i) {
             const float speed=float(i)*Every;
-            for (float steer:{.6f,.7f,.8f,.9f,1.f}) {
+            for (float steer:{.7f,.85f,1.f}) {
                 Vehicle v=rolling(speed);
                 float turned=0,tail=0;
-                const int settle=s.bike ? 130 : 70,held=60;
+                const int settle=s.bike ? 130 : 60,held=40;
                 for (int n=0;n<settle+held;++n) {
                     const float way=heading(v.velocity.xy()),now=step(v,steer,sat(.25f+.6f*(speed-len(v.velocity.xy()))),0);
                     tail=std::max(tail,std::abs(v.tail()));
@@ -1759,7 +1759,7 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
     const auto time=[&](const Groove& groove) {return lapSeconds(course,groove,s,rules,rain ? 1.f : 0.f,Race::Perfect,0,nullptr,false,&speeds,&shares);};
     Groove next=e.groove;
     float best=time(next);
-    for (int round=0;round<8;++round) {
+    for (int round=0;round<6;++round) {
         next.hone(speeds,shares);
         if (const float now=time(next);now<best) {best=now;e.groove=next;}
         else {
