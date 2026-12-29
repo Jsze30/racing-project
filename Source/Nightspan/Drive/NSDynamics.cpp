@@ -485,11 +485,17 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
         const bool ground = std::abs(height - city.landHeight(spot)) < .3f;
         const bool walk = h.valid() && std::abs(h.groundZ - v.p.z) < 1.f && h.distance <= city.roads[h.road].edgeRadius();
         const bool lawn = ground && !walk && (zone == Zone::Skyport ? airfieldGrass(city, spot) : westside::lawn(spot));
-        // Where the curb is lowered for a driveway or a crossing, the way over the walk is paved for cars.
-        // The strip between the walk and the first wall counts as well, or a car would just drive there.
-        const bool curbed = h.valid() && std::abs(h.groundZ - v.p.z) < 1.f && city.roads[h.road].edgeRadius() > h.halfWidth
-                         && h.distance <= city.roads[h.road].edgeRadius() + 1.85f;
-        const float raised = lawn ? float(zone != Zone::Skyport) : curbed ? smooth(.04f, .10f, height - h.groundZ) : 0.f;
+        // Where the curb is lowered, the way over the walk is paved for cars. The strip between the walk and the first wall
+        // counts as well, or a car would just drive there.
+        const Road* street = h.valid() && std::abs(h.groundZ - v.p.z) < 1.f ? &city.roads[h.road] : nullptr;
+        float raised = lawn ? float(zone != Zone::Skyport) : 0.f;
+        if (!lawn && street && street->edgeRadius() > h.halfWidth && h.distance <= street->edgeRadius() + 1.85f) {
+            raised = smooth(.04f, .10f, height - h.groundZ);
+            // Whoever turns into a driveway crosses the walk for free. Along the walk it is no relief.
+            const float across = std::abs(cross(unit(h.tangent.xy()), unit(v.velocity.xy(), forward)));
+            if (raised > 0.f && across > .35f) for (const Road::Driveway& way : street->driveways)
+                if (way.side * h.offset > 0.f && std::abs(h.s - way.s) < .5f * way.width + 1.2f) raised *= 1.f - smooth(.35f, .6f, across);
+        }
         w.rough = lawn || (ground && walk) || raised > .5f;
         if (lawn) softGround(patch, speedway::TurfGrip, wet, v.speed());
         if (raised > 0.f) bumpyGround(patch, raised, len(v.velocity.xy()));
