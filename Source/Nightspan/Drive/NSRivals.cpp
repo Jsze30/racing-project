@@ -1665,7 +1665,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
     // snapping sideways if another driver has already entered our lane.
     const float next=rival.offset+lean*speed*dt;
     const float offset=clamp(next,std::min(touchLeft,rival.offset),std::max(touchRight,rival.offset));
-    const float advance=speed*dt/std::max(.25f,len(chord)/s.wheelbase);
+    // Whoever crosses against the drift of the line gets further along the course at the same speed, and whoever crosses with it less far.
+    const float run=std::max(.25f,len(chord)/s.wheelbase),drift=cross(unit(axis.tangent.xy()),unit(chord));
+    const float advance=(speed*dt-drift*(offset-rival.offset))/run;
     decision.speed=speed;
     decision.offset=offset+kept*(groove.offset(distance+advance)-lineHere);
     decision.station=advance;
