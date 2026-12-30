@@ -321,7 +321,7 @@ class StreamedScene final : public Scene {
         uint32 color=0;
         bool ready=false; // Until its first look is done nobody sees it.
         bool full=false; // Holds buffers.
-        bool braking=false,thin=false;
+        bool braking=false,thin=false,burnt=false;
         float signal=0,spread=0;
         uint32 revision=0;
         uint32 bent=0; // Which hit the body shows, or will once that is done.
@@ -346,6 +346,7 @@ class StreamedScene final : public Scene {
     };
     std::array<StreetCar,Traffic::Capacity+4> passing{}; // Some more for those the lens is inside of.
     bool passingReady=true; // Every street car shows what it should.
+    bool passingDressed=true; // Every one that is close has a body to go with its lights.
     std::map<std::pair<int,bool>,PackedMesh> streetTires; // By body and whether it is flat. All cars of one kind share them.
     // One set of rigid parts per flight and airship. The next detail level bakes while the last one stays up.
     struct PlaneComponents {
@@ -1552,17 +1553,17 @@ class StreamedScene final : public Scene {
             } else passingReady &= !fades;
             std::array<Frame,4> axles;
             if (rolling || struck) axles = trafficWheelFrames(car,frame);
+            const bool burnt = car.damage.exploded();
             for (int k=0; k<4; ++k) {
                 const bool flat = car.flatAtMount(k);
                 const int part = Damage::Corner+TrafficCar::corner(k);
                 const bool off = car.damage.detached(part), show = off ? car.damage.lying(part) : rolling;
-                const bool burnt = car.damage.exploded();
                 auto*& tire = slot.tires[k];
                 if (show && !tire) {
                     tire = upload->createBackdrop(high);
                     tire->SetRenderCustomDepth(true);
                 }
-                if (show && (fresh || slot.shown[k] != show || slot.flat[k] != flat || (struck && burnt))) {
+                if (show && (fresh || slot.shown[k] != show || slot.flat[k] != flat || slot.burnt != burnt)) {
                     PackedMesh& shared = streetTires[{car.body(),flat}];
                     if (!shared) shared = pack({&trafficWheel(car,flat),1});
                     if (burnt) {
@@ -1577,6 +1578,7 @@ class StreamedScene final : public Scene {
                 if (show) upload->place(tire,off ? car.damage.panel(car.chassis(),part) : axles[k],fresh);
                 if (tire) tire->SetVisibility(show);
             }
+            slot.burnt = burnt;
             slot.revision = car.damage.revision;
             slot.braking = car.braking;
             slot.signal = signal;
@@ -1587,6 +1589,7 @@ class StreamedScene final : public Scene {
             }
             fadeClose(slot,frame,{2*car.halfLength(),2*car.halfWidth(),car.height()},eye.origin);
         }
+        passingDressed = std::ranges::none_of(order,[&](const auto& item) { return item.first < 160 && !(slots[item.second] && slots[item.second]->ready); });
         // Whoever is gone gives its buffers back, a few at a time.
         int freed = 0;
         for (auto& slot : passing) if (!slot.id && slot.full && freed++ < Share) {
@@ -1925,7 +1928,7 @@ public:
         // Fresh dents may take a few pictures to show. Only another boat is worth waiting for.
         const bool craftReady = game.showPlane() ? (game.planeMenu() && rehearsed) || (playerPlane.detail>=0 && playerPlane.next<0) :
             game.showBoat() ? (game.craftMenu()==Mode::Boat && rehearsed) || (playerBoat.ready && (!playerBoat.waiting || playerBoat.baking==playerBoat.mounted)) : planesReady;
-        rehearsed = warmed && gridReady && craftReady && walkers[0] && (rehearsed || lit) ? std::min(rehearsed + 1,3) : 0;
+        rehearsed = warmed && gridReady && craftReady && walkers[0] && (rehearsed || (lit && passingDressed)) ? std::min(rehearsed + 1,3) : 0;
     }
 
     std::span<const Lamp> vehicleLights() const override { return motion.lights; }
