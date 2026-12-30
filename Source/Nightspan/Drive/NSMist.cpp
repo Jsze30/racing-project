@@ -320,10 +320,10 @@ Throw thrown(const Damage::Burst& b, V3 from, V3 velocity, float age, float boun
 // What every crash leaves behind, whoever had it. All of it follows from the burst and its age.
 // Steam and whatever drags along the road stay with the car.
 void crashDebris(Geo g, const City& city, const Spec& s, const Damage& damage, const Frame& body, V3 motion, RGB paint,
-                 const Frame& eye, double time, bool high, float daylight) {
+                 const Frame& eye, double time, bool high, float daylight, bool bodyVisible) {
     const float speed = len(motion), away = len(body.origin-eye.origin);
     const float grind = smooth(3.f,18.f,speed)*smooth(70.f,40.f,away);
-    if (grind > 0) for (int part = Damage::Nose; part < Damage::Parts; ++part) {
+    if (bodyVisible && grind > 0) for (int part = Damage::Nose; part < Damage::Parts; ++part) {
         // A bumper on its last clips, or the bare disc where a wheel was.
         const bool wheel = part >= Damage::Corner;
         const float hang = damage.loose[part].hang;
@@ -353,7 +353,7 @@ void crashDebris(Geo g, const City& city, const Spec& s, const Damage& damage, c
             if (distance > 90.f) continue;
         }
         const float force = smooth(2.8f,22.f,b.force);
-        if (b.radiator && speed < 24.f)
+        if (bodyVisible && b.radiator && speed < 24.f)
             steamColumn(g,body.point({.5f*s.length-.55f,0,.86f*s.head.z+.10f}),eye.origin,time*17+b.seed%97,.20f,2.3f,high ? 9 : 5,
                         .26f*smooth(.1f,1.2f,b.age)*smooth(24.f,9.f,b.age)*smooth(24.f,6.f,speed)*force,daylight);
         const V3 out{b.out,0}, along = cross(Up,out);

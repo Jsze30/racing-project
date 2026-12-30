@@ -537,7 +537,8 @@ void exhaust(Geo body,const Vehicle& v,double time);
 void nitroStream(Mesh& out,const Frame& pipe,V2 bore,const Frame& eye,float heat,double time);
 void nitroJet(Tile& out,const Vehicle& v,const Frame& eye,double time);
 void fireball(Geo g,const Damage::Burst& b,const Frame& eye,bool high,float daylight,float scale,float distance);
-void crashDebris(Geo g,const City& city,const Spec& s,const Damage& damage,const Frame& body,V3 motion,RGB paint,const Frame& eye,double time,bool high,float daylight);
+void crashDebris(Geo g,const City& city,const Spec& s,const Damage& damage,const Frame& body,V3 motion,RGB paint,
+                 const Frame& eye,double time,bool high,float daylight,bool bodyVisible=true);
 void wisp(Geo g,V3 center,V3 across,V3 rise,RGB color,float energy,Surface surface=Surface::Spill);
 // One soft puff with its three half axes, turned to the eye if there is one.
 void vapor(Geo g,const Frame& eye,V3 center,V3 span,V3 trail,V3 lift,RGB color,float energy,Surface surface=Surface::Spill);

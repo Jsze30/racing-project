@@ -568,9 +568,11 @@ void movingScene(Tile& out, Mesh& hardware, const City& city, const Sea& sea, co
         }
     }
     if (!plane) roadMist(out.mesh,city,player,time,detail,cockpit ? nullptr : &eye,daylight);
-    // Loose debris can be in view even when its car is out of the picture.
-    for (const TrafficCar& car : traffic.cars) if (car.damage.live())
-        crashDebris({out.mesh},city,car.chassis(),car.damage,trafficFrame(city,car),car.velocity,car.color,eye,time,detail == 0,daylight);
+    // Loose debris can be in view even when its car is out of the picture. Only the body can steam or scrape.
+    for (const TrafficCar& car : traffic.cars) if (car.damage.live()) {
+        const bool drawn = std::ranges::any_of(cars,[&](const auto& entry) { return entry.first == &car; });
+        crashDebris({out.mesh},city,car.chassis(),car.damage,trafficFrame(city,car),car.velocity,car.color,eye,time,detail == 0,daylight,drawn);
+    }
     trafficEffects(out,city,player,time,detail,eye,cars,wet,daylight);
 }
 
