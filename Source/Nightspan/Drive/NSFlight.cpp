@@ -825,21 +825,19 @@ static bool landTrack(Vehicle& v,const ParkTrack& track,int i,V3 floor,V3 last,V
     const Frame on=track.at(s,side);
     // find clamps to the end station. Once past the lip, stay in flight.
     const float along=s+dot(local-on.origin,on.x),gap=dot(local-on.origin,on.z);
-    if (along<0 || along>track.length() || dot(v.body().z,on.z)<.5f || gap>half) return false;
+    if (along<0 || along>track.length() || dot(v.body().z,on.z)<.5f) return false;
     // A wheel can start exactly on the surface when it unloads. Only catch it if the gap closes.
     float prior=s,across=side;
     const Frame before=track.find(last,prior,across,reach) ? track.at(prior,across) : on;
     const float was=dot(last-before.origin,before.z);
     if (was<-.002f || gap>=was) return false;
     if (gap>0) {
-        // Leave a landing within one step to the midpoint. On a steep approach the leading axle can
-        // reach the riding face while the midpoint is still well above it.
-        if (gap<=was-gap) return false;
+        // Catch the leading tire on the step when its tread meets the ramp. On a steep bank
+        // even one more step can put the hub through the surface before the midpoint lands.
         const Frame body=v.body();
         Frame past=body;
         turnBody(past,-spinOf(v)*FixedDt);
-        const bool forward=dot(body.x,v.velocity+Up*v.heaveRate)>0;
-        const V3 axle{forward ? half : -half,0,forward ? car.frontRadius : car.rearRadius};
+        const float leading=dot(body.x,v.velocity+Up*v.heaveRate)>0 ? half : -half;
         const auto clearance=[&](V3 p,float missing) {
             float station=s,y=side;
             if (!track.find(p,station,y,reach)) return missing;
@@ -847,10 +845,10 @@ static bool landTrack(Vehicle& v,const ParkTrack& track,int i,V3 floor,V3 last,V
             const float x=station+dot(p-section.origin,section.x);
             return x<0 || x>track.length() ? missing : dot(p-section.origin,section.z);
         };
-        if (clearance(local+body.vector(axle),1)>0 || clearance(last+past.vector(axle),-1)<=0) return false;
+        if (clearance(local+body.x*leading,1)>0 || clearance(last+past.x*leading,-1)<=0) return false;
     }
-    // While the midpoint is still clear, the leading axle sets the slope used on the next riding step.
-    settle(v,i,s,side,on,floor,gap>0 ? &track : nullptr);
+    // Use the same slope between axles as the first riding step, even if the midpoint touched first.
+    settle(v,i,s,side,on,floor,&track);
     v.trackGap=std::max(gap,0.f);
     v.p+=on.z*v.trackGap;
     return true;
