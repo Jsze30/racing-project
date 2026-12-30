@@ -1440,7 +1440,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
                 mine+=ours*Beat;
                 his+=theirs*Beat;
             }
-            return (mine>=home || mine-his>clear*theirs) && time>=Shown && room>Room*theirs;
+            return mine-his>(mine>=home ? 0.f : clear*theirs) && time>=Shown && room>Room*theirs;
         };
         // The seconds until their bumper is at ours, and until they are past, if that is before the next bend. Whose nitro burns has it all the way.
         const auto comes=[&](const Prey& seen) {
@@ -1492,9 +1492,9 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
                     break;
                 }
                 if (rival.attack==Attack::Pass) {
-                    // With the bottle until we are past, or would not be before they brake. Then we still keep out of their lane: over once we have turned in,
-                    // or are able to stay behind them. Somebody who goes back in front of them sooner has them in the boot at the brakes, however far ahead.
-                    running=!hit && seen.gap>-1.1f*seen.halves && (seen.gap<=seen.halves || clears(seen,rival.way,1e6f,Clear-Slack));
+                    // With the bottle all the way, or until we would not be clear when they brake. We keep out of their lane until we have turned in, are far ahead
+                    // or able to stay behind them. Somebody who goes back in front of them sooner has them in the boot at the brakes.
+                    running=!hit && (seen.gap<=seen.halves || clears(seen,rival.way,1e6f,Clear-Slack));
                     if (until<.5f || rival.level>0) rival.level+=dt; // Near the brakes, or on them.
                     if ((rival.level>0 && (turning || until>1.f)) || bumper>38.f || (!running && seen.gap>seen.halves && v*v<=seen.along*seen.along+2.f*firm*std::max(0.f,bumper-.5f))) leave();
                     break;
