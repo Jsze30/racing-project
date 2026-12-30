@@ -1069,7 +1069,13 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
     const float care=cares[level],headway=lerp(.16f,.08f,craft(game.race)); // Seconds behind another opponent or the player.
     const Hand& hand=hands[level];
     const bool diving=onInside(rival); // Then the groove is the line for the inside, and they drive it whoever is near.
-    const float alone=stretched*commitment(rival,course)*(1.f-hand.apex),line=diving ? stretched : alone*solitude(game,course,groove,rival,hazards,playerAxis,playerAt);
+    // Beside whoever we go past, and in front of them until we turn in, our lane follows the road. The line would take us across in front of them.
+    const auto reached=[&] {
+        const float ahead=(rival.target==Race::Rival::Player ? playerAt : game.race.rivals[std::size_t(rival.target)].progress.distance)-distance;
+        return (course.circuit ? std::remainder(ahead,course.length()) : ahead)<s.length;
+    };
+    const bool holds=rival.attack==Race::Rival::Attack::Pass && reached();
+    const float alone=stretched*commitment(rival,course)*(1.f-hand.apex),line=diving ? stretched : holds ? 0.f : alone*solitude(game,course,groove,rival,hazards,playerAxis,playerAt);
     const float talent=nerve(form(rival,course)),lifted=1.f-std::min(.4f,lifts[level]*wary),skill=talent*lifted;
     const float lineHere=groove.offset(distance);
     const auto shift=[&](float gap) {return line*(groove.offset(distance+gap)-lineHere);};
@@ -1334,13 +1340,16 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
     };
     if (able) {
         // Seconds until somebody has to brake for a bend, or is home.
-        float until=(course.length()*float(course.laps)-distance)/std::max(5.f,v),slowest=.9f*v;
+        float until=(course.length()*float(course.laps)-distance)/std::max(5.f,v),slowest=.9f*v,fastest=0;
+        bool turning=false; // Whether we have turned in there.
         for (int i=0;i<Farthest && float(i)*groove.step<3.5f*v;++i) {
             const auto& point=groove.points[groove.index(cellHere+i)];
             if (point.pace>slowest+1.f && slowest<.9f*v) break; // Out of the bend again.
-            if (point.pace<=0 || point.pace>slowest) continue;
+            fastest=std::max(fastest,point.pace);
+            if (point.pace<=0 || point.pace>slowest || point.pace>fastest-1.f) continue; // With the bottle we are faster than that out of a bend too, and nobody brakes there.
             slowest=point.pace;
             until=(float(i)*groove.step-(v*v-slowest*slowest)/(2.f*racing))/std::max(5.f,v);
+            turning=now.bend*std::copysign(1.f,point.bend)*now.pace*now.pace>.5f*std::abs(point.bend)*slowest*slowest;
         }
         // The next slow bend with room on the inside, all in metres from here.
         struct {float from=1e6f,in=1e6f,apex=1e6f,out=1e6f;const Groove::Dive* dive=nullptr;} door;
@@ -1463,8 +1472,12 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
                         rival.level+std::max(0.f,door.in-seen.gap)/std::max(5.f,seen.along)<Beside-dt) leave();
                     break;
                 }
-                if (rival.attack==Attack::Pass) { // Over once we are clear of them, or would not be past before they brake.
-                    if (seen.gap<-1.1f*seen.halves || bumper>38.f || hit || (seen.gap>seen.halves && !clears(seen,rival.way,1e6f,-seen.halves-Slack))) leave();
+                if (rival.attack==Attack::Pass) {
+                    // With the bottle until we are past, or would not be before they brake. Then we still keep out of their lane: over once we have turned in,
+                    // or are able to stay behind them. Somebody who goes back in front of them sooner has them in the boot at the brakes, however far ahead.
+                    running=!hit && seen.gap>-1.1f*seen.halves && (seen.gap<=seen.halves || clears(seen,rival.way,1e6f,-seen.halves-Slack));
+                    if (until<.5f || rival.level>0) rival.level+=dt; // Near the brakes, or on them.
+                    if ((rival.level>0 && (turning || until>1.f)) || bumper>38.f || (!running && seen.gap>seen.halves && v*v<=seen.along*seen.along+2.f*firm*std::max(0.f,bumper-.5f))) leave();
                     break;
                 }
                 // Over once they are beside us, give it up or have gone to the other side. We move over once, not twice.
@@ -1481,7 +1494,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             if (level>=Dives && door.from<=0 && door.in>seen.gap && seen.gap>1.f && bumper<30.f && bumper<nearest && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) &&
                 (door.dive->way>0 ? highest-seen.place : seen.place-lowest)>seen.widths+Apart && door.dive->cost<Costs) if (const float room=others(who).ahead-seen.gap; reaches(seen,room,false) || (rival.car.nitro>std::max(NitroMinimum,bottle) && reaches(seen,room,true))) {go(Attack::Dive);inward=door.dive->way;}
             // Behind them on a road that is long enough: out of their lane and past with the bottle, before anybody has to brake. Not yet at friends either.
-            if (level>=Passes && !closed && rival.attack==Attack::None && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) && seen.gap>seen.halves && bumper<35.f && bumper<nearest && rival.car.nitro>std::max(NitroMinimum,bottle))
+            if (level>=Passes && !closed && rival.attack==Attack::None && until>Shown && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) && seen.gap>seen.halves && bumper<35.f && bumper<nearest && rival.car.nitro>std::max(NitroMinimum,bottle))
                 for (const float flank:{away>0 ? -1.f : 1.f,away>0 ? 1.f : -1.f}) if (rival.attack==Attack::None && clears(seen,flank,others(who).ahead-seen.gap,Clear)) {go(Attack::Pass);rival.way=flank;}
         }
     }
@@ -1489,7 +1502,6 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
     if (rival.attack!=Attack::None && !prey.car) leave();
     else if (rival.attack==Attack::None && rival.rest<=0) rival.target=Race::Rival::Nobody;
     const bool hunting=rival.attack!=Attack::None,runsUp=rival.attack==Attack::Pass;
-    flame|=runsUp;
     const Vehicle* met=nullptr; // Whose car consider() looks at.
     struct {float room=1e6f,aside=0,lead=0,heeled=1e6f;} pressing; // On the way out of somebody's lane to get past: metres to their bumper and to the side, their speed, and ours if we stayed.
     float wake=1e6f,crowd=1e6f; // Where the calm air is, across the road, and how fast whoever is too close to get in behind them drives.
@@ -1624,7 +1636,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         }
     };
     person(game.player,playerAt,playerAxis);
-    if (hunting && through && std::abs(prey.gap)<prey.halves+.5f) { // Room for them, all the way round the bend.
+    if (hunting && (through || runsUp) && std::abs(prey.gap)<prey.halves+.5f) { // Room for them, all the way round the bend.
         const float theirs=prey.place-shift(prey.gap);
         if (theirs>rival.offset) touchRight=rightEdge=std::min(rightEdge,theirs-prey.widths-.2f);
         else touchLeft=left=std::max(left,theirs+prey.widths+.2f);
@@ -1674,15 +1686,12 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         if (prey.gap>prey.halves && (from>to || (!through && (inward>0 ? prey.high-prey.place : prey.place-prey.low)<prey.widths+.1f))) leave();
         else goal=from<=to ? clamp(aim(theirs+inward*std::max(0.f,.6f*inward*prey.slide)),from,to) : inward>0 ? high : low;
     } else if (runsUp) {
-        // Out of their lane at once, or there is no going faster than they do. On the side where we are already, if there is room.
+        // Out of their lane at once, or there is no going faster than they do, and then not back towards them.
         const float from=std::max(left,low),to=std::min(rightEdge,high),theirs=rival.offset+across(prey),apart=prey.widths+Apart;
-        if (from>to) leave();
-        else {
-            goal=rival.way>0 ? std::max(home,theirs+apart) : std::min(home,theirs-apart);
-            goal=clamp(goal,from,to);
-            if (std::abs(theirs-rival.offset)<prey.widths+.1f && prey.gap>0) // Until then be able to stay behind them.
-                target=std::min(target,std::sqrt(prey.along*prey.along+2.f*firm*std::max(0.f,prey.gap-prey.halves-.5f)));
-        }
+        if (from<=to) goal=clamp(rival.way>0 ? std::max({home,rival.offset,theirs+apart}) : std::min({home,rival.offset,theirs-apart}),from,to);
+        else if (prey.gap>prey.halves) leave();
+        if (prey.gap>0 && (!running || std::abs(theirs-rival.offset)<prey.widths+.1f)) // Until then, and once we give it up, be able to stay behind them.
+            target=std::min(target,std::sqrt(prey.along*prey.along+2.f*firm*std::max(0.f,prey.gap-prey.halves-.5f)));
     } else if (hunting && rival.attack==Attack::Close) {
         // In front of them. Not if somebody else is there, or the road ends.
         const float theirs=rival.offset+across(prey),from=std::max(left,low),to=std::min(rightEdge,high);
