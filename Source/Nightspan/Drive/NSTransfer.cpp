@@ -98,7 +98,9 @@ void transferBed(Geo g,V3 a,V3 b,int detail) {
     for (float side:{-1.f,1.f}) {
         const Mat paint=a.x>=158 && a.x<170 ? tideLight : chalk;
         strip(i*side,j*side,(i+.17f)*side,(j+.17f)*side,paint);
-        strip((i+.17f)*side,(j+.17f)*side,w*side,h*side,shoulder);
+        // No rail stands on the way out across the quay.
+        const float rail=a.x<1001 ? 0 : railDepth;
+        strip((i+.17f)*side,(j+.17f)*side,(w+rail)*side,(h+rail)*side,shoulder);
     }
 }
 
@@ -134,20 +136,12 @@ void transferWarnings(Geo g,V3 a,V3 b) {
 }
 
 // The far bank retains its straight two-way exit onto Tidemark Drive.
-void transferExit(Geo g,float from,float to,int detail) {
-    constexpr float z=Shelf+.007f;
-    constexpr float edge=3.1f-railDepth-.54f;
-    auto band=[&](float lo,float hi,Mat m) {
-        if (lo>hi) std::swap(lo,hi);
-        g.quad({from,lo,z},{to,lo,z},{to,hi,z},{from,hi,z},m,
-               {(to-from)*.25f,(hi-lo)*.25f},{from*.25f,lo*.25f});
-    };
-    band(-edge,edge,apron);
-    for (float side:{-1.f,1.f}) {
-        band(side*edge,side*(edge+.17f),chalk);
-        band(side*(edge+.17f),side*3.1f,shoulder);
-    }
-    if (detail<2) transferTurns(g.local({(from+to)*.5f,0,z+.012f}),.85f);
+void transferExit(Geo g,V3 a,V3 b,int detail) {
+    transferBed(g,a,b,detail);
+    if (detail==2) return;
+    const V3 along=unit(V3{b.x-a.x,0,b.z-a.z}),across{0,1,0};
+    const V3 middle{(a.x+b.x)*.5f,0,(a.z+b.z)*.5f+.012f};
+    transferTurns(g.local(Frame{middle,along,across,cross(along,across)}),.85f);
 }
 
 void transferRail(Geo g,V3 a,V3 b,float side,int detail) {
@@ -388,7 +382,8 @@ void bridgeApproach(Geo g,const City& city,const Jump& jump,V3 deck,float stripe
 void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     if (cell.y!=cellCoord(transfer.toe.y)) return;
     const float start=cell.x*CellSize-transfer.toe.x,end=start+CellSize;
-    constexpr float entry=-496,exit=1012;
+    constexpr float entry=-496;
+    const float exit=transfer.walk(city).x;
     if (end<=entry || start>=exit) return;
     Geo g{out.mesh,Frame{{transfer.toe.xy(),0}}};
     if (!out.mesh.layout) {
@@ -396,7 +391,7 @@ void transferGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
             const V3 deck=transferEdge(city,-492);
             bridgeApproach(g,city,transfer,deck,deck.y-railDepth-.54f,.17f,apron,chalk,shoulder,detail);
         }
-        if (start<=exit && exit<end) transferExit(g,1001,exit,detail);
+        if (start<=exit && exit<end) transferExit(g,transferEdge(city,1001),transferEdge(city,exit)+Up*.007f,detail);
     }
     // Each panel has one midpoint owner. Keep the exact same knots in
     // every tier, including the flush joins with the launch and quays.
