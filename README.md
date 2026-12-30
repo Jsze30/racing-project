@@ -109,12 +109,12 @@ On a narrow street, passing right beside a gate counts too.
 Mint arrows on the road mark your line.
 The top left corner shows the next turn or the next gate and how far away it is.
 The translucent course map turns with your vehicle and shows the way to the next gate in yellow, the gates behind you in mint and all eight rivals.
-Your place and time appear as soon as you cross the finish line.
+Your place and time appear as soon as you cross the finish line, then the game slows down.
 Shortcuts add no time, but you still have to pass the gates in order.
 Rivals start straight ahead in their own lane and move to the racing line once the field has stretched.
+Push a rival into a barrier and the car can scrape along it or wreck in a harder impact.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
 Recovering also clears the street cars that stand in your way.
-When you cross the line, the game slows down to show your place and time.
 The results show each rival's finish time followed by the gap to you in smaller text.
 A negative gap means they finished ahead of you and a positive gap means they finished behind.
 Press **Space** to go straight to the results and once more to race again.

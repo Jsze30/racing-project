@@ -101,31 +101,37 @@ At 80 mph a cone then costs a car about 2 mph, a sign 3 and a street lamp 8.
 At the default setting of 100, double the drive torque and vary braking assistance with speed.
 The car grip curve is tuned for game feel so drivers can take tight city turns and still adjust their line at highway speeds.
 Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor.
-In town let the car turn faster as it slows to about 30 mph, then let steering lock limit the turn at parking speeds.
+In town let the car turn faster as it slows to about 35 mph, then let steering lock limit the turn at parking speeds.
 For horizontal speed `v` in m/s and `u = v / 20.5`, use `max(.9, 4.7 × u / (1 + u⁴)^(1/4))` for the town factor.
 Blend it into the highway factor over the whole range from 0 to 85 m/s with weight `t² × (3 - 2t)`, where `t = clamp(v / 85, 0, 1)`.
 The highway factor is `3 × HighwayTurn × (1 + hypot(d, w)) / (1 + d)`, with `HighwayTurn = .8`.
 Here `d` is the car's own downforce as a fraction of its weight.
 For `w` use the Jesko Attack's wing loads of 1,000 kg at 275 km/h on 1,480 kg, increasing with speed squared up to 1,400 kg.
 This extra lateral grip lets cars steer at 200 mph.
+For tighter turns between 50 and 150 mph, multiply the blended factor by `1 + .36 × smooth(6, 33, v) × smooth(92, 60, v)`.
+The tires and the estimate of cornering speed use the same curve.
 With the handbrake fully on or in reverse keep the factor at least 2.4 so a car can turn around in town.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
 Give cars up to 42° of steering lock for parking and 34° at speed.
+When rolling forward off the gas, add up to 9° of lock and fade it out between 6 and 16 m/s.
 Set the turn radius from speed, tire grip and road bank, then steer the inside front wheel more than the outside one.
 At speed, let cars turn tighter on a bank when `bankedGrip` allows it.
 When tire grip limits the turn, full steering asks for 1.18 times the estimated sustainable curvature up to 14 m/s, toward 1.32 times at 27 m/s (60 mph) and back to 1.02 times from 45 m/s (100 mph) on.
 So on a fast road full steering is the tightest line, and too much speed is what spoils it.
 A tap makes a small correction and a held key brings the front tires up to peak grip.
 Under power, compensate for the load leaving the front axle when steering, while keeping the tires' straight-line grip unchanged.
+When the front tires run wide, keep limiting torque according to the turn requested so a drop in yaw rate cannot make the problem worse.
 As the driver lifts off the gas, increase lateral grip on both axles over .3 s and ease it back over .2 s on the gas.
-Bring that help in between 5 and 21 m/s, up to 13% through the middle speeds and down to 3% between 38 and 66 m/s.
+Add 30% through the middle speeds and taper to 19% between 44 and 86 m/s.
+To keep the rear planted as the weight moves forward, give the rear tires up to 14% more lateral grip between 15 and 33 m/s while preserving their longitudinal grip.
 Fade it out in a slide, in reverse, or as the brake pedal goes from half to full travel.
 When coasting around a bend, take up to 40% off engine braking and limit the speed lost to lateral tire scrub to .08 g at full assistance.
 Fade that out between 27 and 36 m/s, when the rear slides or as either pedal is pressed.
 When a car brakes in a turn, keep up to 85% of the front tires' grip for the turn that the driver asks for, less in a slide.
 Fade that out from 31 to 44.7 m/s (70 to 100 mph), and leave straight braking alone.
+When braking lightly into a turn, apply the extra braking assistance through the center of mass so it does not pull the front wheels out of the turn.
 Between 27 and 45 m/s reduce the steering demand under full braking to 70% as the front tires have less grip left to turn.
 Let the weight of a car follow the steering, at 2 per second into a bend and 0.7 per second out of it.
 Full steering thrown the other way while the car still leans hard takes up to 70% of the rear tires' grip for a moment, so the tail swings out about 20° unless the driver catches it.
