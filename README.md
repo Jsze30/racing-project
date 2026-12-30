@@ -463,7 +463,7 @@ If you roll over or get stuck, hold **Backspace** or **D-pad down** for a second
 
 ## Play together
 
-Each of you plays on your own Mac with the same version of The Racing Project.
+Use the same build of The Racing Project on every Mac.
 
 To open a room, press **N** on the road and choose **Host a game**.
 You get a code with six characters.
@@ -475,8 +475,9 @@ To join, press **N**, choose **Join a friend**, type or paste the code and choos
 You can type your name or room code without losing your Xbox or PlayStation button prompts.
 If macOS asks about devices on your local network, choose **Allow**.
 
-You all share one city, with the same time, weather, airport traffic, street traffic and people on the sidewalks.
-The host chooses how much traffic there is.
+You all share one city, with the same time, weather, airport traffic and people on the sidewalks.
+The host chooses the street traffic for free drive.
+Each race or Chase has its own street traffic, even if friends in free drive are on the same road.
 Everyone has their own color on the road, the mini-map and the atlas.
 An arrow in that color leads to each friend wherever they are and shows how far away they are.
 Press **F** to toggle **Friend arrows**.

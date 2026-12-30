@@ -19,8 +19,8 @@ float TrafficCar::laneOffset(const Road& street,float later) const {
 struct Racer {
     const Vehicle* car=nullptr;
     Hit road{};
-    const Sight* sight=nullptr; // A person, whose street is filled.
-    int room=0; // Cars still missing in it.
+    const Sight* sight=nullptr; // A person, even when driving in another event.
+    std::optional<int> room{}; // Cars still missing around this driver, only on their own street.
 };
 using Racers=std::span<const Racer>;
 
@@ -1135,7 +1135,7 @@ static bool prepareSpawn(const Traffic& traffic,Traffic::Density density,const C
         if (watched(racers,c.p)) return false;
         // A friend's street may be full, or this may be right behind them.
         for (const Racer& other:racers.subspan(1))
-            if (other.sight && Traffic::around(*other.car,c.p) && (other.room<=0 || len2(c.p-other.car->p)<240*240)) return false;
+            if (other.room && Traffic::around(*other.car,c.p) && (*other.room<=0 || len2(c.p-other.car->p)<240*240)) return false;
         d=c.p-player.p;
         float radius=len(d);
         float longitudinal=dot(dir(player.yaw),d.xy());
@@ -1200,7 +1200,7 @@ static bool prepareSpawn(const Traffic& traffic,Traffic::Density density,const C
 // Still of use to a friend.
 static bool needed(Racers racers,const TrafficCar& car) {
     return std::any_of(racers.begin()+1,racers.end(),[&](const Racer& r) {
-        return r.sight && Traffic::around(*r.car,car.p) && !receding(car.p-r.car->p,car.velocity-r.car->velocity,dir(r.car->yaw));
+        return r.room && Traffic::around(*r.car,car.p) && !receding(car.p-r.car->p,car.velocity-r.car->velocity,dir(r.car->yaw));
     });
 }
 
@@ -2095,14 +2095,16 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
     });
     Rng rng{seed};
     // The player, then the friends, then the computer drivers.
-    std::array<Racer,Room::Seats+Race::Field-1> field{{{&player,city.sample(player.p,player.road),&sight}}};
+    // A driver on another street is visible, but their empty traffic budget must not block spawns here.
+    const Sight blind{};
+    std::array<Racer,Room::Seats+Race::Field-1> field{{{&player,city.sample(player.p,player.road),filled ? &sight : &blind}}};
     std::array<Density,Room::Seats> levels{level};
     std::array<int,Room::Seats> caps{filled ? std::min(limit,Capacity) : 0};
     std::size_t entries=1;
     for (const Guest& g:guests) {
         levels[entries]=g.density;
         caps[entries]=std::min(g.limit,Capacity);
-        field[entries++]={g.car,city.sample(g.car->p,g.car->road),&g.sight};
+        field[entries++]={g.car,city.sample(g.car->p,g.car->road),g.limit>0 ? &g.sight : &blind};
     }
     const int people=int(entries);
     if (grid) for (std::size_t i=0;i<grid->opponents();++i) {
@@ -2120,14 +2122,13 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
         if (!(decide && (i==turn || cut)) && !(i && cut)) continue;
         const bool nearby=std::exchange(cut,false);
         if (caps[i]<=0) continue;
-        if (people>1) for (int k=0;k<people;++k)
+        if (people>1) for (int k=0;k<people;++k) if (caps[k]>0)
             field[k].room=caps[k]-int(std::count_if(cars.begin(),cars.end(),[&](const TrafficCar& c) {return Traffic::around(*field[k].car,c.p);}));
-        const Sight blind{};
         if (nearby && !i) field[0].sight=&blind;
         std::swap(field[0],field[i]);
         populate(*this,levels[i],city,racers,grid && grid->active ? grid : nullptr,race,caps[i],nearby || cars.empty(),rng,time);
         std::swap(field[0],field[i]);
-        field[0].sight=&sight;
+        if (nearby && !i) field[0].sight=&sight;
     }
     // At speed, check again after about 20 m of travel.
     if (decide) {

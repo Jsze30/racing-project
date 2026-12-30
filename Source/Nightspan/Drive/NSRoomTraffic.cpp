@@ -198,10 +198,18 @@ TrafficCar* find(Traffic& traffic,int id) {
     return it==traffic.cars.end() ? nullptr : &*it;
 }
 
+// A new view can arrive before the reliable word that a driver left an event.
+// Each end names the event it thinks the guest is in. Zero is free drive.
+std::uint8_t streetEvent(const Game& game,int seat) {
+    const Room& room=game.room;
+    if (room.guest()) return game.race.event;
+    return (room.event.racing>>seat)&1 ? room.event.id : 0;
+}
+
 // The setting that counts where this player is.
 Density densityFor(const Game& game,int seat) {
     const Room& room=game.room;
-    if (!((room.event.racing>>seat)&1)) return game.traffic.density;
+    if (!streetEvent(game,seat)) return game.traffic.density;
     const bool track=!room.event.tag && game.city->courses[room.plan.course].closed();
     return track ? Density::Off : Density(room.plan.traffic);
 }
@@ -235,6 +243,7 @@ void sendCars(Game& game,int seat) {
     Writer out(Kind::Traffic);
     out.put(room.time);
     out.put(to.round);
+    out.put(streetEvent(game,seat));
     const bool none=traffic.cars.empty();
     out.put(std::uint8_t(none));
     if (none) {
@@ -341,6 +350,7 @@ void sendDents(Game& game,int seat) {
     out.put(std::uint8_t(0));
     out.put(room.time);
     out.put(room.guest() ? room.street[0].round : to.round);
+    out.put(streetEvent(game,seat));
     const auto empty=out.bytes.size();
     for (const TrafficCar& c:game.traffic.cars) {
         if (room.guest() && c.link.driver!=room.self) continue;
@@ -373,6 +383,7 @@ void sendView(Game& game) {
     Writer out(Kind::Traffic);
     out.put(room.time);
     out.put(to.round);
+    out.put(streetEvent(game,0));
     write(out,traffic.sight.lens);
     write(out,traffic.sight.mirror);
     std::erase_if(to.told,[&](const Share::Told& told) {const TrafficCar* c=find(traffic,told.id); return !c || c->link.driver!=room.self;});
@@ -400,6 +411,7 @@ void hearStreet(Game& game,int seat,Reader& in) {
     Share& from=room.street[seat];
     const double stamp=in.get<double>();
     const std::uint8_t round=in.get<std::uint8_t>();
+    if (in.get<std::uint8_t>()!=streetEvent(game,seat)) return;
     if (!in.good || stamp>room.time+.5 || stamp<room.time-StreetAge) return;
     if (room.guest()) {
         if (round!=from.round) return; // From before this street was emptied.
@@ -442,6 +454,7 @@ void hearDents(Game& game,int seat,Reader& in) {
     if (room.guest() && seat!=0) return;
     const double stamp=in.get<double>();
     const std::uint8_t round=in.get<std::uint8_t>();
+    if (in.get<std::uint8_t>()!=streetEvent(game,seat)) return;
     if (!in.good || stamp>room.time+.5 || (room.guest() && round!=room.street[0].round)) return;
     while (in.good && !in.bytes.empty()) {
         TrafficCar state=read(in,*game.city);
@@ -489,8 +502,8 @@ void sendStreet(Game& game) {
 
 int Game::streetOf(int seat) const {
     if (!room.together() || room.guest()) return 0;
-    if (seat==room.self && race.active && !race.event) return 2;
-    return room.event.own && ((room.event.racing>>seat)&1);
+    if (seat==room.self && race.active && (!race.event || race.event!=room.event.id)) return 2;
+    return streetEvent(*this,seat)!=0;
 }
 
 bool Game::fillStreet(int which) {

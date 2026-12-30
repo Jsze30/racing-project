@@ -859,6 +859,7 @@ void dismiss(Game& game,std::string notice) {
     Race next=game.race.fresh();
     game.roomRegroup(next);
     game.race=std::move(next);
+    if (game.room.together()) game.clearStreet();
     if (game.player.model!=game.ownModel || game.player.damage.revision) game.swapVehicle(game.ownModel);
     const bool choosing=game.choosing();
     game.eventSelection=game.eventParent=-1;
@@ -989,6 +990,11 @@ void enter(Game& game,const Lineup& line) {
         room.event.lead=(room.event.racing>>line.lead)&1 ? line.lead : std::countr_zero(room.event.racing);
         handOver(game);
     } else {
+        if (!room.guest()) {
+            // The host can still be looking at the last race's results when friends start the next one.
+            if (game.myStreet==1) game.myStreet=2;
+            game.otherStreets[1]={};
+        }
         room.plan=line.plan;
         room.event={line.id,tag,false,std::uint8_t(tag ? line.plan.runners : 0),line.lead,line.go,
                     60.f*Race::minutes[line.plan.duration],line.people,line.driving,line.along};
@@ -996,7 +1002,6 @@ void enter(Game& game,const Lineup& line) {
         if (starts) room.call={};
         for (int seat=0;seat<Room::Seats;++seat) if ((line.people>>seat)&1) room.wishes[seat].reset();
         room.started=room.time;
-        room.event.own=late;
         if (late && !room.guest() && line.by!=room.self) room.street[line.by]={}; // They have had their own street until now.
         // The player may have left what they had asked friends to.
         const bool here=late ? alone(old) && std::abs(room.time-line.go-old.elapsed)<1

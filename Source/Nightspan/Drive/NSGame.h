@@ -298,7 +298,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=22; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=23; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -358,7 +358,6 @@ struct Room {
         std::array<float,Seats> times{}; // Of those across the line.
         double home=0; // When the last one was.
         int by=-1; // Organizer of an invited start until GO.
-        bool own=false; // Began as somebody's own race, with street cars of its own.
         std::uint8_t caught=0; // Of the runners.
         std::uint8_t atLarge()const {return racing&runners&~caught;}
         std::uint8_t hunters()const {return racing&~runners;}
@@ -937,7 +936,7 @@ struct Game {
     Spawn lastRoad{};
     float bearing=0; // The way the player was last driving, which a spin or a crash doesn't change.
     Traffic traffic{};
-    // For the host of a room: on the open road, in an event that began as somebody's own race, and in the player's own race.
+    // The host keeps separate traffic for free drive, the shared event and the host's solo race.
     // Each has street cars of its own, so nobody sees any come or go when a friend joins. The player's is in traffic.
     std::array<Traffic,3> otherStreets{};
     int myStreet=0;

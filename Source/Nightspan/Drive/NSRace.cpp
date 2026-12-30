@@ -783,8 +783,8 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     selection=0;
     pauseSelection=-1;
     noticeTime=0;
-    // A hunter who comes from where they are sees no cut.
-    if (!race.event || !race.tag() || box.road>=0 || streetOf(room.self)!=myStreet) clearStreet(late);
+    // Even a hunter starting in place switches to the event's traffic.
+    clearStreet(late);
     tireTrails={};
     const int id=race.course;
     const Model model=race.choice;

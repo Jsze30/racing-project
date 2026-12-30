@@ -280,8 +280,10 @@ The event becomes shared when the first friend joins.
 From then on even the cars out and keep no records.
 On a crest press a motorcycle among them down as the air presses the cars, or it takes off at their speed.
 Among motorcycles alone hold the rear tire exactly at its limit, or the strongest engine swings the tail round in every bend.
-The street around the friends who are not in it goes on beside it, and the race keeps its own street cars for as long as anybody is in it.
-So nobody sees one turn up or vanish when somebody joins or leaves.
+Keep the street cars for free drive, the shared event and the host's solo race separate, even where the same roads overlap.
+Leave each group's cars in place when another driver joins or leaves.
+Identify the event in street car updates, views and damage so a late packet cannot put a car in a different event.
+When friends start another event while the host is still on the results screen, keep the old cars only with those results.
 When a friend replaces a computer racer, pick the last one on the grid before GO or the last one behind the player on the road.
 Show an invitation only to the friends who are asked, with who asks and what for.
 Never pull anybody into an event who hasn't accepted.
