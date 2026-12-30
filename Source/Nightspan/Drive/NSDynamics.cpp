@@ -1758,6 +1758,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         patches[i].grip *= i < 2 ? steering * nose : steering;
         totalLoad += load;
     }
+    // On the brakes the front tires hold a little more along the road at speed, until the tail swings out.
+    const float braced = s.bike ? 1.f : 1.f + .12f * smooth(27.f, 45.f, speed) * gripping * smooth(0.f, .15f, v.brakeDemand) * smooth(.10f, .03f, std::abs(tail));
     // At the limit a little rear cornering reserve keeps the car stable.
     // Use the loaded axles so weight transfer and different front/rear tires
     // change how hard the front can pull without swinging the tail out.
@@ -1896,7 +1898,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
             if (!spinDown) brake *= 1.f - lineLock;
             stretch = lerp(aspect, std::min(aspect, tread / steering), lineLock + .4f * chirp);
         }
-        if (front) stretch /= nose; // That is for the turn alone.
+        if (front) stretch *= braced / nose; // The nose is for the turn alone.
         if (rearBrake) {
             // The lever keeps the rear locked for as long as it is held. Broadside and backwards the tires scrub off much more.
             stretch = lerp(.5f, 1.2f, smooth(1.3f, 1.7f, std::abs(tail))) * pedal / steering;
