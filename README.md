@@ -110,7 +110,7 @@ On a narrow street, passing right beside a gate counts too.
 Mint arrows on the road mark your line.
 The top left corner shows the next turn or the next gate and how far away it is.
 The translucent course map turns with your vehicle and shows the way to the next gate in yellow, the gates behind you in mint and all eight rivals.
-Your place and time appear as soon as you cross the finish line, then the game slows down.
+Your place slides in from the left as soon as you cross the finish line, followed by your final time.
 Shortcuts add no time, but you still have to pass the gates in order.
 Rivals start straight ahead in their own lane and move to the racing line once the field has stretched.
 Push a rival into a barrier and the car can scrape along it or wreck in a harder impact.

@@ -444,8 +444,7 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     // After a catch the view belongs to the two vehicles until time runs almost as usual again.
     const float seen=t-(race.tagged ? .85f : 0.f);
     const auto away=[&](float start) {
-        if (!race.tag()) return 0.f; // Show the place and time on the first frame across the line.
-        const float rest=1-sat((seen-start)/.55f);
+        const float rest=1-sat((seen-(race.tag() ? start : 0.f))/.55f);
         return rest*rest*rest*rest;
     };
     const RGB ground=race.won() ? RaceYellow : RaceInk, ink=race.won() ? RaceInk : RaceWhite;
@@ -455,12 +454,13 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     const float from=head.x+22, end=.485f*64*float(time.size());
     // Only words reach below the line.
     const float size=fitWidth(result,race.tag() ? 168 : 210,c.width-from-end-100), drop=(race.tag() ? .21f : .27f)*size;
-    const V2 wide{std::max(.64f*c.width,from+advance(result,size,Typeface::Display)+end+70),150}, narrow{head.x+RaceWidth+10,ResultHead};
+    const float placeEnd=from+advance(result,size,Typeface::Display);
+    const V2 wide{std::max(.64f*c.width,placeEnd+end+70),150}, narrow{head.x+RaceWidth+10,ResultHead};
     const V2 extent=lerp(wide,narrow,fold);
     const float top=lerp((race.tagged ? .16f : .3f)*c.height,head.y,fold), low=top+extent.y;
-    const float left=-(wide.x+wide.y)*away(.05f);
+    const float sweep=away(.05f), left=-(wide.x+(race.tag() ? wide.y : 0.f))*sweep;
 
-    c.rect({},{c.width,c.height},0x000000,.32f*(1-away(.05f))*(1-fold));
+    c.rect({},{c.width,c.height},0x000000,.32f*(1-sweep)*(1-fold));
     // A gap that says more than the time follows on a step of its own.
     const float other=nearestFinish(race),gap=std::abs(other-race.player.finish);
     if (!race.tag() && !race.solo() && other>0 && gap<CloseFinish) {
@@ -478,8 +478,12 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     plate(c,{left-extent.y,top},extent+V2{extent.y,0},ground);
     const float large=1-small, middle=top+.5f*extent.y;
     if (large>0) {
-        label(c,{left+from-240*away(.16f),middle+drop},result,size,ink,Align::Left,large,Typeface::Display);
-        figures(c,{left+extent.x-34,middle+17},time,64,ink,large);
+        // Start the place at the screen edge on crossing. Reveal the final time as the plate clears it.
+        const float shift=race.tag() ? left-240*away(.16f) : -placeEnd*sweep;
+        const float clockRight=left+extent.x-34;
+        const float clockAlpha=race.tag() ? 1.f : smooth(0,36,clockRight-end-(placeEnd+shift));
+        label(c,{from+shift,middle+drop},result,size,ink,Align::Left,large,Typeface::Display);
+        figures(c,{clockRight,middle+17},time,64,ink,large*clockAlpha);
     }
     if (small<=0) return low;
     // A Chase in a room has no computer driver, so it has no level.
