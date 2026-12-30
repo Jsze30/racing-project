@@ -2318,11 +2318,11 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
 // The line for whoever passes on the inside of a slow bend: a car's width inside the usual one until everybody turns in, then to the same middle of the bend, and out of it
 // with the whole road. Everywhere else it is the usual one.
 const Groove& insideFor(const Course& course,const Spec& s,const Handling& rules,float wet,const Groove& usual) {
-    struct Entry {std::vector<Groove::Point> usual;Groove line;};
+    struct Entry {std::vector<Groove::Point> usual;Groove line;float wet=0;};
     thread_local Entry known;
     const auto same=[](const Groove::Point& a,const Groove::Point& b) {return a.offset==b.offset && a.pace==b.pace;};
-    if (known.line.source==usual.source && std::ranges::equal(known.usual,usual.points,same)) return known.line;
-    known={usual.points,usual};
+    if (known.line.source==usual.source && known.wet==wet && std::ranges::equal(known.usual,usual.points,same)) return known.line; // The usual line is one for all wet roads, this one is not.
+    known={usual.points,usual,wet};
     Groove& line=known.line;
     constexpr float Open=6.f,Least=1.6f; // Seconds before the bend that the inside is open, and how many it takes.
     const float apart=s.width+.3f;
@@ -2418,6 +2418,19 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     Controls controls;
     controls.steer=clamp(2.f*turn-.4f*car.yawRate,-1.f,1.f);
     const bool across=std::abs(turn)>.3f;
+    // Too fast for the bends in front of it, with nearly all of its brakes?
+    const Spec performance=game.race.performance();
+    const Handling& rules=game.race.event ? game.race.rules : game.handling;
+    const Groove& line=honedFor(course,performance,rules,game.race.wet,hands[std::size_t(std::max(0,game.race.skill))].line);
+    const Grip grip(performance,rules,game.weather.wet,1,0,1);
+    const float stops=.9f*grip.stopping(speed);
+    bool late=false;
+    int cell;
+    line.cell(rival.progress.distance,cell);
+    for (float left=speed*speed;left>0 && !late;left-=2.f*stops*line.step,++cell) {
+        const auto& point=line.points[line.index(cell)];
+        late=left*grip.busy(std::sqrt(left),point.bend,point.fall(point.offset),point.crest)>1.f;
+    }
     // With the nose against a wall, back away from it for a second.
     if (rival.stalled<0) rival.stalled=std::min(0.f,rival.stalled+dt);
     else rival.stalled=across && std::abs(speed)<.5f ? rival.stalled+dt : 0;
@@ -2431,7 +2444,7 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     } else if (across || std::abs(rival.offset)>axis.halfWidth) {
         if (std::abs(speed)<(across ? 4.f : 8.f)) controls.throttle=.6f; // Come round, and back to the road.
         else controls.brake=.7f;
-    } // Else lifting is enough, and leaves the tires for steering.
+    } else if (late) controls.brake=1; // Else lifting is enough, and leaves the tires for steering.
     integrateVehicle(car,controls,city,dt,game.weather.wet);
     constrainVehicle(car,city,from,dt,&game.traffic.broken);
     for (int i=0;i<3;++i) {
