@@ -164,11 +164,23 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float build = lerp(lerp(.16f, .30f, smooth(30.f, 70.f, speed)), .18f, highway);
         const float creep = car.bike ? lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed))
                                      : lerp(1.8f, .50f, highway);
-        const float nudge = easy < 1.f ? .5f * middle * easy : easy, now = std::abs(input.steer);
-        const float travel = now < nudge || steer == 0 ? quick : now < easy ? build / (easy - nudge) :
-                             now < 1.1f * full ? lerp(3.2f, .62f, highway) : creep;
-        const float next = approach(input.steer, steer, FixedDt * game.handling.gain(Handling::SteeringRow) / travel), stop = now < nudge ? nudge : easy;
-        input.steer = steer != 0 && now < stop && std::abs(next) > stop ? steer * stop : next;
+        float remaining = FixedDt * game.handling.gain(Handling::SteeringRow);
+        if (steer != 0) {
+            // Both thresholds move as the car slows. Spend the rest of this tick
+            // in the next range so a held key cannot get stuck following one.
+            const auto wind = [&](float limit, float travel) {
+                const float gap = limit - std::abs(input.steer);
+                if (gap <= 0 || remaining <= 0) return;
+                const float used = std::min(remaining, gap * travel);
+                input.steer = approach(input.steer, steer, used / travel);
+                remaining -= used;
+            };
+            const float nudge = easy < 1.f ? .5f * middle * easy : easy;
+            wind(nudge, quick);
+            if (easy > nudge) wind(easy, build / (easy - nudge));
+            wind(1.1f * full, lerp(3.2f, .62f, highway));
+        }
+        input.steer = approach(input.steer, steer, remaining / (steer == 0 ? quick : creep));
     }
     const float gas = sat(raw.throttle), brake = sat(raw.brake);
     if (raw.analog && (!raw.directional || raw.stick || raw.pad)) {

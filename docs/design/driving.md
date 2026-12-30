@@ -44,7 +44,8 @@ The table below lists the standard road controls.
 | Pause | Escape | Menu or right face |
 
 Combine aliases with OR per direction, subtract left from right and cancel opposing keys.
-Slew keyboard steering from center to lock in 26 ms in town, rising to 88 ms at highway speed.
+Give a tap a quick response, then build toward four fifths of the available grip and on to full steering if the key stays down.
+Carry any time left in the tick into the next range so a slowing car cannot trap a held key at the tap limit.
 Let go of it in 20 ms in town and 100 ms on the highway, and return through center before applying opposite lock.
 Ramp keyboard throttle and brake independently to full in 30 and 12 ms respectively and release both in 20 ms.
 Turn a phone's tilt into a turn rate that stays about the same at any speed, near 11°/s at 10° and 28°/s at 20°, up to what the tires hold.

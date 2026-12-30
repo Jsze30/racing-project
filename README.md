@@ -32,6 +32,7 @@ Close the map and follow the route to the old beacon.
 
 Slow down before a tight turn.
 At highway speeds full steering is the tightest line the car can hold, so too much speed runs it wide.
+Tap **A** or **D** for a small correction or hold either key to turn fully, even with **W** released.
 Lift off the gas or touch the brake to tighten your line, and add power to let it out again.
 The rear stays in line even at full lock, unless you pull the handbrake or throw the car out of a long fast bend straight into the other way.
 If it swings out, steer the way it slides to catch it.
