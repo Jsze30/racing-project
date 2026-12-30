@@ -1044,6 +1044,7 @@ constexpr std::size_t Passes=3; // The first level that takes a run-up with the 
 constexpr float Apart=.5f; // Metres between them and us on the way there.
 constexpr float Clear=2.f,Slack=10.f,Room=.7f; // Metres that have to be between the bumpers by then, how many fewer will do once it is on, and seconds to the next one in front of them.
 constexpr float Over=2.f; // Seconds that it takes to get out of somebody's lane.
+constexpr float Late=.1f; // Seconds that a person may brake later than the car can, and run wide.
 constexpr float Costs=.3f; // Seconds that the way round the inside may cost.
 constexpr float Level=2.f; // Level is who has their middle no more than so many metres ahead. With less they turn in on us, and both stand.
 constexpr float Early=4.f; // Seconds before they turn in, at most. Begun sooner, they have the time to shut the door.
@@ -1365,11 +1366,11 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         // To look ahead: both go flat out from now on, and nobody counts on a mistake of the other.
         constexpr float Beat=.1f;
         thread_local std::vector<float> ourRoad,theirRoad;
-        // How fast one may be so many metres from here on that road, with our tires, brakes and eyes on both. Or as well as the car can, for a person, who may be better than we are.
+        // How fast one may be so many metres from here on that road, with our tires, brakes and eyes on both. For a person as well as the car can, and a little too late.
         const auto brakesOf=[&](const Groove& road,std::vector<float>& most,float far,bool best=false) {
             most.resize(std::size_t(far/road.step)+2);
             const Grip hold=best ? Grip(performance,rules,game.weather.wet,1,abrupt,1) : grip;
-            const float corners=best ? 1.f : share,stops=best ? 1.f : slowing,sooner=best ? 0.f : early(skill)+hand.brake;
+            const float corners=best ? 1.f : share,stops=best ? 1.f : slowing,sooner=best ? -Late : early(skill)+hand.brake;
             float bound=top2;
             for (int i=int(most.size())-1;i>=0;--i) {
                 const auto& point=road.points[road.index(cellHere+i)];
@@ -1405,7 +1406,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             return time<=Early && near>=Beside && room>Ahead*fastest && time>=Shown+.3f+std::abs(innerLine->offset(distance)-rival.offset)/3.f;
         };
         // With the bottle for as long as it lasts, on that side of them (1 is the right): are we still so many metres clear in front of them when they turn in for the next slow bend?
-        // Both go flat out, and a person brakes as late as the car can. Until we are out of their lane, or where the road has no room beside them, we have to be able to stay behind.
+        // Both go flat out. Until we are out of their lane, or where the road has no room beside them, we have to be able to stay behind.
         const auto clears=[&](const Prey& seen,float flank,float room,float clear) {
             const bool person=seen.who<0 || game.race.rivals[std::size_t(seen.who)].remote();
             const float far=std::min(9.f*std::max(25.f,v),600.f),apart=seen.widths+Apart,aside=seen.place-groove.offset(distance+seen.gap);
