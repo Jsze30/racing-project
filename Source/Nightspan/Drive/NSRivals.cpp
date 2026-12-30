@@ -1035,7 +1035,7 @@ V2 axleChord(const City& city,const Course& course,const Groove& groove,float s,
 constexpr bool Feud=true; // Whether rivals also go for each other.
 struct Temper {float rest,bottle;};
 constexpr std::array<Temper,Race::levels.size()> tempers{{{0,2},{18,2},{14,2},{11,.8f},{9,.5f},{7,.3f},{6,.12f},{5,.12f}}};
-constexpr std::size_t Closes=1; // The first level that shuts the door on whoever comes past.
+constexpr std::size_t Closes=3; // The first level that shuts the door on whoever comes past.
 constexpr float Coming=3.f,Late=1.5f; // Seconds that somebody still needs up to our bumper when we shut the door. Any later and they are beside us before we are across.
 constexpr float Tow=4.f; // Metres that they can gain on top in that time, once they are in our slipstream.
 constexpr std::size_t Dives=3; // The first level that dives to the inside of a slow bend.
