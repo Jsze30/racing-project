@@ -2179,6 +2179,15 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
             Groove low=found;
             low.build(course,s.bike,true);
             if (time(low)<time(found)) found=std::move(low);
+            // Where no turn asks for the whole road, one lane along the inside is the quickest way round. They only move over a little: with everybody there nobody could get past.
+            const float round=std::accumulate(found.points.begin(),found.points.end(),0.f,[](float sum,const Groove::Point& p) {return sum+p.turn;});
+            Groove inside=found;
+            for (auto& p:inside.points) p.offset=round<0 ? p.low : p.high;
+            inside.settle();
+            if (time(inside)<time(found)) {
+                for (std::size_t i=0;i<found.points.size();++i) found.points[i].offset=lerp(found.points[i].offset,inside.points[i].offset,.15f);
+                found.settle();
+            }
         }
         float best=time(found),part=.3f;
         Groove aim=found;
