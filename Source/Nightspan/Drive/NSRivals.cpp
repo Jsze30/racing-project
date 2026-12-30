@@ -1385,7 +1385,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             const bool squeezed=std::max(std::abs(place),std::abs(rival.offset))>tight+.25f &&
                 (tight<3.4f || std::abs(clamp(place,-tight,tight)-clamp(rival.offset,-tight,tight))<space);
             // Two locked side by side through a bend would both be slow. Whoever is behind tucks in, unless they are about to be past, or know that the road is long enough for it.
-            const bool locked=costly && !driver && gap>1.2f*dv && !(strike && tow && met==front.car);
+            // In town not in front of a tight corner: two rows get through it sooner than one, and tucking in there stops everybody behind.
+            const bool locked=costly && (closed || tight>=3.4f) && !driver && gap>1.2f*dv && !(strike && tow && met==front.car);
             // On a race track that takes no brakes until the bend itself asks for them.
             const bool narrow=(closed && !wide) || squeezed,gently=closed && cruise>=v;
             if (!thrown && gap>0 && otherSpeed>2.f) {
