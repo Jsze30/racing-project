@@ -1032,15 +1032,15 @@ V2 axleChord(const City& city,const Course& course,const Groove& groove,float s,
 
 // How the drivers of a level go for another car: the seconds they leave everybody alone after it, and how full the bottle has to be to pass somebody
 // with it out of their slipstream, 2 for those who never do.
-constexpr bool Feud=false; // Whether rivals also go for each other.
+constexpr bool Feud=true; // Whether rivals also go for each other.
 struct Temper {float rest,bottle;};
-constexpr std::array<Temper,Race::levels.size()> tempers{{{0,2},{45,2},{36,2},{29,.8f},{23,.5f},{18,.3f},{15,.12f},{12,.12f}}};
+constexpr std::array<Temper,Race::levels.size()> tempers{{{0,2},{18,2},{14,2},{11,.8f},{9,.5f},{7,.3f},{6,.12f},{5,.12f}}};
 constexpr std::size_t Closes=1; // The first level that shuts the door on whoever comes past.
 constexpr float Around=1.2f; // The seconds it costs somebody to go round a car that has moved in front of them.
 constexpr std::size_t Dives=3; // The first level that dives to the inside of a slow bend.
 constexpr float Apart=.5f; // Metres between them and us on the way there.
-constexpr float Costs=.3f; // Seconds that the way round the inside may cost. Less if the next one behind is closer than that.
-constexpr float Shown=1.f,Beside=.5f,Ahead=.6f; // Seconds in which they can see it coming before they turn in, and in which our nose has to be beside their rear wheel by then. Or we stay behind. And how far ahead of them the next one has to be, so that there is a place to win.
+constexpr float Costs=.3f; // Seconds that the way round the inside may cost.
+constexpr float Shown=1.f,Beside=.5f,Ahead=.4f; // Seconds in which they can see it coming before they turn in, and in which our nose has to be beside their rear wheel by then. Or we stay behind. And how far ahead of them the next one has to be, so that there is a place to win.
 
 bool onInside(const Race::Rival& rival) {return rival.attack==Race::Rival::Attack::Dive;}
 
@@ -1297,8 +1297,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         (rival.attack!=Attack::None || (rival.rest<=0 && v>15.f));
     if (able) {
         for (const Hazard& danger:hazards) able=able && (danger.gap<-15.f || danger.gap>20.f+2.5f*std::max(5.f,v-danger.along));
-        // Two at a time in the whole field.
-        able=able && std::count_if(game.race.rivals.begin(),game.race.rivals.end(),[&](const auto& other) {return &other!=&rival && other.racing() && other.loose<=0 && other.attack!=Attack::None;})<2;
+        // Four at a time in the whole field.
+        able=able && std::count_if(game.race.rivals.begin(),game.race.rivals.end(),[&](const auto& other) {return &other!=&rival && other.racing() && other.loose<=0 && other.attack!=Attack::None;})<4;
     }
     // Everybody else in reach, by one rule for the player, friends and rivals, and by what a driver can see. Leave alone who has crashed, slides, is off the road,
     // out of the race or not through the first bend, or was in somebody's way just now.
@@ -1402,7 +1402,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             }
             return at;
         };
-        // The seconds to the next one behind us, who gets past if the way round the inside costs more, and the metres to the next one in front, without the one we go for.
+        // The metres to the next one in front, without the one we go for.
         const auto others=[&](int but) {
             struct {float behind=1e6f,ahead=1e6f;} near;
             for (int who=Race::Rival::Player;who<int(game.race.rivals.size());++who) {
@@ -1448,7 +1448,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
                 if (const auto [here,past]=comes(seen);here>Shown && past<1e5f && past+Around>until && apart<3.f*here-.5f) go(Attack::Close);
             // Close behind them before a slow bend, and they leave the inside open: dive in there. Not yet at friends, whose cars we see late.
             if (level>=Dives && door.from<=0 && door.in>seen.gap && seen.gap>1.f && bumper<30.f && bumper<nearest && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) &&
-                (door.dive->way>0 ? highest-seen.place : seen.place-lowest)>seen.widths+Apart && door.dive->cost<std::min(Costs,others(who).behind)) if (const float room=others(who).ahead-seen.gap; reaches(seen,nose,room,false) || (rival.car.nitro>std::max(NitroMinimum,bottle) && reaches(seen,nose,room,true))) {go(Attack::Dive);inward=door.dive->way;}
+                (door.dive->way>0 ? highest-seen.place : seen.place-lowest)>seen.widths+Apart && door.dive->cost<Costs) if (const float room=others(who).ahead-seen.gap; reaches(seen,nose,room,false) || (rival.car.nitro>std::max(NitroMinimum,bottle) && reaches(seen,nose,room,true))) {go(Attack::Dive);inward=door.dive->way;}
         }
     }
     flame|=running;
@@ -2337,11 +2337,11 @@ const Groove& insideFor(const Course& course,const Spec& s,const Handling& rules
         int in=apex,out=apex;
         while (in>past && way*force(in-1)>=.5f*most) --in;
         while (out<apex+100 && way*force(out)>=.2f*most) ++out;
-        const Groove::Point& entry=at(in);
-        if (in<=past || (way>0 ? entry.high-entry.offset : entry.offset-entry.low)<apart) continue; // Everybody drives in there on the inside anyway.
+        const auto room=[&](int i) {return way>0 ? at(i).high-at(i).offset : at(i).offset-at(i).low;};
+        if (in<=past || room(in)<apart) continue; // Everybody drives in there on the inside anyway.
         float open=0,fastest=0;
         int from=in;
-        while (from-1>past && open<Open && (from>in-8 || way*road(from-1)>-.4f*most)) {
+        while (from-1>past && open<Open && room(from-1)>=apart && (from>in-8 || way*road(from-1)>-.4f*most)) {
             --from;
             open+=usual.step/std::max(5.f,at(from).pace);
             fastest=std::max(fastest,at(from).pace);
