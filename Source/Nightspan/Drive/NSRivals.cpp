@@ -1040,7 +1040,7 @@ constexpr float Around=1.2f; // The seconds it costs somebody to go round a car 
 constexpr std::size_t Dives=3; // The first level that dives to the inside of a slow bend.
 constexpr std::size_t Passes=3; // The first level that takes a run-up with the bottle to get past somebody before the next bend, not on a race track.
 constexpr float Apart=.5f; // Metres between them and us on the way there.
-constexpr float Clear=2.f,Slack=5.f,Room=.7f; // Metres that have to be between the bumpers by then, how many fewer will do once it is on, and seconds to the next one in front of them.
+constexpr float Clear=2.f,Slack=10.f,Room=.7f; // Metres that have to be between the bumpers by then, how many fewer will do once it is on, and seconds to the next one in front of them.
 constexpr float Costs=.3f; // Seconds that the way round the inside may cost.
 constexpr float Level=2.f; // Level is who has their middle no more than so many metres ahead. With less they turn in on us, and both stand.
 constexpr float Early=4.f; // Seconds before they turn in, at most. Begun sooner, they have the time to shut the door.
@@ -1391,7 +1391,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             return time<=Early && near>=Beside && room>Ahead*fastest && time>=Shown+.3f+std::abs(innerLine->offset(distance)-rival.offset)/3.f;
         };
         // With the bottle from here on, on that side of them (1 is the right), would we be so many metres clear before they brake? Until we are out of their lane, or where
-        // the road has no room beside their line, we have to be able to stay behind. Getting out takes a second of road with grip to spare.
+        // the road has no room beside their line, we have to be able to stay behind. Getting out takes a good second of road with grip to spare.
         const auto clears=[&](const Prey& seen,float flank,float room,float clear) {
             const float far=std::min(9.f*std::max(25.f,v),600.f),apart=seen.widths+Apart;
             const auto most=brakesOf(groove,ourRoad,far);
@@ -1400,7 +1400,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
                 const auto& point=groove.points[groove.index(cellHere+int(mine/groove.step))];
                 const float bent=curve(point,1,0),fall=point.fall(point.offset);
                 const bool fits=(flank>0 ? point.high-point.offset : point.offset-point.low)>apart;
-                if (fits && std::min(grip.spare(-1,ours,bent,fall,point.crest),grip.spare(1,ours,bent,fall,point.crest))>3.f) out+=Beat/1.2f;
+                if (fits && std::min(grip.spare(-1,ours,bent,fall,point.crest),grip.spare(1,ours,bent,fall,point.crest))>3.f) out+=Beat/1.6f;
                 if (!fits && his-mine<seen.halves+1.f) return false;
                 if (charge>0) {
                     ours+=burnt(ours);
@@ -1464,7 +1464,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
                     break;
                 }
                 if (rival.attack==Attack::Pass) { // Over once we are clear of them, or would not be past before they brake.
-                    if (seen.gap<-1.1f*seen.halves || bumper>33.f || hit || (seen.gap>seen.halves && !clears(seen,rival.way,1e6f,-seen.halves-Slack))) leave();
+                    if (seen.gap<-1.1f*seen.halves || bumper>38.f || hit || (seen.gap>seen.halves && !clears(seen,rival.way,1e6f,-seen.halves-Slack))) leave();
                     break;
                 }
                 // Over once they are beside us, give it up or have gone to the other side. We move over once, not twice.
@@ -1481,7 +1481,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             if (level>=Dives && door.from<=0 && door.in>seen.gap && seen.gap>1.f && bumper<30.f && bumper<nearest && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) &&
                 (door.dive->way>0 ? highest-seen.place : seen.place-lowest)>seen.widths+Apart && door.dive->cost<Costs) if (const float room=others(who).ahead-seen.gap; reaches(seen,room,false) || (rival.car.nitro>std::max(NitroMinimum,bottle) && reaches(seen,room,true))) {go(Attack::Dive);inward=door.dive->way;}
             // Behind them on a road that is long enough: out of their lane and past with the bottle, before anybody has to brake. Not yet at friends either.
-            if (level>=Passes && !closed && rival.attack==Attack::None && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) && seen.gap>seen.halves && bumper<30.f && bumper<nearest && rival.car.nitro>std::max(NitroMinimum,bottle))
+            if (level>=Passes && !closed && rival.attack==Attack::None && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) && seen.gap>seen.halves && bumper<35.f && bumper<nearest && rival.car.nitro>std::max(NitroMinimum,bottle))
                 for (const float flank:{away>0 ? -1.f : 1.f,away>0 ? 1.f : -1.f}) if (rival.attack==Attack::None && clears(seen,flank,others(who).ahead-seen.gap,Clear)) {go(Attack::Pass);rival.way=flank;}
         }
     }
