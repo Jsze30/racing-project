@@ -1485,7 +1485,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
                     if (hit) rival.pushing+=dt;
                     running=!through && seen.gap>.5f*Level;
                     // Over when one is past the other, at the end of the bend, or as soon as we would not be beside them in time.
-                    if (door.from>0 || seen.gap<-1.1f*seen.halves || (through && seen.gap>1.1f*seen.halves) || rival.pushing>1.f ||
+                    if (door.from>0 || (door.in<=0 && seen.gap<-1.1f*seen.halves) || bumper>38.f || (through && seen.gap>1.1f*seen.halves) || rival.pushing>1.f ||
                         rival.level+std::max(0.f,door.in-seen.gap)/std::max(5.f,seen.along)<Beside-dt) leave();
                     break;
                 }
