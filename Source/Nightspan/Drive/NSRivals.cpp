@@ -238,11 +238,18 @@ struct Groove {
             if (turn>.02f) points[i].high=std::min(points[i].high,.55f/turn);
             if (turn<-.02f) points[i].low=std::max(points[i].low,.55f/turn);
         }
-        // Those pieces put the whole bend into the corners between them, and nobody should brake for the sharpest one. The room beside the road is still that of the real corners.
-        if (course.closed()) {
-            std::vector<float> turn(n+1);
-            for (int i=0;i<=n;++i) for (int j=i-Hump;j<=i+Hump;++j) turn[i]+=points[index(j)].turn/float(2*Hump+1);
-            for (int i=0;i<=n;++i) if (!points[i].oval) points[i].turn=turn[i];
+        // Those pieces put the whole bend into the corners between them. A car feels it over its length each way as well, and nobody should brake for more.
+        // The sharpest place of each cell counts. The room beside the road is still that of the real corners.
+        if (course.closed()) for (int i=0;i<=n;++i) if (!points[i].oval) {
+            const float reach=float(Hump)*step;
+            const auto at=[&](float s) {return course.at(circuit ? std::fmod(s+length,length) : clamp(s,0.f,length)).p.xy();};
+            points[i].turn=0;
+            for (float part=-.5f;part<=.5f;part+=.125f) {
+                const float s=(float(i)+part)*step;
+                const V2 a=at(s)-at(s-reach),b=at(s+reach)-at(s);
+                const float turn=2.f*cross(a,b)/std::max(.01f,len(a)*len(b)*len(a+b));
+                if (std::abs(turn)>std::abs(points[i].turn)) points[i].turn=turn;
+            }
         }
         // Funnel early into a narrow street instead of at its mouth.
         const float taper=.11f*step;
