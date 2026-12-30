@@ -1035,7 +1035,7 @@ V2 axleChord(const City& city,const Course& course,const Groove& groove,float s,
 constexpr bool Feud=true; // Whether rivals also go for each other.
 struct Temper {float rest,bottle;};
 constexpr std::array<Temper,Race::levels.size()> tempers{{{0,2},{18,2},{14,2},{11,.8f},{9,.5f},{7,.3f},{6,.12f},{5,.12f}}};
-constexpr std::size_t Closes=1; // The first level that shuts the door on whoever comes past.
+constexpr std::size_t Closes=Race::levels.size(); // The first level that shuts the door on whoever comes past. Nobody yet, it costs them more places than it keeps.
 constexpr float Around=1.2f; // The seconds it costs somebody to go round a car that has moved in front of them.
 constexpr std::size_t Dives=3; // The first level that dives to the inside of a slow bend.
 constexpr float Apart=.5f; // Metres between them and us on the way there.
@@ -1295,7 +1295,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
     rival.rest=std::max(0.f,rival.rest-dt);
     const auto leave=[&] {rival.attack=Attack::None;rival.attacking=rival.level=rival.pushing=0;rival.rest=temper.rest*(1.f+.03f*float(&rival-game.race.rivals.data()));}; // The target stays known until then.
     const auto across=[&](const Prey& other) {return other.place-shift(other.gap)-rival.offset;};
-    bool able=level>=Closes && !finished && !launching && !s.bike && rival.loose<=0 && !rival.car.wreck.safe() && distance>groove.opened && !course.jump &&
+    bool able=level>=std::min(Closes,Dives) && !finished && !launching && !s.bike && rival.loose<=0 && !rival.car.wreck.safe() && distance>groove.opened && !course.jump &&
         (rival.attack!=Attack::None || (rival.rest<=0 && v>15.f));
     if (able) {
         for (const Hazard& danger:hazards) able=able && (danger.gap<-15.f || danger.gap>20.f+2.5f*std::max(5.f,v-danger.along));
@@ -1444,7 +1444,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             const auto go=[&](Attack kind) {nearest=bumper;rival.attack=kind;rival.target=who;prey=seen;};
             // They come up beside our line and would be past before the next bend. Shut the door while they still see it for a second,
             // and only if there is no time left for them to go round us.
-            if (seen.gap<0 && bumper<25.f && closing>.3f && apart>1.2f && apart<seen.widths+2.2f && bumper<nearest &&
+            if (level>=Closes && seen.gap<0 && bumper<25.f && closing>.3f && apart>1.2f && apart<seen.widths+2.2f && bumper<nearest &&
                 (away>0 ? rival.offset-now.low : now.high-rival.offset)>.4f && grip.spare(std::copysign(1.f,away),v,curve(now,line,rival.offset),now.fall(rival.offset),now.crest)>3.f)
                 if (const auto [here,past]=comes(seen);here>Shown && past<1e5f && past+Around>until && apart<3.f*here-.5f) go(Attack::Close);
             // Close behind them before a slow bend, and they leave the inside open: dive in there. Not yet at friends, whose cars we see late.
