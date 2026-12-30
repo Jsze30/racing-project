@@ -202,7 +202,7 @@ TrafficCar* find(Traffic& traffic,int id) {
 // Each end names the event it thinks the guest is in. Zero is free drive.
 std::uint8_t streetEvent(const Game& game,int seat) {
     const Room& room=game.room;
-    if (room.guest()) return game.race.event;
+    if (room.guest()) return game.race.active ? game.race.event : 0;
     return (room.event.racing>>seat)&1 ? room.event.id : 0;
 }
 
@@ -514,7 +514,7 @@ bool Game::fillStreet(int which) {
         const Room::Seen& last=room.seen[seat];
         Room::Street& street=room.street[seat];
         const bool here=streetOf(seat)==which;
-        if (last.time<0) continue;
+        if (last.time<0 || last.event!=streetEvent(*this,seat)) continue;
         if (which && here && street.heard<0 && room.time-room.started<1) {
             // Nothing may turn up before it is known where they look.
             traffic.guests.clear();
@@ -530,8 +530,10 @@ bool Game::fillStreet(int which) {
         if (here) {
             const bool joined=car.road<0;
             if (away) street.sight={};
-            street.fresh|=away || std::exchange(street.in,which)!=which;
-            if (last.cuts!=street.cuts || joined) {
+            // A late hunter can switch streets without moving or changing cars.
+            const bool entered=!away && std::exchange(street.in,last.event)!=last.event;
+            street.fresh|=away || entered;
+            if (last.cuts!=street.cuts || joined || entered) {
                 if (!away) traffic.clearAt(p,10.f);
                 street.fresh|=len2(p-car.p)>150.f*150.f;
                 street.cuts=last.cuts;

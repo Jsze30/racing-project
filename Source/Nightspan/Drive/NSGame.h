@@ -394,7 +394,7 @@ struct Room {
         int into=-1; // Whose race the host has let them into, until that Mac hands it over.
         V3 p{},velocity{};
         float yaw=0;
-        std::uint8_t model=0,paint=0,cuts=0;
+        std::uint8_t model=0,paint=0,cuts=0,event=0;
     };
     std::array<Seen,Seats> seen{};
     double time=0; // The shared clock at the last fixed step.
@@ -422,7 +422,7 @@ struct Room {
         Vehicle car{}; // The guest's, on no road before it is known.
         std::uint8_t round=0,cuts=0; // The round goes up when a guest has emptied its street.
         bool fresh=false;
-        int in=0; // Which of Game::otherStreets.
+        std::uint8_t in=0; // Event of the last street filled around this driver, zero for free drive.
     };
     std::array<Street,Seats> street{};
     struct Own { bool guest=false,timeFixed=false,weatherFixed=false; double local=0,phase=0; } own{}; // Put back when a guest leaves.

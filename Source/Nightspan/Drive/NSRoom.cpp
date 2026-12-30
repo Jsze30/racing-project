@@ -1115,7 +1115,7 @@ void enter(Game& game,const Lineup& line) {
     }
     game.lineUp(std::move(next),box,late);
     if (late && !tag) closeUp(game);
-    if (late && !room.guest() && (!tag || box.road>=0)) game.traffic.clearAt(game.player.p,10.f);
+    if (late && !room.guest()) game.traffic.clearAt(game.player.p,10.f);
 }
 
 void sendWorld(Game& game,std::uint8_t to) {
@@ -1303,6 +1303,7 @@ void hearCars(Game& game,int seat,Reader& in) {
                 last.velocity=car.velocity;
                 last.yaw=car.yaw;
                 last.cuts=car.cuts;
+                last.event=std::uint8_t(event);
                 if (len2(car.velocity)>4) last.drove=stamp;
                 last.model=std::uint8_t(car.model);
                 last.paint=std::uint8_t(car.paint);
