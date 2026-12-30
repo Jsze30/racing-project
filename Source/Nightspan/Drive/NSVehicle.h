@@ -505,6 +505,13 @@ struct TrafficCar {
     float mass()const;
     float gyration()const; // Radius of its yaw inertia.
 };
+// Where a street car drives. A driver looks through all of them in every step, and most are streets away.
+struct Whereabouts {
+    int road;
+    bool loose;
+    Whereabouts(const TrafficCar& c) : road(c.road),loose(c.hold<0) {}
+    bool near(const TrafficCar& driver) const {return loose || road==driver.road || road==driver.next;}
+};
 V3 trafficStance(const City& city,const TrafficCar& car);
 Frame trafficFrame(const City& city,const TrafficCar& car);
 struct Race;
@@ -517,8 +524,8 @@ struct Sight {
     bool sees(V3 center,float radius) const;
 };
 struct Traffic {
-    static constexpr int Capacity=64; // Around one person.
-    static constexpr int Crowd=4*Capacity; // Around everyone in a room.
+    static constexpr int Capacity=256; // Around one person.
+    static constexpr int Crowd=2*Capacity; // Around everyone in a room.
     static constexpr double Forgotten=2.5; // Seconds without a host update before a guest drops a street car.
     // Street cars come and go beyond the horizon and grow out of it. Any nearer, only where nobody looks.
     static constexpr float Horizon=540.f;

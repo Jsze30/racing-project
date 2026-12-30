@@ -751,7 +751,13 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
     V2 slope;
     bool sloped = false;
     float remaining = dt;
+    // Where each body is and how far it can reach in the rest of the step. Most pairs are streets apart, and a body is large.
+    std::vector<V3> reach(bodies.size());
     for (int pass = 0; pass < 32; ++pass) {
+        for (int i = 0; i < count; ++i) {
+            const SweepBody& b = bodies[i];
+            reach[i] = {b.start.xy(), 3.01f + len(b.end - b.start) + (b.invMass > 0 ? 0.f : len(b.half))};
+        }
         Contact hit;
         int first = -1, second = -1;
         for (int i = 0; i < count; ++i) {
@@ -775,6 +781,8 @@ static void solveContacts(const City& city, Vehicle& v, V3 previous, float dt,
             }
             if (i == 0 && v.wreck.shielded()) continue;
             for (int j = i + 1; j < count; ++j) {
+                const float near = reach[i].z + reach[j].z;
+                if (len2((reach[i] - reach[j]).xy()) > near * near) continue;
                 const SweepBody& b = bodies[j];
                 if (b.correction < 0) continue;
                 const bool meet = RivalsMeet && a.rival && b.rival && (a.loose || b.loose || a.target == b.racer || b.target == a.racer) &&

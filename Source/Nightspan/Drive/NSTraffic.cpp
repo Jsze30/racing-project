@@ -827,7 +827,7 @@ static void leaveLane(const City& city,TrafficCar& c) {
     c.velocity={};
 }
 
-static void drive(const City& city,TrafficCar& c,const Traffic& traffic,
+static void drive(const City& city,TrafficCar& c,const Traffic& traffic,std::span<const Whereabouts> places,
                   Racers racers,double time,float dt,Rng& rng,
                   const DriveLimits& limits,const Course* race=nullptr,const Course* fenced=nullptr) {
     // Fire can strand a car in its lane without a collision to release it.
@@ -894,7 +894,9 @@ static void drive(const City& city,TrafficCar& c,const Traffic& traffic,
         }
         if (left && gap<before) wreck=gap;
     }
-    for (const TrafficCar& other:cars) {
+    for (std::size_t i=0;i<cars.size();++i) {
+        if (!places[i].near(c)) continue;
+        const TrafficCar& other=cars[i];
         if (&other==&c) continue;
         if (other.hold<0) {
             const float before=gap;
@@ -911,7 +913,6 @@ static void drive(const City& city,TrafficCar& c,const Traffic& traffic,
             }
             continue;
         }
-        if (other.road!=c.road && other.road!=c.next) continue;
         float space=c.halfLength()+other.halfLength();
         if (sameApproach(c,other)) {
             float distance=(other.s-c.s)*signOfTravel(c)+other.progress*other.arcLength-c.progress*c.arcLength;
@@ -2049,7 +2050,9 @@ void Traffic::follow(const City& city,Vehicle& player,double time,float dt,V3 pr
     const Racers racers(&me,1);
     std::erase_if(cars,[&](const TrafficCar& c) {return !c.id || ((c.id<0 || c.link.time<newest-Forgotten) && !watched(racers,c.p));});
     Rng rng{seed};
-    for (TrafficCar& c:cars) {
+    std::vector<Whereabouts> places(cars.begin(),cars.end());
+    for (std::size_t i=0;i<cars.size();++i) {
+        TrafficCar& c=cars[i];
         const DriveLimits limits=startStep(city,c,dt);
         // The host echoes even cars we hit. A vanished wreck may still be in view here.
         if (c.id>0 && clock-c.link.time>Forgotten && c.damage.onFire()) c.damage.fireTicks=0;
@@ -2058,8 +2061,9 @@ void Traffic::follow(const City& city,Vehicle& player,double time,float dt,V3 pr
         else if (c.id>0) night::follow(city,c,clock,dt,limits);
         else {
             if (c.arcLength<=0) planMovement(city,c,rng,time,cars);
-            drive(city,c,*this,racers,time,dt,rng,limits);
+            drive(city,c,*this,places,racers,time,dt,rng,limits);
         }
+        places[i]=c;
     }
     seed=rng.seed;
     resolveContacts(city,player,previousPlayer,dt,grid,allowLocalSpread);
@@ -2137,6 +2141,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
     }
     const bool chase=grid && grid->active && grid->tag() && !grid->event && guests.empty();
     const int count=int(cars.size());
+    std::vector<Whereabouts> places(cars.begin(),cars.end());
     for (int i=0;i<count;++i) {
         TrafficCar& c=cars[i];
         const DriveLimits limits=startStep(city,c,dt);
@@ -2145,6 +2150,7 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
             if (clock>c.link.time+.3) c.link={};
             else {
                 night::follow(city,c,clock,dt,limits);
+                places[i]=c;
                 continue;
             }
         }
@@ -2153,8 +2159,9 @@ void Traffic::tick(const City& city,Vehicle& player,double time,float dt,int lim
         else {
             if (c.arcLength<=0) planMovement(city,c,rng,time,cars,race,fenced);
             if (chase || c.aside.x>0) makeWay(city,c,chase ? racers : Racers{},dt);
-            drive(city,c,*this,racers,time,dt,rng,limits,race,fenced);
+            drive(city,c,*this,places,racers,time,dt,rng,limits,race,fenced);
         }
+        places[i]=c;
     }
     resolveContacts(city,player,previousPlayer,dt,grid,allowLocalSpread);
     // A side impact can move a stopped car without turning its wheels.
