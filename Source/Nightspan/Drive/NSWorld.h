@@ -130,6 +130,7 @@ struct Jump {
     float boost=0.f; // Target forward speed on the powered part of the approach, m/s.
     Landing landing{};
     float startZ=Shelf;
+    V3 walk(const City& city) const; // Station, half width and height where the Tidemark deck meets the walk of the far street.
     // Decks beside or beyond the ramp: the service bridges and the landing.
     bool extension(const City& city,float s,float& lo,float& hi,float& z,float& slope) const;
     float stripAcceleration(const City& city,V3 p,V2 forward,float speed) const {
@@ -503,6 +504,13 @@ struct City {
     void indexLots();
 };
 
+// The back of a walk keeps its height at a curb cut. Reach over the cut and both of its wings.
+inline V3 Jump::walk(const City& city) const {
+    const Road& street=city.roads[landing.road];
+    const V3 rim=street.surface(112.35f,street.halfWidth);
+    return {dot(rim.xy()-toe.xy(),direction)+street.halfWidth-street.edgeRadius(),5.1f,rim.z+Curb::top};
+}
+
 // The service decks are outside the traffic network. Use the same longitudinal
 // grade and lateral edges for the beams, running surface and wheel queries.
 // Station zero is the toe. Return false over open air and beyond either mouth.
@@ -522,6 +530,13 @@ inline bool Jump::extension(const City& city,float s,float& lo,float& hi,float& 
             approach(1001-s,12,100,120,.06f);
             slope=-slope;
             hi=lerp(11.5f,3.1f,sat((s-858)/130));
+        } else if (s>1001) {
+            // Climb evenly across the quay, or the last step up to the walk throws a fast car.
+            const V3 end=walk(city);
+            if (s>end.x) return false;
+            slope=(end.z-Shelf)/(end.x-1001);
+            z=Shelf+slope*(s-1001);
+            hi=lerp(3.1f,end.y,(s-1001)/(end.x-1001));
         } else return false;
         lo=-hi;
         return true;
