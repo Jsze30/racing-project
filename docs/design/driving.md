@@ -260,7 +260,10 @@ Before a race let the car drive itself round an empty pad and read its real grip
 No computer driver may use more than that at any level, neither in a race nor in a Chase.
 Raise a level by better driving: later brakes, a better line, nitro where it gains the most, a turn thought over in time.
 Take a cheap way to win away by better driving or a fair rule, never by extra speed or grip.
-Judge the levels with players who drive through `Controls` and the full physics, starting last.
+Judge the levels with players who drive through `Controls` and the full physics from the normal starting grid.
+In solo events, start the player sixth on courses under 3 km where more than three quarters of the road is narrow, and ninth elsewhere.
+Use the same start for a timed run without rivals and keep each recorded ghost at its original start.
+Keep the shared grid for a room event.
 
 ## Friends
 

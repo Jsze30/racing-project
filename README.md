@@ -68,13 +68,17 @@ Check the route and its difficulty, then choose **Vehicle** to compare cars and 
 The difficulty says how hard a route is to drive.
 How hard it is to win depends on the skill of your rivals, on every route alike.
 Set rival skill from Rookie to Legend, or **Off** to drive alone against the clock.
+In solo races on **Cinder Sweep** and **Small Change**, you start sixth.
+You start from the same spot against the clock.
+Older ghosts on these two courses still start at the back.
 With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
 The game keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are.
 You face eight cars or eight motorcycles to match your vehicle.
-Computer rivals keep their own bodywork but accelerate, brake and corner exactly as well as your own vehicle can.
-Skill decides how well they drive and never adds speed.
-On an empty road the best of them plans to take 17% longer than a perfect run in your own car on Rookie, 11% on Amateur, 7% on Club, 4% on Sport, 3% on Expert, 2% on Elite, 1% on Master and no longer at all on Legend.
-Every street car they come up to or meet makes them lift a little, so traffic costs them as much time as it costs you.
+Computer rivals keep their own bodywork and use your vehicle’s performance.
+Their pace depends on the course, the weather and their skill.
+From **Expert** up, rivals brake later for corners.
+On **Legend**, they use the full braking power available to your vehicle.
+Traffic makes them ease off or look for a way past.
 They earn [nitro](#nitro) by the same rules as you.
 Rookies burn it at once, the best save it for the places where it gains the most.
 At [Sable Speedway](#skyport-and-sable-speedway) they fill it in the slipstream before they attack, and burn the last of it for the line.
