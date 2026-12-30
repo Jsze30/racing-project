@@ -1423,7 +1423,7 @@ class StreamedScene final : public Scene {
     }
 
     // Each street car owns its parts for as long as it is drawn, near or far, in a race as well.
-    void updatePassing(std::span<const std::pair<const TrafficCar*,Frame>> cars, const Traffic& traffic, V3 driver, const Frame& eye, const Sight& sight, bool cut, double time) {
+    auto updatePassing(std::span<std::pair<const TrafficCar*,Frame>> cars, const Traffic& traffic, V3 driver, const Frame& eye, const Sight& sight, bool cut, double time) {
         const bool high = quality == Quality::High;
         std::unordered_map<int,StreetCar*> known;
         for (auto& slot : passing) if (slot.id && !known.emplace(slot.id,&slot).second) slot.retire(); // Two of one number would leave this one standing.
@@ -1589,13 +1589,24 @@ class StreamedScene final : public Scene {
             }
             fadeClose(slot,frame,{2*car.halfLength(),2*car.halfWidth(),car.height()},eye.origin);
         }
-        passingDressed = std::ranges::none_of(order,[&](const auto& item) { return item.first < 160 && !(slots[item.second] && slots[item.second]->ready); });
+        // Keep the original order for equal-distance lights. A car changing detail keeps its existing body.
+        passingDressed = true;
+        std::size_t drawn = 0;
+        for (std::size_t i=0; i<cars.size(); ++i) {
+            if (!slots[i] || !slots[i]->ready) {
+                if (len2(cars[i].first->p-driver) < 160*160) passingDressed = false;
+                continue;
+            }
+            if (drawn != i) cars[drawn] = cars[i];
+            ++drawn;
+        }
         // Whoever is gone gives its buffers back, a few at a time.
         int freed = 0;
         for (auto& slot : passing) if (!slot.id && slot.full && freed++ < Share) {
             for (auto* part : {slot.shell,slot.lamps}) upload->set(part,PackedMesh());
             slot.full = false;
         }
+        return cars.first(drawn);
     }
 
     void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged) {
@@ -1778,13 +1789,15 @@ class StreamedScene final : public Scene {
         const Traffic traffic = game.visibleTraffic();
         met.seen.clear();
         met.homes.clear();
-        const auto placed = movingScene(motion,parts,*city,game.sea,car,traffic,game.seconds,interior,
-                                        detail,finish,eye,cars,game.weather.wet,daylight,away,game.people,met,
-                                        game.frozen() ? 0.f : float(game.accumulator-FixedDt));
+        chasing=game.lastView==View::Chase && !game.photoView();
+        const auto placed = streetTraffic(*city,traffic,car.p,eye,cars);
+        const auto drawn = updatePassing({cars.data(),placed},traffic,car.p,eye,game.sight(),len2(lens.p-lastLens.p)>30*30,game.seconds);
+        movingScene(motion,parts,*city,game.sea,car,traffic,game.seconds,interior,
+                    detail,finish,eye,drawn,game.weather.wet,daylight,away,game.people,met,
+                    game.frozen() ? 0.f : float(game.accumulator-FixedDt));
         for (std::size_t i=0;i<visibleOpponents;++i)
             if (!game.race.craft && game.race.rivals[i].here && game.race.rivals[i].car.waterTime>=0)
                 roadMist(motion.mesh,*city,game.visibleRival(int(i)),game.seconds,detail,&eye,daylight); // Its splash.
-        chasing=game.lastView==View::Chase && !game.photoView();
         updateGrid(game,eye.origin,qualityChanged);
         for (std::size_t i=0;i<visibleOpponents;++i)
             if (const auto& rival=game.race.rivals[i]; rival.here && !game.race.craft) {
@@ -1846,7 +1859,6 @@ class StreamedScene final : public Scene {
         upload->set(hardware,parts,car.p,body->GetMaterial(int32(Surface::Paint)));
         // Almost everything in here stands still, so its origin does too.
         upload->set(moving,motion.mesh);
-        updatePassing({cars.data(),placed},traffic,car.p,eye,game.sight(),len2(lens.p-lastLens.p)>30*30,game.seconds);
         lastTime = sampleTime;
         lastLens = lens;
         lastDaylight = daylight;

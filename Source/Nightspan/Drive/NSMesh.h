@@ -594,12 +594,13 @@ FleetMesh vehicleMesh(Model model,int finish=0,Mesh* hood=nullptr,int further=0)
 Frame wheelCarrier(const Vehicle& vehicle,int wheelIndex);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
 void contactPatch(Geo g,const City& city,float length,float width,const Vehicle* car=nullptr); // The shade below it, in level body frame.
-// Returns the number of street cars to draw this frame. The renderer keeps parts for each,
-// and only their shade, smoke, spray and light are added here.
-std::size_t movingScene(Tile& out,Mesh& hardware,const City& city,const Sea& sea,const Vehicle& player,const Traffic& traffic,
-                        double time,bool cockpit,int detail,int finish,const Frame& eye,
-                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight,bool plane,
-                        const People& people,People& met,float late); // How far the picture is ahead of the last step.
+// Select street cars for this view. Only those with a body this frame cast shadows or show lights and spray.
+std::size_t streetTraffic(const City& city,const Traffic& traffic,V3 focus,const Frame& eye,
+                          std::span<std::pair<const TrafficCar*,Frame>> cars);
+void movingScene(Tile& out,Mesh& hardware,const City& city,const Sea& sea,const Vehicle& player,const Traffic& traffic,
+                 double time,bool cockpit,int detail,int finish,const Frame& eye,
+                 std::span<const std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight,bool plane,
+                 const People& people,People& met,float late); // How far the picture is ahead of the last step.
 Mesh raceMesh(const Mesh& mesh,float spacing);
 Mesh rivalParts(Model model,int finish,bool thrown=false); // With or without a rider's upper body.
 void barricadeGeometry(Mesh& out,const City& city,std::span<const Footprint> pieces);

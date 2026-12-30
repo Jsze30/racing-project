@@ -94,27 +94,14 @@ void contactPatch(Geo g, const City& city, float length, float width, const Vehi
     }
 }
 
-namespace {
-std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
-                          const Vehicle& player, double time, int detail, const Frame& eye,
-                          std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight) {
-    const V3 focus = player.p;
+std::size_t streetTraffic(const City& city, const Traffic& traffic, V3 focus, const Frame& eye,
+                          std::span<std::pair<const TrafficCar*,Frame>> cars) {
     std::size_t placed = 0;
-    // Budget road beams and brake spill for the closest cars.
-    constexpr float range = 65;
-    // Search beyond the pool so challengers enter the fade smoothly.
-    constexpr float blendRange = 30.f;
-    constexpr float searchRange = range + blendRange;
-    auto eligible = [](V3 delta) {
-        return len2(delta) < searchRange*searchRange && std::abs(delta.z) <= 4.f + .08f*len(delta.xy());
-    };
     // A car that reaches the lens would fill the picture from the inside.
     auto atLens = [&](const TrafficCar& car) {
         return len2(car.p-eye.origin) < 36.f && covers(trafficFrame(city,car),
             {2*car.halfLength(),2*car.halfWidth(),car.height()},eye.origin,.4f);
     };
-    std::array<std::pair<float,const TrafficCar*>,4> nearest{};
-    const int count = detail == 0 ? 3 : 1;
     // With friends there can be more than are drawn. The farthest stay out.
     float reach = 1e12f;
     if (traffic.cars.size() > cars.size()) {
@@ -126,16 +113,37 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         reach = *first;
     }
     for (const TrafficCar& car : traffic.cars) {
-        if (car.damage.live()) crashDebris({out.mesh},city,car.chassis(),car.damage,trafficFrame(city,car),car.velocity,car.color,eye,time,detail == 0,daylight);
-        if (atLens(car) || placed == cars.size()) continue;
-        const V3 delta = car.p-focus;
-        const float d2 = len2(delta);
+        if (placed == cars.size()) break;
+        if (atLens(car)) continue;
+        const float d2 = len2(car.p-focus);
         if (d2 >= reach) continue;
         const float scale = Traffic::scale(std::sqrt(d2));
         if (scale < .01f) continue;
         Frame frame = trafficFrame(city,car);
         for (V3* axis : {&frame.x,&frame.y,&frame.z}) *axis *= scale;
         cars[placed++] = {&car,frame};
+    }
+    return placed;
+}
+
+namespace {
+void trafficEffects(Tile& out, const City& city, const Vehicle& player, double time, int detail, const Frame& eye,
+                    std::span<const std::pair<const TrafficCar*,Frame>> cars, float wet, float daylight) {
+    const V3 focus = player.p;
+    // Budget road beams and brake spill for the closest cars.
+    constexpr float range = 65;
+    // Search beyond the pool so challengers enter the fade smoothly.
+    constexpr float blendRange = 30.f;
+    constexpr float searchRange = range + blendRange;
+    auto eligible = [](V3 delta) {
+        return len2(delta) < searchRange*searchRange && std::abs(delta.z) <= 4.f + .08f*len(delta.xy());
+    };
+    std::array<std::pair<float,const TrafficCar*>,4> nearest{};
+    const int count = detail == 0 ? 3 : 1;
+    for (const auto& [seen,frame] : cars) {
+        const TrafficCar& car = *seen;
+        const V3 delta = car.p-focus;
+        const float d2 = len2(delta);
         if (d2<80.f*80.f && (car.damage.heat>0 || car.damage.exploded())) {
             trafficWreck({out.mesh},city,car,frame,eye,time,detail,daylight);
             if (Lamp fire=fireLight(car.chassis(),car.damage,frame,time+car.id,true); d2<52.f*52.f && fire.power>0 && !car.damage.exploded()) {
@@ -168,7 +176,8 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
         if (cutoff-distance < blendRange) {
             const float rate = dot(car->p-focus,car->velocity-player.velocity);
             std::array<float,3> margins{1,1,1};
-            for (const TrafficCar& other : traffic.cars) {
+            for (const auto& entry : cars) {
+                const TrafficCar& other = *entry.first;
                 const V3 delta = other.p-focus;
                 if (&other == car || !eligible(delta)) continue;
                 constexpr float blendSeconds = .14f;
@@ -187,7 +196,6 @@ std::size_t streetTraffic(Tile& out, const City& city, const Traffic& traffic,
                          * smooth(4.f,2.f,std::abs(car->p.z-focus.z));
         trafficSpray(out.mesh,city,*car,frame,eye,fade,wet,time,daylight);
     }
-    return placed;
 }
 
 // The floor pan is thin enough to show from behind and above. Black metal reflects nothing, as under a real car.
@@ -515,10 +523,10 @@ Frame wheelFrame(const Vehicle& v, int wheelIndex) {
     return wheelCarrier(v,wheelIndex).compose(spin);
 }
 
-std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Sea& sea, const Vehicle& player, const Traffic& traffic,
-                        double time, bool cockpit, int detail, int finish, const Frame& eye,
-                        std::span<std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight,bool plane,
-                        const People& people,People& met,float late) {
+void movingScene(Tile& out, Mesh& hardware, const City& city, const Sea& sea, const Vehicle& player, const Traffic& traffic,
+                 double time, bool cockpit, int detail, int finish, const Frame& eye,
+                 std::span<const std::pair<const TrafficCar*,Frame>> cars,float wet,float daylight,bool plane,
+                 const People& people,People& met,float late) {
     const Geo body{hardware,player.body()};
     const Spec& s = spec(player.model);
     if (!plane) {
@@ -560,7 +568,10 @@ std::size_t movingScene(Tile& out, Mesh& hardware, const City& city, const Sea& 
         }
     }
     if (!plane) roadMist(out.mesh,city,player,time,detail,cockpit ? nullptr : &eye,daylight);
-    return streetTraffic(out,city,traffic,player,time,detail,eye,cars,wet,daylight);
+    // Loose debris can be in view even when its car is out of the picture.
+    for (const TrafficCar& car : traffic.cars) if (car.damage.live())
+        crashDebris({out.mesh},city,car.chassis(),car.damage,trafficFrame(city,car),car.velocity,car.color,eye,time,detail == 0,daylight);
+    trafficEffects(out,city,player,time,detail,eye,cars,wet,daylight);
 }
 
 } // namespace night
