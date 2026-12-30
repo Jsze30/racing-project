@@ -4,6 +4,7 @@
 #include <map>
 #include <set>
 
+namespace night {bool onAsphalt(const City& city,V3 p,const Hit& street);}
 namespace night {
 namespace {
 
@@ -495,9 +496,22 @@ bool crossed(const Course& c,const Hit& gate,V3 from,V3 to,float& fraction) {
 }
 
 // Whether all of a car is beside the road and its kerbs.
-bool offRoad(const Course& c,const Hit& axis,const Vehicle& car) {
+bool offRoad(const City& city,const Course& c,const Hit& axis,const Vehicle& car) {
     if (speedway::onOval(c,axis)) return !onBanking(axis,car.p);
-    return std::abs(cross(unit(axis.tangent.xy()),(car.p-axis.p).xy()))>axis.halfWidth+.5f*spec(car.model).width;
+    const float half=.5f*spec(car.model).width;
+    if (std::abs(cross(unit(axis.tangent.xy()),(car.p-axis.p).xy()))<=axis.halfWidth+half) return false;
+    // Whoever turns tightly in a junction is far from the line, but still on its asphalt, which is rounded inside the corner.
+    return std::ranges::none_of(std::array{-half,half},[&](float side) {
+        const V3 p=car.p+V3{right(dir(car.yaw))*side,0};
+        const Hit street=city.sample(p,axis.road);
+        if (!onAsphalt(city,p,street)) return false;
+        if (std::ranges::any_of(c.itinerary,[&](int id) {return std::abs(id)==street.road;})) return true;
+        // In a junction the nearest street can be one that the course does not take.
+        const Road& road=city.roads[street.road];
+        const float end=road.length()-street.s;
+        const int node=street.s<end ? road.a : road.b;
+        return std::min(street.s,end)<city.mouth(node) && std::ranges::count(c.route.nodes,node)>0;
+    });
 }
 
 // Whoever takes a shorter way beside the road gets the time added that they would have needed on the road, by the way they drive it, and a little more
@@ -518,7 +532,7 @@ void watchCuts(Game& game,const Course& c,float dt) {
     };
     if (car.wreck.out()) return close(); // It costs more than any cut wins, and the way back to the road is no cut.
     const Hit axis=c.at(c.circuit ? std::fmod(at,c.length()) : std::min(at,c.length()));
-    const bool off=offRoad(c,axis,car),was=cut.open && cut.inside==0;
+    const bool off=offRoad(*game.city,c,axis,car),was=cut.open && cut.inside==0;
     if (off || was) cut.saved+=at-cut.at-len((car.p-game.previous.p).xy());
     cut.at=at;
     // How long a perfect driver takes from one place to another.
