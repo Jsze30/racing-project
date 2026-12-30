@@ -52,6 +52,11 @@ float distanceOf(const City& city,const Course& course,const Race::Progress& pro
 float room(const Hit& axis,const Spec& s) {
     return std::max(0.f,axis.halfWidth-.5f*s.width-.32f);
 }
+// How much higher than its middle the road is that far to the side.
+float climbTo(const Course& course,const Hit& axis,float lane) {
+    const float tilt=std::tan(axis.bank);
+    return speedway::onOval(course,axis) ? speedway::climb(tilt,0)-speedway::climb(tilt,lane) : -tilt*lane;
+}
 
 // The quickest line one vehicle wide, shared by the whole grid. Uniform
 // stations keep the look-ahead cheap.
@@ -1465,8 +1470,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
     const float coast=tow ? v-4.f*dt : 0.f;
     const auto lift=[&](float lead) {return std::max({0.f,lead-2.5f,coast});};
     const auto consider=[&](float gap,float place,float otherSpeed,float length,float width,bool driver,bool stopped=false,bool thrown=false) {
-        // Whoever was thrown off the line does not file in with the others, so all that counts is where they are.
-        const float lateral=place-shift(gap),merged=thrown ? lateral : clamp(place,-tight,tight)-shift(gap);
+        // Whoever was thrown off the line does not file in with the others, and nobody on the Speedway's level asphalt inside its banking has to. There all that counts is where they are.
+        const float lateral=place-shift(gap),merged=thrown || now.oval ? lateral : clamp(place,-tight,tight)-shift(gap);
         const float reach=.5f*(s.length+length)+.75f+turnGap;
         const float space=.5f*(s.width+width)+(s.bike ? (driver ? .9f : 1.35f) : .46f);
         const float dv=v-otherSpeed;
@@ -1489,7 +1494,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             if (lateral>rival.offset) rightEdge=std::min(rightEdge,lateral-space);
             else left=std::max(left,lateral+space);
             // File in where the road ahead is too narrow for two, or for two and those who come the other way.
-            const bool squeezed=std::max(std::abs(place),std::abs(rival.offset))>tight+.25f &&
+            const bool squeezed=!now.oval && std::max(std::abs(place),std::abs(rival.offset))>tight+.25f &&
                 (tight<3.4f || std::abs(clamp(place,-tight,tight)-clamp(rival.offset,-tight,tight))<space);
             // Two locked side by side through a bend would both be slow. Whoever is behind tucks in, unless they are about to be past, or know that the road is long enough for it.
             // In town not in front of a tight corner: two rows get through it sooner than one, and tucking in there stops everybody behind.
@@ -1556,7 +1561,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         met=&player;
         followed|=len2(delta)<100.f && gapTo(where)<0;
         const V2 forward=unit(at.tangent.xy());
-        if (std::abs(delta.z+std::tan(at.bank)*cross(forward,delta.xy()))>=2.5f || std::abs(dot(forward,delta.xy()))>=12.f) return;
+        if (std::abs(delta.z-climbTo(course,at,cross(forward,delta.xy())))>=2.5f || std::abs(dot(forward,delta.xy()))>=12.f) return;
         const Spec& shape=spec(player.model);
         const V2 facing=dir(player.yaw);
         const float sideways=std::abs(cross(forward,facing));
@@ -2099,12 +2104,6 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         decision.station=speed*dt;
     }
     return decision;
-}
-
-// How much higher than its middle the road is that far to the side.
-float climbTo(const Course& course,const Hit& axis,float lane) {
-    const float tilt=std::tan(axis.bank);
-    return speedway::onOval(course,axis) ? speedway::climb(tilt,0)-speedway::climb(tilt,lane) : -tilt*lane;
 }
 
 void move(const City& city,const Course& course,const Groove& groove,Race::Rival& rival,Step step,float dt) {
