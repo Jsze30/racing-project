@@ -1318,7 +1318,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             const Prey seen=look(who);
             if (!seen.car) continue;
             const float away=across(seen),apart=std::abs(away),way=std::copysign(1.f,away),closing=seen.along-v,bumper=std::abs(seen.gap)-seen.halves;
-            const float wall=smooth(2.5f,.8f,away>0 ? now.high-seen.place : seen.place-now.low),empty=smooth(.3f,.05f,seen.car->nitro);
+            const float wall=smooth(2.5f,.8f,away>0 ? now.high-seen.place : seen.place-now.low);
             const float slow=smooth(.67f,.35f,turn.pace/v); // How much of the speed the bend takes.
             const float hold=grip.spare(way,v,curve(now,line,rival.offset),now.fall(rival.offset),now.crest);
             const bool retreat=(away>0 ? rival.offset-now.low : now.high-rival.offset)>.4f && hold>3.f;
@@ -1336,14 +1336,14 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             // They come up beside our line and are not there yet: shut the door.
             if (const float time=bumper/std::max(.1f,closing); seen.gap<0 && bumper>.5f*s.length && bumper<12.f && closing>.3f && time>.6f &&
                 apart>.5f*seen.widths && apart<seen.widths+2.2f && apart<3.f*time+.5f && retreat)
-                weigh(Attack::Close,.55f+.2f*smooth(1.f,5.f,closing)+.15f*wall+.15f*empty);
+                weigh(Attack::Close,.55f+.2f*smooth(1.f,5.f,closing)+.15f*wall);
             // Side by side where the bend begins and they have the outside, or along a wall: lean on them.
             if (std::abs(seen.gap)<.7f*seen.halves && apart>.9f*seen.widths && apart<seen.widths+3.5f && retreat &&
                 (wall>.6f || (turn.brakes<1.3f*v && turn.metres>10.f && turn.pace<.85f*v && turn.way*away<0)))
-                weigh(Attack::Lean,.5f+.2f*slow+.2f*wall+.15f*empty+(seen.gap>0 ? .1f : 0.f));
+                weigh(Attack::Lean,.5f+.2f*slow+.2f*wall+(seen.gap>0 ? .1f : 0.f));
             // Behind them before a slow bend: close up, and brake a little later than they do.
             if (seen.gap>0 && bumper>1.f && bumper<5.5f && apart<seen.widths && turn.pace<.67f*v && turn.brakes<1.1f*v && turn.metres>30.f && closing<3.f && closing>-temper.tap-4.f)
-                weigh(Attack::Tap,.45f+.3f*slow+.15f*wall+.15f*empty);
+                weigh(Attack::Tap,.45f+.3f*slow+.15f*wall);
         }
     }
     if (rival.attack!=Attack::None && !prey.car) leave();
