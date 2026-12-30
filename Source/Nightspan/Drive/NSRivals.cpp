@@ -2192,7 +2192,7 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
 
 // Seconds that a driver of this pace needs for the race on this line. With nitro where the line knows its best places. The speed and the share of the grip in use at each place of the last lap on request.
 float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const Handling& handling,float wet,float pace,float grid,
-                 std::vector<float>* clock,bool rough,std::vector<float>* speeds=nullptr,std::vector<float>* shares=nullptr,int level=int(Race::levels.size())-1,const Hand& hand={},bool track=false) {
+                 bool rough,std::vector<float>* speeds=nullptr,std::vector<float>* shares=nullptr,int level=int(Race::levels.size())-1,const Hand& hand={},bool track=false) {
     const float abrupt=course.closed() ? abruptness(level) : track ? 1.f : 0.f;
     track|=course.closed();
     const float wide=track ? 1.f : commitment(course,pace),line=wide*(1.f-hand.apex),skill=nerve(pace),share=cornering(abrupt,skill),slowing=braking(abrupt,skill);
@@ -2222,7 +2222,7 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
         }
     }
     const float whole=course.length()*float(course.laps);
-    float speed=0,seconds=0,driven=0,charge=clock ? 0.f : startNitro(0)*wide;
+    float speed=0,seconds=0,driven=0,charge=startNitro(0)*wide;
     bool burning=false;
     Vehicle flame;
     flame.yaw=0;
@@ -2244,7 +2244,6 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
     float lapsed=0;
     for (int lap=0;lap<std::min(2,course.laps);++lap) {
         lapsed=-seconds;
-        if (clock) clock->assign(1,0.f);
         for (int i=0;i<n;++i) {
             const auto& point=groove.points[i];
             const float bent=curve(point,line,0);
@@ -2254,10 +2253,9 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
             const float ahead=limit(at);
             float behind=limit(ago); // Who is late on the gas keeps to the least that the bend allowed since then.
             for (int k=int(std::ceil(ago));k<i;++k) behind=std::min(behind,limit2[groove.index(k)]);
-            burning=!clock && charge>(burning ? 0.f : NitroMinimum) && speed>12.f && worthNitro(point,course.laps-1-lap,charge,(whole-driven)/std::max(20.f,speed),burning);
+            burning=charge>(burning ? 0.f : NitroMinimum) && speed>12.f && worthNitro(point,course.laps-1-lap,charge,(whole-driven)/std::max(20.f,speed),burning);
             if (speeds) {(*speeds)[i]=speed;(*shares)[i]=std::min(.98f,speed*speed*grip.busy(speed,turn,fall,point.crest))/share;}
             drive(metres(i),std::min({limit2[i],limit2[i+1],ahead,behind}),turn,fall,point.crest,(groove.points[i+1].axis.z-point.axis.z)/groove.step,burning);
-            if (clock) clock->push_back(seconds+lapsed);
         }
         if (speeds) {speeds->back()=course.circuit ? speeds->front() : speed;shares->back()=course.circuit ? shares->front() : 0;}
         lapsed+=seconds;
@@ -2277,7 +2275,7 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
     for (const Entry& e:entries) if (e.source==course.route.line.data() && e.length==course.length() && e.model==s.model && e.road==road && e.known==known && e.rules==rules) return e.groove;
     Groove found=known<1 && course.closed() ? honedFor(course,s,rules,wet) : grooveFor(course,s.bike);
     std::vector<float> speeds(found.points.size()),shares(speeds);
-    const auto time=[&](const Groove& groove) {return lapSeconds(course,groove,s,rules,road==Road::Wet ? 1.f : 0.f,Race::Perfect,0,nullptr,false,&speeds,&shares);};
+    const auto time=[&](const Groove& groove) {return lapSeconds(course,groove,s,rules,road==Road::Wet ? 1.f : 0.f,Race::Perfect,0,false,&speeds,&shares);};
     if (known<1) {
         Groove plain=grooveFor(course,s.bike);
         if (found.foot && !plain.foot) plain.build(course,s.bike,true);
@@ -2364,7 +2362,7 @@ const Groove& insideFor(const Course& course,const Spec& s,const Handling& rules
         past=out;
     }
     std::vector<float> speeds(usual.points.size()),shares(speeds);
-    const auto time=[&] {lapSeconds(course,line,s,rules,wet,Race::Perfect,0,nullptr,false,&speeds,&shares);};
+    const auto time=[&] {lapSeconds(course,line,s,rules,wet,Race::Perfect,0,false,&speeds,&shares);};
     if (!line.dives.empty()) time();
     for (int round=0;round<4 && !line.dives.empty();++round) {
         const std::vector<Groove::Point> before=line.points;
@@ -2477,20 +2475,19 @@ V2 rivalRoom(const Course& course,bool bike,float distance) {
 }
 
 // By the same limits as the drive itself.
-float raceSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,
-                  std::vector<float>* clock) {
-    return lapSeconds(course,honedFor(course,s,handling,wet),s,handling,wet,pace,grid,clock,false);
+float raceSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid) {
+    return lapSeconds(course,honedFor(course,s,handling,wet),s,handling,wet,pace,grid,false);
 }
 
 // The same for the drivers of a level.
 float levelSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace,float grid,int level,bool track) {
     const Hand& hand=hands[std::size_t(std::max(0,level))];
-    return lapSeconds(course,honedFor(course,s,handling,wet,hand.line),s,handling,wet,pace,grid,nullptr,false,nullptr,nullptr,level,hand,track);
+    return lapSeconds(course,honedFor(course,s,handling,wet,hand.line),s,handling,wet,pace,grid,false,nullptr,nullptr,level,hand,track);
 }
 
 // To compare many cars, on the plain line and with their numbers taken on trust.
 float roughSeconds(const Course& course,const Spec& s,const Handling& handling,float wet) {
-    return lapSeconds(course,grooveFor(course,s.bike),s,handling,wet,Race::Perfect,0,nullptr,true);
+    return lapSeconds(course,grooveFor(course,s.bike),s,handling,wet,Race::Perfect,0,true);
 }
 
 void advanceRivals(Game& game,float dt) {

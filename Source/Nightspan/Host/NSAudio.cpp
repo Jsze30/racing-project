@@ -442,7 +442,7 @@ class DriveAudio final : public Audio {
         const auto fresh=[&](Moment::Kind kind) {return game.moments[kind].count>toned[kind];};
         if (crossed && game.triumph()) triumph.hit(.5f,1.1f);
         else if (crossed) go.hit(.45f,.7f);
-        else if (fresh(Moment::Split)) (game.moments[Moment::Split].value<0 ? ahead : behind).hit(.5f,1.f);
+        else if (game.race.craft && fresh(Moment::Split)) behind.hit(.5f,1.f); // Ring passed. Road splits are visual only.
         if (fresh(Moment::FinalLap)) finalLap.hit(.5f,1.f);
         for (int i=0;i<Moment::Count;++i) toned[i]=game.moments[i].count;
         const auto call=game.invitation();

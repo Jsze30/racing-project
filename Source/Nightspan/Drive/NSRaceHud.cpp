@@ -221,11 +221,6 @@ void standings(Canvas& c,const Game& game,const Course& course,V2 at,int lap) {
 
     const float alpha=smooth(.6f,1,open);
     if (alpha<=0) return;
-    if (const auto& cut=game.moments[Moment::Cut]; cut.time>game.seconds-Race::Split) {
-        label(c,at+V2{Margin,103},"Cut",20,RaceWhite,Align::Left,alpha,Typeface::Emphasis);
-        figures(c,edge+V2{0,103},raceSplit(cut.value),28,RaceRed,alpha);
-        return;
-    }
     const auto& split=game.moments[Moment::Split];
     const bool compared=split.time>game.seconds-Race::Split, lapped=race.player.next==0;
     if (compared) figures(c,edge+V2{0,103},raceSplit(split.value),28,splitColor(split.value),alpha);
@@ -440,7 +435,7 @@ void raceGuidance(Canvas& c,const Game& game,const Course& course,V2 at,int lap)
 }
 }
 
-// The result on a band that sweeps in over the world, then folds into the head of the results.
+// The finish banner folds into the head of the results.
 // Their pane hangs from it by the given height. Returns the lower edge of the band.
 float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     const Race& race=game.race;
@@ -448,12 +443,14 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     const float t=race.over, small=smooth(0,.09f,t-Race::Results), fold=smooth(.05f,.42f,t-Race::Results);
     // After a catch the view belongs to the two vehicles until time runs almost as usual again.
     const float seen=t-(race.tagged ? .85f : 0.f);
-    const auto away=[&](float start) {const float rest=1-sat((seen-start)/.55f); return rest*rest*rest*rest;};
+    const auto away=[&](float start) {
+        if (!race.tag()) return 0.f; // Show the place and time on the first frame across the line.
+        const float rest=1-sat((seen-start)/.55f);
+        return rest*rest*rest*rest;
+    };
     const RGB ground=race.won() ? RaceYellow : RaceInk, ink=race.won() ? RaceInk : RaceWhite;
     const std::string result=raceResult(game);
-    // Keep the time from the craft HUD as it moves into the banner.
-    // Road races count up. Time trials compare with the previous best.
-    const float roll=race.craft ? 1.f : easeOut((seen-.2f)/.5f);
+    const float roll=race.tag() && !race.craft ? easeOut((seen-.2f)/.5f) : 1.f;
     const std::string time=!race.solo() ? raceTime(race.player.finish*roll) : race.best>0 ? raceSplit(race.player.finish,race.best) : "";
     const float from=head.x+22, end=.485f*64*float(time.size());
     // Only words reach below the line.
@@ -481,7 +478,7 @@ float raceBand(Canvas& c,const Game& game,V2 head,float pane) {
     plate(c,{left-extent.y,top},extent+V2{extent.y,0},ground);
     const float large=1-small, middle=top+.5f*extent.y;
     if (large>0) {
-        label(c,{left+from-240*away(.16f),middle+drop},result,size,ink,Align::Left,large,Typeface::Display); // A moment behind the band.
+        label(c,{left+from-240*away(.16f),middle+drop},result,size,ink,Align::Left,large,Typeface::Display);
         figures(c,{left+extent.x-34,middle+17},time,64,ink,large);
     }
     if (small<=0) return low;

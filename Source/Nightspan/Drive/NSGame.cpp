@@ -1448,7 +1448,7 @@ void Game::advance(float delta, Controls raw) {
                 race.elapsedRest=now-race.elapsed;
             }
             watchStart(raw.throttle,FixedDt);
-            if (race.finished() || race.cut.home>0) raw=rollOut(player);
+            if (race.finished()) raw=rollOut(player);
             else if (race.elapsed<race.launch()) {
                 // Let street traffic approach the grid during the countdown,
                 // and the rival leave first when the player hunts.
@@ -1508,7 +1508,7 @@ void Game::advance(float delta, Controls raw) {
                 // In an event a crash costs everyone only the time it takes. The rest is for the eye.
                 player.damage.restoreDrive();
                 // A wreck that the end of the time finds on the screen is shown to its own end.
-                if ((race.finished() || race.cut.home>0) && !player.wreck.out()) player.wreck={.count=player.wreck.count};
+                if (race.finished() && !player.wreck.out()) player.wreck={.count=player.wreck.count};
                 else if (wreckStep(player,race.player.distance,player.wreck.shielded() && crowded(player),FixedDt)) {
                     raceRecover();
                     return;

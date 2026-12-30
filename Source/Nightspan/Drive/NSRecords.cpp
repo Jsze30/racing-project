@@ -466,7 +466,7 @@ void Game::raceLog(bool leaving) {
             race.craft || race.closed ? none : race.barricades ? "On" : "Off",race.craft ? std::to_string(race.repairs) : "Off",
             race.craft ? std::string(none) : std::to_string(std::ranges::count_if(race.run.path,&Records::Pose::cut)),
             std::to_string(race.craft ? race.field() : race.grid.back()+1),std::to_string(race.place)+" of "+std::to_string(race.field()),
-            raceTime(time),raceSplit(race.cut.total));
+            raceTime(time),raceSplit(0.f)); // Keep the Cut column aligned with older races in the same log.
     }
     race.home=home;
 

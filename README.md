@@ -72,7 +72,7 @@ In solo races on **Cinder Sweep** and **Small Change**, you start sixth.
 You start from the same spot against the clock.
 Older ghosts on these two courses still start at the back.
 With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
-The game keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are.
+The game keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are without playing a sound.
 You face eight cars or eight motorcycles to match your vehicle.
 Computer rivals keep their own bodywork and use your vehicle’s performance.
 Their pace depends on the course, the weather and their skill.
@@ -109,9 +109,8 @@ On a narrow street, passing right beside a gate counts too.
 Mint arrows on the road mark your line.
 The top left corner shows the next turn or the next gate and how far away it is.
 The translucent course map turns with your vehicle and shows the way to the next gate in yellow, the gates behind you in mint and all eight rivals.
-A shortcut beside the road never pays.
-If your whole car leaves the road and saves distance, the time a good driver needs on the road counts, and the clock shows what was added as **Cut**.
-Running wide or being pushed off adds nothing.
+Your place and time appear as soon as you cross the finish line.
+Shortcuts add no time, but you still have to pass the gates in order.
 Rivals start straight ahead in their own lane and move to the racing line once the field has stretched.
 Hold **Backspace** to recover, press **Y** to restart, or use **Esc** to resume, restart or leave the race.
 Recovering also clears the street cars that stand in your way.

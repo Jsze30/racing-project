@@ -666,19 +666,7 @@ struct Race {
     const Spec& performance()const{return spec(event ? pacer : choice);}
     static constexpr float Split=2.8f; // How long a split or a lap time stays in view.
     float elapsed=0,lapStart=0,splitTime=0,missedTime=0;
-    // Time added for driving a shorter way than the course. Each Mac watches its own player.
-    struct Cut {
-        struct Mark {float time=0,at=0;}; // Race clock and distance.
-        std::vector<float> pace; // Seconds of a perfect flying lap, up to each of its evenly spaced places.
-        Mark from,mark; // A little before the car left the road.
-        float inside=0; // How long it has been back on the road.
-        float saved=0; // Metres of the course that it did not have to drive, off the road.
-        float at=0; // The distance a moment ago.
-        float total=0; // Seconds added so far.
-        float home=0; // When a driver who has crossed the line is in, with the added time.
-        bool open=false; // Off the road, or not back for long.
-    } cut{};
-    float time()const{return finished() ? player.finish : cut.home>0 ? std::min(cut.home,elapsed+cut.total) : elapsed+cut.total;} // With the time added so far.
+    float time()const{return finished() ? player.finish : elapsed;}
     struct { bool down=false; float rest=0,at=-1.e3f; } start{}; // The gas before GO: how long it was up, and when it went down.
     double elapsedRest=0; // What a float could not hold of it.
     bool finished()const{return player.finish>0;}
@@ -752,9 +740,9 @@ struct Race {
 };
 // What just happened on the road, for the instruments, the sound and the lens. Only the last one of each kind.
 struct Moment {
-    enum Kind : std::uint8_t { NearMiss, Slipstream, Drift, Air, Start, Pass, Passed, Split, Cut, FinalLap, Best, Count };
+    enum Kind : std::uint8_t { NearMiss, Slipstream, Drift, Air, Start, Pass, Passed, Split, FinalLap, Best, Count };
     double time=-1.e9; // Game::seconds when it happened.
-    float value=0; // Nitro earned, seconds behind the best time, or those added for a cut.
+    float value=0; // Nitro earned or seconds behind the best time.
     float side=0; // From -1 on the left to 1 on the right.
     int count=0; // How often in this event.
 };
@@ -1270,8 +1258,7 @@ struct CarLimits {
 };
 const CarLimits& limitsOf(const Spec& s,const Handling& rules,float wet,bool rough=false); // Rough: on trust, without the pad. Valid until the next call.
 // Seconds from this place on the grid to the finish, for a driver of this pace alone on the road.
-float raceSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace=Race::Perfect,float grid=0,
-                  std::vector<float>* clock=nullptr); // Also the clock along the last lap.
+float raceSeconds(const Course& course,const Spec& s,const Handling& handling,float wet,float pace=Race::Perfect,float grid=0);
 float roughSeconds(const Course& course,const Spec& s,const Handling& handling,float wet); // To compare many cars.
 bool adrift(const City& city,const Vehicle& v); // Whether a car has left the quay, or gone so far into a lake that it floats.
 void enterWater(Vehicle& v);

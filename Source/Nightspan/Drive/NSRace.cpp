@@ -5,7 +5,6 @@
 #include <set>
 
 namespace night {
-bool onAsphalt(const City& city,V3 p,const Hit& street); // In NSQueries.cpp.
 namespace {
 
 Spawn gridPoint(const City& city,const Course& course,float station,float offset) {
@@ -511,61 +510,6 @@ bool crossed(const Course& c,const Hit& gate,V3 from,V3 to,float& fraction) {
     return std::abs(aside)<reach(c,gate) && std::abs(delta.z+std::tan(gate.bank)*aside)<3.f;
 }
 
-// Whether all of a car is beside the road and its kerbs.
-bool offRoad(const City& city,const Course& c,const Hit& axis,const Vehicle& car) {
-    if (speedway::onOval(c,axis)) return !onBanking(axis,car.p);
-    const float half=.5f*spec(car.model).width;
-    if (std::abs(cross(unit(axis.tangent.xy()),(car.p-axis.p).xy()))<=axis.halfWidth+half) return false;
-    // Whoever turns tightly in a junction is far from the line, but still on its asphalt, which is rounded inside the corner.
-    return std::ranges::none_of(std::array{-half,half},[&](float side) {
-        const V3 p=car.p+V3{right(dir(car.yaw))*side,0};
-        const Hit street=city.sample(p,axis.road);
-        if (!onAsphalt(city,p,street)) return false;
-        if (std::ranges::any_of(c.itinerary,[&](int id) {return std::abs(id)==street.road;})) return true;
-        // In a junction the nearest street can be one that the course does not take.
-        const Road& road=city.roads[street.road];
-        const float end=road.length()-street.s;
-        const int node=street.s<end ? road.a : road.b;
-        return std::min(street.s,end)<city.mouth(node) && std::ranges::count(c.route.nodes,node)>0;
-    });
-}
-
-// Whoever takes a shorter way beside the road, and would gain by it, gets the time back that a good driver needs on the road and a little more.
-// Running wide, spinning off or being pushed off takes longer than that anyway, so it costs nothing extra.
-void watchCuts(Game& game,const Course& c,float dt) {
-    constexpr float Before=1.f,After=1.f,Metres=2.f,Slower=1.06f,Extra=.4f,Least=.3f;
-    Race& race=game.race;
-    auto& cut=race.cut;
-    if (cut.pace.size()<2 || (c.jump && race.player.next==0 && race.player.splits.empty())) return;
-    const float at=std::max(0.f,race.player.distance),now=race.elapsed;
-    const Hit axis=c.at(c.circuit ? std::fmod(at,c.length()) : std::min(at,c.length()));
-    const bool off=offRoad(*game.city,c,axis,game.player),was=cut.open && cut.inside==0;
-    if (off || was) cut.saved+=at-cut.at-len((game.player.p-game.previous.p).xy());
-    cut.at=at;
-    cut.open|=off;
-    if (!cut.open) {
-        if (now>cut.mark.time+Before) {cut.from=cut.mark;cut.mark={now,at};}
-        return;
-    }
-    cut.inside=off ? 0.f : cut.inside+dt;
-    if (cut.inside<After && race.player.finish<=0 && cut.home<=0) return;
-    // How long a perfect driver takes for the same piece.
-    const auto perfect=[&](float to) {
-        const float laps=to/c.length(),x=(laps-std::floor(laps))*float(cut.pace.size()-1);
-        const auto i=std::min(std::size_t(x),cut.pace.size()-2);
-        return std::floor(laps)*cut.pace.back()+lerp(cut.pace[i],cut.pace[i+1],x-float(i));
-    };
-    const float added=Slower*(perfect(at)-perfect(cut.from.at))+Extra-(now-cut.from.time);
-    if (cut.saved>Metres && added>=Least) {
-        cut.total+=added;
-        game.moment(Moment::Cut,added);
-        race.splitTime=race.splitTime>0 ? .9f*Race::Split : Race::Split;
-    }
-    cut.open=false;
-    cut.inside=cut.saved=0;
-    cut.from=cut.mark={now,at};
-}
-
 // Columns of the starting grid, metres to either side of the middle.
 float gridColumn(const Course& course) {return course.closed() ? 3.5f : 1.46f;}
 
@@ -855,7 +799,6 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     if (!weather.fixed) for (float wet:{0.f,1.f}) limitsOf(mine,rules,wet); // So that nobody has to find them out when the rain comes.
     // From the first box. Those behind it need longer in step with the distance.
     Paces paces{[&](float pace) {return levelSeconds(c,mine,rules,race.wet,pace,place(0),race.skill);}};
-    raceSeconds(c,mine,rules,race.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.
     const float best=levelSeconds(c,mine,rules,race.wet,Race::Perfect,place(Race::Field-1),race.skill);
     // A level is the time of somebody who loses it in the bends and stays on the gas in between, as people do and as on a race track. How a rival in the streets gets to that time is their own thing.
     // Where most streets are narrow, whoever starts last loses seconds in the queue at the first corner, and there is no room for a mistake. Legend leaves less for one.
@@ -1155,17 +1098,12 @@ void Game::raceStep(float dt) {
             if (p.finish>0 && race.event) roomFinish(int(&r-race.rivals.data()),p.finish);
         }
     }
-    if (race.cut.home>0 && !race.finished() && race.elapsed>=race.cut.home) arrive(*this,c,race.cut.home);
     if (race.finished()) {
         // In a room the others are still racing.
         if (race.event) {
             driver.distance=runOut(c,player.p,driver.distance);
             rank(race);
         }
-        return;
-    }
-    if (race.cut.home>0) { // Over the line, until the added time is up.
-        rank(race);
         return;
     }
     float lapStart=float(driver.splits.size())*length;
@@ -1180,13 +1118,7 @@ void Game::raceStep(float dt) {
     if (pass) {
         const float clock=driver.passed=race.elapsed-(1-fraction)*dt;
         driver.distance=lapStart+next;
-        const bool lap=driver.next+1==int(c.checkpoints.size()),home=lap && int(driver.splits.size())+1==c.laps;
-        if (home) {
-            race.cut.home=clock;
-            watchCuts(*this,c,dt);
-            race.cut.home=clock+race.cut.total;
-        }
-        if (!home || race.cut.total<=0) arrive(*this,c,clock+race.cut.total);
+        arrive(*this,c,clock);
         race.missedTime=0;
         race.offCourse=false;
     } else if (player.wreck.out()) { // Its place in the race waits where it crashed.
@@ -1202,7 +1134,6 @@ void Game::raceStep(float dt) {
         race.offCourse=race.missedTime>.35f;
         if (!missed) driver.distance=lapStart+std::min(station,next-.001f);
     }
-    if (race.cut.home<=0 && !player.wreck.out()) watchCuts(*this,c,dt);
     rank(race);
     raceMoments(dt);
 }
