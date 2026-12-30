@@ -1525,15 +1525,18 @@ static void rideTrack(Vehicle& v,const StuntPark& park,const ParkTrack* track,co
             w.slip=w.slide=w.load=0;
         }
     };
+    const float settling=std::exp(-9.f*dt);
     // Over a crest it stays on for as long as a car in the air would fall faster than the surface drops away.
     if (normal+std::max(0.f,before.z.z)*(JumpGravity-Gravity)<=0) {
         if (!flare) return leave(true);
         // The average bend across both axles can turn before the tires actually clear the next section.
-        const V3 air=v.p-floor+tangent*(speed*dt)-Up*(.5f*JumpGravity*dt*dt);
+        // After one axle lands, the midpoint is still descending toward the riding surface.
+        // Only a drop faster than that descent can separate the tires from the track.
+        const V3 air=before.origin+tangent*(speed*dt)-Up*(.5f*JumpGravity*dt*dt);
         float station=v.trackAt,lateral=v.trackSide;
         if (!track->find(air,station,lateral)) return leave(true);
         const Frame surface=track->at(station,lateral);
-        if (dot(air-surface.origin,surface.z)>0) return leave(true);
+        if (dot(air-surface.origin,surface.z)>v.trackGap*(1-settling)) return leave(true);
     }
     const float load=std::max(0.f,normal);
 
@@ -1600,8 +1603,8 @@ static void rideTrack(Vehicle& v,const StuntPark& park,const ParkTrack* track,co
     if (s.bike) v.trackLean=damp(v.trackLean,lean,9,dt);
     Frame now=axes.compose(pose({},0,0,s.bike ? v.trackLean : 0.f));
     turnBody(now,v.trackTurn);
-    v.trackTurn*=std::exp(-9.f*dt);
-    v.trackGap*=std::exp(-9.f*dt);
+    v.trackTurn*=settling;
+    v.trackGap*=settling;
     const V3 spin=rotationBetween(body,now)/dt;
     storeAxes(v,now,spin);
     v.p=axes.origin;
