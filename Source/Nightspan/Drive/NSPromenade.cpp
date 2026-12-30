@@ -753,14 +753,29 @@ void park(const Ground& p,const Cell& cell) {
                 for (int j=0;j<n;++j) {
                     const float u=lerp(from,to,float(j)/float(n)),v=lerp(from,to,float(j+1)/float(n));
                     const V2 q=on(u),r=on(v);
-                    if (inPlace(sites,r)) break;
+                    if (inPlace(sites,r) || launchRoom(q,half+.8f) || launchRoom(r,half)) break;
                     const V2 w=along*(j ? half : half+.8f),e=along*half; // Wider where it leaves the street.
                     p.lay({q-w,q+w,r+e,r-e},k.path,.038f,.25f);
                     p.kerb(q-w,r-e,k.edge,.07f,.14f);
                     p.kerb(q+w,r+e,k.edge,.07f,.14f);
                 }
             }
-            for (int j=0;j<steps;++j) border(p,bank.at(lerp(a,b,float(j)/float(steps)),kerbside+.85f),bank.at(lerp(a,b,float(j+1)/float(steps)),kerbside+.85f),shoreOf(zone),zone,Rng{rng.next()});
+            for (int j=0;j<steps;++j) {
+                float from=lerp(a,b,float(j)/float(steps));
+                const float to=lerp(a,b,float(j+1)/float(steps));
+                const auto seed=rng.next();
+                const auto bed=[&](float u,float v) {
+                    if (v>u) border(p,bank.at(u,kerbside+.85f),bank.at(v,kerbside+.85f),shoreOf(zone),zone,Rng{seed});
+                };
+                // Leave both wings of the driveway clear where the bridge flares out.
+                for (const auto& entry:road.driveways) if (entry.side>0) {
+                    const float half=entry.width*.5f+2.f;
+                    if (entry.s+half<=from || entry.s-half>=to) continue;
+                    bed(from,entry.s-half);
+                    from=entry.s+half;
+                }
+                bed(from,to);
+            }
         }
     }
 }
@@ -1009,10 +1024,23 @@ void openGround(const Ground& p,const Cell& cell) {
     }
     const OpenLot land(p.city,cell,zone);
     const V2 lo=land.lo;
+    constexpr int most=32;
+    const int n=p.detail>=2 ? most*3/8 : most;
+    const float step=CellSize/float(n);
     struct Growth {float low=-1000,high=-1000,land=Shelf; bool raised=false;};
     const auto growth=[&](V2 q) {
-        const float height=p.city.landHeight(q),room=land.room(q,height);
+        const float height=p.city.landHeight(q);
+        float room=land.room(q,height);
         if (room<-900) return Growth{};
+        // The bridge decks are outside the street network. Keep the paving and the raised grass
+        // off both ends, even where a distant square is wider than the whole deck.
+        const Jump& bridge=Jumps[0];
+        const V2 delta=q-bridge.toe.xy();
+        const float across=cross(bridge.direction,delta);
+        float low,high,z,slope;
+        if (std::abs(across)<bridge.landing.width+step &&
+            bridge.extension(p.city,dot(delta,bridge.direction),low,high,z,slope) && std::abs(z-height)<.5f)
+            room=std::min(room,std::max(low-across,across-high)-(p.detail>=2 ? step*.5f : 0.f));
         const bool raised=cell.onPromenade(q);
         if (k.wild) {
             const float wild=(patchy(q,31)*.65f+patchy(q+V2{57,13},9)*.35f-.36f)*16;
@@ -1025,9 +1053,6 @@ void openGround(const Ground& p,const Cell& cell) {
         }
         return Growth{room-.7f,room-1.1f,height,raised};
     };
-    constexpr int most=32;
-    const int n=p.detail>=2 ? most*3/8 : most;
-    const float step=CellSize/float(n);
     std::vector<Growth> field(std::size_t((n+1)*(n+1)));
     for (int j=0;j<=n;++j) for (int i=0;i<=n;++i) field[std::size_t(j*(n+1)+i)]=growth(lo+V2{float(i),float(j)}*step);
     const auto spot=[&](int x,int y) -> const Growth& {return field[std::size_t(y*(n+1)+x)];};
