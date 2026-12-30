@@ -125,7 +125,7 @@ void Game::overlook(V3 from,float dt) {
     player.overboard=true;
     if (room.together() && !(race.active && race.craft)) raceContacts(from,dt); // Its streets belong to everybody.
     else if (player.p.z<600 && len2(Skipper::landward(player.p.xy()))==0)
-        traffic.tick(*city,player,seconds,dt,trafficTarget(*city,player,traffic.density),from);
+        traffic.tick(*city,player,seconds,dt,trafficTarget(*city,player,traffic.density,race.active),from);
     else traffic.cars.clear();
     player.overboard=false;
 }

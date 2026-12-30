@@ -532,7 +532,7 @@ bool Game::fillStreet(int which) {
         car.road=city->sample(p,car.road).road;
         const Density density=away ? Density::Off : densityFor(*this,seat);
         const bool racing=here && ((room.event.racing>>seat)&1) && !room.event.tag;
-        traffic.guests.push_back({&car,away ? Sight{} : street.sight,density,trafficTarget(*city,car,density),!away && std::exchange(street.fresh,false),
+        traffic.guests.push_back({&car,away ? Sight{} : street.sight,density,trafficTarget(*city,car,density,(room.event.racing>>seat)&1),!away && std::exchange(street.fresh,false),
                                   racing ? &city->courses[room.plan.course] : nullptr,room.plan.barricades});
     }
     if (!used) {

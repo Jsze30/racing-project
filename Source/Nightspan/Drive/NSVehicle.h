@@ -507,10 +507,10 @@ struct TrafficCar {
 };
 // Where a street car drives. A driver looks through all of them in every step, and most are streets away.
 struct Whereabouts {
-    int road;
+    int road,into; // Into: the road that it goes to next.
     bool loose;
-    Whereabouts(const TrafficCar& c) : road(c.road),loose(c.hold<0) {}
-    bool near(const TrafficCar& driver) const {return loose || road==driver.road || road==driver.next;}
+    Whereabouts(const TrafficCar& c) : road(c.road),into(c.next),loose(c.hold<0) {}
+    bool near(const TrafficCar& driver) const {return loose || road==driver.road || road==driver.next || (into>=0 && into==driver.next);}
 };
 V3 trafficStance(const City& city,const TrafficCar& car);
 Frame trafficFrame(const City& city,const TrafficCar& car);
@@ -525,6 +525,7 @@ struct Sight {
 };
 struct Traffic {
     static constexpr int Capacity=256; // Around one person.
+    static constexpr int Raced=60; // The most in a race. Whoever may have more gets streets as full as those of a real city.
     static constexpr int Crowd=2*Capacity; // Around everyone in a room.
     static constexpr double Forgotten=2.5; // Seconds without a host update before a guest drops a street car.
     // Street cars come and go beyond the horizon and grow out of it. Any nearer, only where nobody looks.
