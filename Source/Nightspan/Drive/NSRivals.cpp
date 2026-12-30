@@ -488,9 +488,10 @@ struct Hand {
     float brake=0; // Seconds early on it, beyond early().
     float apex=0; // Share of the way from the middle of the road to the line that they miss.
     float line=1; // Share of the way from the plain line to the best one that they know.
+    float foot=0; // Share of what the brakes give beyond 42 m/s² that they dare to use.
     float late(float speed) const {return gas*smooth(30.f,20.f,speed)*speed;} // In metres.
 };
-constexpr std::array<Hand,Race::levels.size()> hands{{{.line=0},{.line=.1f},{.line=.2f},{.line=.3f},{.line=.45f},{.line=.55f},{.line=.65f},{.line=.75f}}};
+constexpr std::array<Hand,Race::levels.size()> hands{{{.line=0},{.line=.1f},{.line=.2f},{.line=.3f},{.line=.45f,.foot=.25f},{.line=.55f,.foot=.5f},{.line=.65f,.foot=.75f},{.line=.75f,.foot=1}}};
 
 // How tight a bend is for a car this far from the middle. The inside is tighter.
 float curve(const Groove::Point& point,float line,float offset) {
@@ -667,10 +668,11 @@ struct Grip {
     float slow=1; // See slowness().
     float air,drive; // Drag per squared speed, and traction for each m/s² that presses the tires on the road.
     float bold=1; // 1 for whoever uses all of the gas that a turn leaves, 0 for whoever lifts there.
-    Grip(const Spec& s,const Handling& handling,float water,float skill,float abrupt,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
+    Grip(const Spec& s,const Handling& handling,float water,float skill,float abrupt,float foot,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
         air(car.air),drive(driveLimit(s,handling,0,water)/Gravity) {
-        calm=lerp(lerp(12.f,20.f,abrupt),42.f,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
-        ease=lerp(calm,lerp(20.f,42.f,smooth(.35f,.9f,skill)),abrupt);
+        const float most=lerp(42.f,std::max(42.f,std::ranges::max(car.brakes)),foot);
+        calm=lerp(lerp(12.f,20.f,abrupt),most,smooth(.7f,1.f,skill)); // Only the best use all of the brakes for a corner.
+        ease=lerp(calm,lerp(20.f,most,smooth(.35f,.9f,skill)),abrupt);
         soft=lerp(1.f,skill/lerp(.7f,1.f,skill),abrupt);
         slow=slowness(abrupt);
     }
@@ -1082,7 +1084,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
     // Look far enough ahead to brake for every bend within stopping range.
     // Racing leaves a little in hand. The hardest stop is kept for traffic.
     const float abrupt=closed ? abruptness(game.race.skill) : 0.f;
-    Grip grip(performance,rules,game.weather.wet,skill,abrupt);
+    Grip grip(performance,rules,game.weather.wet,skill,abrupt,hand.foot);
     grip.bold=boldness(game.race.skill);
     // With street cars before the corner, brake early enough to drop in behind one.
     for (const Hazard& car:hazards) if (car.gap>0 && car.gap<v*v/24.f) grip.ease=std::min(grip.ease,18.f);
@@ -2245,7 +2247,7 @@ float lapSeconds(const Course& course,const Groove& groove,const Spec& s,const H
     const float abrupt=course.closed() ? abruptness(level) : track ? 1.f : 0.f;
     track|=course.closed();
     const float wide=track ? 1.f : commitment(course,pace),line=wide*(1.f-hand.apex),skill=nerve(pace),share=cornering(abrupt,skill),slowing=braking(abrupt,skill);
-    Grip grip(s,handling,wet,skill,abrupt,rough);
+    Grip grip(s,handling,wet,skill,abrupt,hand.foot,rough);
     grip.bold=boldness(level);
     const float top=daring(track,s,skill),most=1.2f*s.maxSpeed,top2=most*most; // Only nitro goes beyond the first.
     float slowest=1e6f;
