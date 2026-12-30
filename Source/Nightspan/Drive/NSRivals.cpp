@@ -1040,6 +1040,7 @@ constexpr std::array<Temper,Race::levels.size()> tempers{{{0,2},{18,2},{14,2},{1
 constexpr std::size_t Closes=Race::levels.size(); // The first level that shuts the door on whoever comes past. Nobody yet, it costs them more places than it keeps.
 constexpr float Around=1.2f; // The seconds it costs somebody to go round a car that has moved in front of them.
 constexpr std::size_t Dives=3; // The first level that dives to the inside of a slow bend.
+constexpr std::size_t Rolls=3; // The first level that also starts a pass which its bottle does not last for.
 constexpr float Apart=.5f; // Metres between them and us on the way there.
 constexpr float Costs=.3f; // Seconds that the way round the inside may cost.
 constexpr float Level=2.f; // Level is who has their middle no more than so many metres ahead. With less they turn in on us, and both stand.
@@ -1167,9 +1168,10 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             const auto& point=groove.points[groove.index(cellHere+first+int(run/groove.step))];
             float faster=grip.driven(pull(performance,rules,game.weather.wet,mine,skill),mine,curve(point,0,rival.offset),point.fall(rival.offset),point.crest)-Gravity*axis.tangent.z;
             if (flame) {
-                push.velocity={mine,0,0};
-                faster+=nitroPush(push,performance);
-                if ((charge-=beat/NitroSeconds)<0) return false;
+                if ((charge-=beat/NitroSeconds)>=0) {
+                    push.velocity={mine,0,0};
+                    faster+=nitroPush(push,performance);
+                } else if (level<Rolls) return false;
             }
             const float next=mine+faster*beat;
             theirs=std::max(theirs,std::min(performance.maxSpeed,theirs+haste*beat));
