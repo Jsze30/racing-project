@@ -1501,6 +1501,7 @@ void Game::advance(float delta, Controls raw) {
             const V3 from=inAir ? previous.body().origin : previous.p;
             const bool racing = race.active && !race.finished();
             if (!player.freeMotion() && !player.overboard && !player.onLoop()) player.velocity += V3{unit(player.velocity.xy())*(slipstream(*this,player)*FixedDt),0};
+            player.tow=towed(*this,player);
             if (race.active) {
                 raceStep(FixedDt);
                 // In an event a crash costs everyone only the time it takes. The rest is for the eye.

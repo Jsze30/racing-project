@@ -1084,6 +1084,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
     const float dodge=.6f*cornerLimit(performance,rules,v,game.weather.wet,0);
     // Nitro and calm air may carry the car beyond its own top speed. Afterwards it rolls out instead of braking.
     const float draft=slipstream(game,rival.car);
+    Spec pulled=performance;
+    pulled.maxSpeed*=1.f+(rival.car.tow=towed(game,rival.car));
     float limit2=rival.car.burn>0 || draft>0 ? 1.2f*performance.maxSpeed : std::max(daring(closed,performance,skill),v-2.f*dt);
     limit2*=limit2;
     int cellHere;
@@ -1844,7 +1846,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
     const auto& spot=groove.points[groove.index(cellHere)];
     const float strip=course.jump && distance<course.jumpLip ?
         course.jump->stripAcceleration(*game.city,rival.car.p,dir(rival.car.yaw),v) : 0;
-    const float unboosted=grip.driven(pull(performance,rules,game.weather.wet,v,skill),v,curve(spot,line,rival.offset),spot.fall(rival.offset),spot.crest)+strip+draft-Gravity*axis.tangent.z;
+    const float unboosted=grip.driven(pull(pulled,rules,game.weather.wet,v,skill),v,curve(spot,line,rival.offset),spot.fall(rival.offset),spot.crest)+strip+draft-Gravity*axis.tangent.z;
     const float accel=unboosted+nitroPush(rival.car,performance);
 
     // Drive the intended move ahead against every nearby car. If they would

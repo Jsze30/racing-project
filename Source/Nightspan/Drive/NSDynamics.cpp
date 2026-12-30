@@ -353,7 +353,7 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt) {
         torque = -std::min(torque,force)*sat((limit-speed)/std::min(.5f,.16f*limit));
     }
     // Fade drive at the rated road speed. Downhill momentum stays physical.
-    if (!reverse && s.maxSpeed>0.f) torque *= 1.f-smooth(s.maxSpeed-1.15f,s.maxSpeed,speed);
+    if (const float top=s.maxSpeed*(1.f+v.tow); !reverse && top>0.f) torque *= 1.f-smooth(top-1.15f,top,speed);
     return limiter*torque;
 }
 

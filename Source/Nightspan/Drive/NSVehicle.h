@@ -322,6 +322,7 @@ struct Vehicle {
     float driftTime=0; // The car drifts while this is above 0: from Space letting the tail go until the tires have bitten again. At most .6.
     float nitro=0,burn=0; // Charge left in the bottle, and how hard it burns now. Both from 0 to 1.
     bool spent=false; // The bottle ran dry while the button was held.
+    float tow=0; // How much further the engine pulls behind another car in a race, as a share of its top speed.
     float clean=0; // Seconds since this car last touched anything.
     float pushing=0; // Above 0 while the car leans on another one, and a moment longer.
     float pressed=0; // How hard the car has leaned on a rail or wall in the last seconds, as the speed that took, m/s.

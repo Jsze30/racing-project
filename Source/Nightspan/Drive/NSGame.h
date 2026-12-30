@@ -1279,6 +1279,7 @@ inline constexpr float Sinking=2.6f;
 void advanceOverboard(Vehicle& v,float dt,float sinking=1);
 Vehicle interpolateCar(const Vehicle& previous,const Vehicle& now,float f);
 float slipstream(const Game& game,const Vehicle& car); // Acceleration gained in the wake of the cars ahead, m/s².
+float towed(const Game& game,const Vehicle& car); // How much further the engine pulls there, see Vehicle::tow.
 void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt); // Once a step for every driver, after the contacts.
 float startNitro(float late); // What pressing the gas this many seconds after GO is worth.
 Canvas drawInterface(const Game& game,float width,float height);

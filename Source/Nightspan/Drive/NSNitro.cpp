@@ -11,6 +11,7 @@ constexpr float Quick=15.f;                    // Slower than this nothing is wo
 constexpr float DriftPay=.36f, WakePay=.30f;   // Bottles a second.
 constexpr float AirPay=.20f, RingPay=.15f, FreePay=.022f;
 constexpr float WakeShare=.25f;                // The slipstream pays in portions this large.
+constexpr float WakeReach=.04f;                // Right behind another car in a race the engine pulls this much further.
 constexpr float MissRoom=1.f;                  // Metres between the bodies that still count as a near miss.
 constexpr float StartRoom=.13f;                // Seconds around GO that count as a perfect start.
 
@@ -110,6 +111,10 @@ float slipstream(const Game& game,const Vehicle& car) {
     if (calm==0) return 0;
     const Spec s=game.race.active ? game.race.performance() : spec(car.model);
     return .36f*calm*.61f*len2(car.velocity.xy())*s.drag/s.mass;
+}
+
+float towed(const Game& game,const Vehicle& car) {
+    return game.race.active && canDraft(game) ? WakeReach*wake(game,car) : 0;
 }
 
 // The flame is one stream for as long as the button is held, over crests and jumps too, where it costs nothing.
