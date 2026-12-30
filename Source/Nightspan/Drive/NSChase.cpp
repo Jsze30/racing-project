@@ -917,6 +917,33 @@ void threadTraffic(Game& game,Race::Rival& rival,const Limits& limits,float skil
     blocks.reserve(64);
     std::array<std::array<float,Cells>,Steps+1> toll;
     std::array<float,Steps+1> plan;
+    // Somebody who stands still often has a queue behind them, and the way there goes past it at an angle.
+    // The box around a car that stands askew is up to a metre wider than the car, so count only the part that is beside this one.
+    const bool pass=straightAtPlayer && len2(game.player.velocity.xy())<1;
+    const auto beside=[](V2 p,V2 nose,V2 flank,float reach,float& low,float& high) {
+        const std::array<V2,4> corners{p+nose+flank,p+nose-flank,p-nose-flank,p-nose+flank};
+        for (int i=0;i<4;++i) {
+            const V2 a=corners[i],way=corners[(i+1)%4]-a;
+            float from=0,to=1;
+            if (std::abs(way.x)>.001f) {
+                const float u=(-reach-a.x)/way.x,w=(reach-a.x)/way.x;
+                from=std::max(from,std::min(u,w));
+                to=std::min(to,std::max(u,w));
+            } else if (std::abs(a.x)>reach) continue;
+            if (from>to) continue;
+            low=std::min({low,a.y+way.y*from,a.y+way.y*to});
+            high=std::max({high,a.y+way.y*from,a.y+way.y*to});
+        }
+    };
+    // Nor must one that is this close already pin it down.
+    std::array<bool,Traffic::Capacity> tight{};
+    for (int k=0;pass && k<count;++k) for (const V2 axis:{marks[0].along,dir(car.yaw)}) {
+        const TrafficCar& other=*others[k].car;
+        const V2 d=(spots[k][0].p-car.p).xy(),f=spots[k][0].facing,nose{dot(axis,f),cross(axis,f)};
+        float low=1e6f,high=-1e6f;
+        beside({dot(axis,d),cross(axis,d)},nose*other.halfLength(),right(nose)*other.halfWidth(),.5f*s.length+.4f,low,high);
+        tight[k]=tight[k] || (low<half+.25f && high>-half-.25f);
+    }
     int last=steps; // Nothing past the moment of catching the player from behind matters.
     const auto spare=[&](int j) {return lerp(.7f,.4f,skill)+.03f*float(j);};
     // Drive down the line at this pace, or at the present one until later, and mark what is in the way, and when.
@@ -966,7 +993,16 @@ void threadTraffic(Game& game,Race::Rival& rival,const Limits& limits,float skil
                 }
                 const float l=lerp(a2,b2,from),h=lerp(a2,b2,to);
                 const float lean=std::abs(here.lean)>std::abs(then.lean) ? here.lean : then.lean;
-                const float low=std::min(l,h)-width-std::max(0.f,lean),high=std::max(l,h)+width+std::max(0.f,-lean);
+                float low=std::min(l,h)-width-std::max(0.f,lean),high=std::max(l,h)+width+std::max(0.f,-lean);
+                if (pass) {
+                    const V2 f=spots[k][j+1].facing,nose=V2{dot(then.along,f),cross(then.along,f)};
+                    float least=1e6f,most=-1e6f;
+                    for (float u:{0.f,.25f,.5f,.75f,1.f}) beside({lerp(a1,b1,u),lerp(a2,b2,u)},nose*other.halfLength(),right(nose)*other.halfWidth(),.5f*s.length+.4f,least,most);
+                    if (least>most) continue;
+                    const float room=tight[k] ? half+.05f : half+.2f+.01f*float(j);
+                    low=least-room-std::max(0.f,lean);
+                    high=most+room+std::max(0.f,-lean);
+                }
                 if (from<.75f) blocks.push_back({low,high,j,oncoming});
                 if (to>.25f) blocks.push_back({low,high,j+1,oncoming});
             }
@@ -1085,7 +1121,7 @@ void threadTraffic(Game& game,Race::Rival& rival,const Limits& limits,float skil
                 const V2 e=q.xy()-p,g=b.facing;
                 if (len2(e)>100.f || std::abs(q.z-layers[j].p.z)>2.5f) continue;
                 const TrafficCar& other=*others[k].car;
-                const float c=std::abs(dot(f,g)),w=std::sqrt(std::max(0.f,1-c*c)),l=.5f*s.length+.15f,h=half+.1f+.005f*std::max(0.f,v-15.f);
+                const float c=std::abs(dot(f,g)),w=std::sqrt(std::max(0.f,1-c*c)),l=.5f*s.length+(tight[k] ? .05f : .15f),h=half+(tight[k] ? .05f : .1f+.005f*std::max(0.f,v-15.f));
                 if (std::abs(dot(e,f))<l+c*other.halfLength()+w*other.halfWidth() && std::abs(cross(f,e))<h+c*other.halfWidth()+w*other.halfLength() &&
                     std::abs(dot(e,g))<other.halfLength()+c*l+w*h && std::abs(cross(g,e))<other.halfWidth()+c*h+w*l) return j;
             }
