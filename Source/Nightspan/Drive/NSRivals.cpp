@@ -1041,6 +1041,7 @@ constexpr std::size_t Dives=3; // The first level that dives to the inside of a 
 constexpr std::size_t Passes=3; // The first level that takes a run-up with the bottle to get past somebody before the next bend.
 constexpr float Apart=.5f; // Metres between them and us on the way there.
 constexpr float Clear=2.f,Slack=10.f,Room=.7f; // Metres that have to be between the bumpers by then, how many fewer will do once it is on, and seconds to the next one in front of them.
+constexpr float Blown=1.2f; // How far beyond its own top speed the bottle or calm air may carry a car.
 constexpr float Costs=.3f; // Seconds that the way round the inside may cost.
 constexpr float Level=2.f; // Level is who has their middle no more than so many metres ahead. With less they turn in on us, and both stand.
 constexpr float Early=4.f; // Seconds before they turn in, at most. Begun sooner, they have the time to shut the door.
@@ -1092,7 +1093,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
     const float dodge=.6f*cornerLimit(performance,rules,v,game.weather.wet,0);
     // Nitro and calm air may carry the car beyond its own top speed. Afterwards it rolls out instead of braking.
     const float draft=slipstream(game,rival.car);
-    float limit2=rival.car.burn>0 || draft>0 ? 1.2f*performance.maxSpeed : std::max(daring(closed,performance,skill),v-2.f*dt);
+    float limit2=rival.car.burn>0 || draft>0 ? Blown*performance.maxSpeed : std::max(daring(closed,performance,skill),v-2.f*dt);
     limit2*=limit2;
     int cellHere;
     groove.cell(distance,cellHere);
@@ -1363,13 +1364,13 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         constexpr float Beat=.1f;
         thread_local std::vector<float> ourRoad,theirRoad;
         // How fast one may be so many metres from here on that road, with our tires, brakes and eyes on both.
-        const auto brakesOf=[&](const Groove& road,std::vector<float>& most,float far) {
+        const auto brakesOf=[&](const Groove& road,std::vector<float>& most,float far,float highest2) {
             most.resize(std::size_t(far/road.step)+2);
-            float bound=top2;
+            float bound=highest2;
             for (int i=int(most.size())-1;i>=0;--i) {
                 const auto& point=road.points[road.index(cellHere+i)];
                 const float bent=curve(point,1,0),fall=point.fall(point.offset),metres=std::max(.5f*road.step,road.points[road.index(cellHere+i+1)].run-point.run);
-                bound=grip.carry(bent,fall,point.crest,share,i+1<int(most.size()) ? grip.before(bound,bent,fall,point.crest,metres,slowing) : top2);
+                bound=grip.carry(bent,fall,point.crest,share,i+1<int(most.size()) ? grip.before(bound,bent,fall,point.crest,metres,slowing) : highest2);
                 most[std::size_t(i)]=std::sqrt(bound);
             }
             return [&,step=road.step](float metres,float speed) {return most[std::min(most.size()-1,std::size_t(std::max(0.f,metres+(early(skill)+hand.brake)*speed)/step))];};
@@ -1382,7 +1383,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         };
         // Would we be level with them in time, with the bottle until the brakes or without, and is there a place in front of them?
         const auto reaches=[&](const Prey& seen,float room,bool flame) {
-            const auto ourMost=brakesOf(*innerLine,ourRoad,door.apex),theirMost=brakesOf(groove,theirRoad,door.apex);
+            const auto ourMost=brakesOf(*innerLine,ourRoad,door.apex,top2),theirMost=brakesOf(groove,theirRoad,door.apex,top2);
             float charge=flame ? rival.car.nitro : 0.f,mine=0,his=seen.gap,ours=v,theirs=seen.along,fastest=0,near=0,time=0;
             for (;his<door.in && time<=Early;time+=Beat) {
                 if (charge>0) {
@@ -1402,8 +1403,8 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         // With the bottle from here on, on that side of them (1 is the right), would we be so many metres clear before they brake? Until we are out of their lane, or where
         // the road has no room beside their line, we have to be able to stay behind. Getting out takes a good second of road with grip to spare.
         const auto clears=[&](const Prey& seen,float flank,float room,float clear) {
-            const float far=std::min(9.f*std::max(25.f,v),600.f),apart=seen.widths+Apart;
-            const auto most=brakesOf(groove,ourRoad,far);
+            const float far=std::min(9.f*std::max(25.f,v),600.f),apart=seen.widths+Apart,blown=Blown*performance.maxSpeed,bold=daring(closed,performance,skill);
+            const auto most=brakesOf(groove,ourRoad,far,blown*blown);
             float charge=rival.car.nitro,mine=0,his=seen.gap,ours=v,theirs=seen.along,out=std::max(0.f,-flank*across(seen))/apart,time=0;
             for (;time<8.f && mine<far && his<far && most(his,theirs)>theirs-.4f;time+=Beat) {
                 const auto& point=groove.points[groove.index(cellHere+int(mine/groove.step))];
@@ -1411,11 +1412,13 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
                 const bool fits=(flank>0 ? point.high-point.offset : point.offset-point.low)>apart;
                 if (fits && std::min(grip.spare(-1,ours,bent,fall,point.crest),grip.spare(1,ours,bent,fall,point.crest))>3.f) out+=Beat/1.6f;
                 if (!fits && his-mine<seen.halves+1.f) return false;
+                const float before=ours;
                 if (charge>0) {
                     ours+=burnt(ours);
                     charge-=Beat/NitroSeconds;
                 }
                 ours=next(ours,most(mine,ours));
+                if (charge<=0) ours=std::min(ours,std::max(bold,before-2.f*Beat)); // Faster than that only with the bottle, and then we roll out.
                 if (out<1 || !fits) ours=std::min(ours,std::sqrt(theirs*theirs+2.f*firm*std::max(0.f,his-mine-seen.halves-.5f)));
                 theirs=next(theirs,most(his,theirs));
                 mine+=ours*Beat;
@@ -1427,7 +1430,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         const auto comes=[&](const Prey& seen) {
             struct {float here=1e6f,past=1e6f;} at;
             const float far=std::min(6.f,until)*v;
-            const auto most=brakesOf(groove,ourRoad,far+50.f);
+            const auto most=brakesOf(groove,ourRoad,far+50.f,top2);
             float mine=0,his=seen.gap,ours=v,theirs=seen.along;
             for (float time=Beat;mine<far && at.past>1e5f;time+=Beat) {
                 ours=next(ours,most(mine,ours));
