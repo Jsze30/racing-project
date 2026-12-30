@@ -1809,6 +1809,8 @@ class StreamedScene final : public Scene {
                         contactPatch({motion.mesh,pose(shown.p,shown.yaw)},*city,kind.length,kind.width,&shown);
                     glare({motion.mesh},*city,kind,shown.damage,shown.body(),eye,shown.road,shown.braking,1-daylight,game.weather.wet);
                     nitroJet(motion,shown,eye,game.seconds);
+                    if (shown.waterTime < 0 && shown.scrapeSpeed > 7.f && d2 < 95.f*95.f)
+                        metalContact({motion.mesh},shown,eye,game.seconds,detail==0 && d2 < 26.f*26.f);
                 }
                 // roomStep ends the observation when a friend leaves this street.
                 // Also wait until the corresponding body is actually visible.

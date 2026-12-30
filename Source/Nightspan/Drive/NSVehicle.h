@@ -348,6 +348,7 @@ struct Vehicle {
     Damage damage{};
     // World XY arm from axle midpoint, unit normal into the player, m/s and contact width in meters.
     void strike(V2 arm,V2 inward,float closing,float deltaV,float slide,float span);
+    void fadeImpact(float dt);
     bool shifting()const{return shiftTime>ShiftHold;}
     int track=-1; // Which of the park's tracks carries it, metres along that and to the right of its middle.
     static constexpr int Cage=1000; // The walls and the roof of the park do, instead of a track.

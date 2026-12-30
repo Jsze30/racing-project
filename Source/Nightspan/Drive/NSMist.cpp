@@ -270,6 +270,8 @@ void shockwave(Geo g, const City& city, const Damage::Burst& b, const Frame& eye
     puffs(g,eye,cloud);
 }
 
+} // namespace
+
 // Steel along a wall or another car, for as long as they touch.
 void metalContact(Geo g, const Vehicle& v, const Frame& eye, double time, bool high) {
     const float grind = smooth(7.f,26.f,v.scrapeSpeed);
@@ -296,6 +298,7 @@ void metalContact(Geo g, const Vehicle& v, const Frame& eye, double time, bool h
     }
 }
 
+namespace {
 // Where a loose piece is after so many seconds: a throw, one hop, then a slide to rest.
 struct Throw {
     V3 p{};

@@ -2112,6 +2112,7 @@ float climbTo(const Course& course,const Hit& axis,float lane) {
 void move(const City& city,const Course& course,const Groove& groove,Race::Rival& rival,Step step,float dt) {
     Vehicle& car=rival.car;
     const Spec& s=spec(car.model);
+    car.fadeImpact(dt);
     const float speed=step.speed,line=step.line;
     const float acceleration=(speed-rival.speed)/dt;
     const float drift=line*(groove.offset(rival.progress.distance+step.station)-groove.offset(rival.progress.distance));
