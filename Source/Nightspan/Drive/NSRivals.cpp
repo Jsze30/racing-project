@@ -1040,7 +1040,8 @@ constexpr float Around=1.2f; // The seconds it costs somebody to go round a car 
 constexpr std::size_t Dives=3; // The first level that dives to the inside of a slow bend.
 constexpr std::size_t Passes=3; // The first level that takes a run-up with the bottle to get past somebody before the next bend.
 constexpr float Apart=.5f; // Metres between them and us on the way there.
-constexpr float Clear=2.f,Slack=10.f,Room=.7f; // Metres that have to be between the bumpers by then, how many fewer will do once it is on, and seconds to the next one in front of them.
+constexpr float Clear=2.f,Slack=10.f,Room=.7f; // Metres that we have to be further than that, how many fewer will do once it is on, and seconds to the next one in front of them.
+constexpr float Over=2.f; // Seconds that it takes to get out of somebody's lane.
 constexpr float Blown=1.2f; // How far beyond its own top speed the bottle or calm air may carry a car.
 constexpr float Costs=.3f; // Seconds that the way round the inside may cost.
 constexpr float Level=2.f; // Level is who has their middle no more than so many metres ahead. With less they turn in on us, and both stand.
@@ -1363,17 +1364,18 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
         // To look ahead: both go flat out from now on, and nobody counts on a mistake of the other.
         constexpr float Beat=.1f;
         thread_local std::vector<float> ourRoad,theirRoad;
-        // How fast one may be so many metres from here on that road, with our tires, brakes and eyes on both.
-        const auto brakesOf=[&](const Groove& road,std::vector<float>& most,float far,float highest2) {
+        // How fast one may be so many metres from here on that road, with our tires, brakes and eyes on both. Or as well as the car can, for a person, who may be better than we are.
+        const auto brakesOf=[&](const Groove& road,std::vector<float>& most,float far,float highest2,bool best=false) {
             most.resize(std::size_t(far/road.step)+2);
+            const float corners=best ? 1.f : share,brakes2=best ? 1.f : slowing,sooner=best ? 0.f : early(skill)+hand.brake;
             float bound=highest2;
             for (int i=int(most.size())-1;i>=0;--i) {
                 const auto& point=road.points[road.index(cellHere+i)];
                 const float bent=curve(point,1,0),fall=point.fall(point.offset),metres=std::max(.5f*road.step,road.points[road.index(cellHere+i+1)].run-point.run);
-                bound=grip.carry(bent,fall,point.crest,share,i+1<int(most.size()) ? grip.before(bound,bent,fall,point.crest,metres,slowing) : highest2);
+                bound=grip.carry(bent,fall,point.crest,corners,i+1<int(most.size()) ? grip.before(bound,bent,fall,point.crest,metres,brakes2) : highest2);
                 most[std::size_t(i)]=std::sqrt(bound);
             }
-            return [&,step=road.step](float metres,float speed) {return most[std::min(most.size()-1,std::size_t(std::max(0.f,metres+(early(skill)+hand.brake)*speed)/step))];};
+            return [&,sooner,step=road.step](float metres,float speed) {return most[std::min(most.size()-1,std::size_t(std::max(0.f,metres+sooner*speed)/step))];};
         };
         const auto next=[&](float speed,float most) {return std::min(speed+pull(performance,rules,game.weather.wet,speed,skill)*Beat,most);};
         const auto burnt=[&](float speed) {
@@ -1400,31 +1402,47 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             }
             return time<=Early && near>=Beside && room>Ahead*fastest && time>=Shown+.3f+std::abs(innerLine->offset(distance)-rival.offset)/3.f;
         };
-        // With the bottle from here on, on that side of them (1 is the right), would we be so many metres clear before they brake? Until we are out of their lane, or where
-        // the road has no room beside their line, we have to be able to stay behind. Getting out takes a good second of road with grip to spare.
+        // With the bottle for as long as it lasts, on that side of them (1 is the right): are we past when we turn in for the next slow bend, or at least level with them on the inside?
+        // Both go flat out, and a person brakes as late as the car can. Until we are out of their lane, or where the road has no room beside them, we have to be able to stay behind.
         const auto clears=[&](const Prey& seen,float flank,float room,float clear) {
-            const float far=std::min(9.f*std::max(25.f,v),600.f),apart=seen.widths+Apart,blown=Blown*performance.maxSpeed,bold=daring(closed,performance,skill);
-            const auto most=brakesOf(groove,ourRoad,far,blown*blown);
-            float charge=rival.car.nitro,mine=0,his=seen.gap,ours=v,theirs=seen.along,out=std::max(0.f,-flank*across(seen))/apart,time=0;
-            for (;time<8.f && mine<far && his<far && most(his,theirs)>theirs-.4f;time+=Beat) {
-                const auto& point=groove.points[groove.index(cellHere+int(mine/groove.step))];
+            const bool person=seen.who<0 || game.race.rivals[std::size_t(seen.who)].remote();
+            const float far=std::min(9.f*std::max(25.f,v),600.f),apart=seen.widths+Apart,aside=seen.place-groove.offset(distance+seen.gap),
+                blown=Blown*performance.maxSpeed,bold=daring(closed,performance,skill);
+            const auto ourMost=brakesOf(groove,ourRoad,far,blown*blown),theirMost=brakesOf(groove,theirRoad,far,blown*blown,person);
+            float charge=rival.car.nitro,mine=0,his=seen.gap,ours=v,theirs=seen.along,out=std::max(0.f,-flank*across(seen))/apart,time=0,in=1e6f,way=0;
+            for (;time<8.f && mine<std::min(in,far) && his<std::min(in,far);time+=Beat) {
+                if (in>1e5f && theirMost(his,theirs)<theirs-.4f) { // They brake. For a slow bend? Then where does one turn in for it?
+                    const auto at=[&](int i) -> const Groove::Point& {return groove.points[groove.index(cellHere+i)];};
+                    const auto force=[&](int i) {return at(i).bend*at(i).pace*at(i).pace;};
+                    const int from=int(his/groove.step),end=int(far/groove.step);
+                    int apex=from;
+                    for (int i=from;i<end && at(i).pace<=at(apex).pace+1.f;++i) if (at(i).pace<at(apex).pace) apex=i;
+                    if (at(apex).pace<.9f*theirs) {
+                        way=std::copysign(1.f,force(apex));
+                        int turn=apex;
+                        while (turn>from && way*force(turn-1)>=.5f*std::abs(force(apex))) --turn;
+                        in=float(turn)*groove.step;
+                    }
+                }
+                const auto& point=groove.points[groove.index(cellHere+int(std::max(0.f,mine)/groove.step))];
                 const float bent=curve(point,1,0),fall=point.fall(point.offset);
-                const bool fits=(flank>0 ? point.high-point.offset : point.offset-point.low)>apart;
-                if (fits && std::min(grip.spare(-1,ours,bent,fall,point.crest),grip.spare(1,ours,bent,fall,point.crest))>3.f) out+=Beat/1.6f;
-                if (!fits && his-mine<seen.halves+1.f) return false;
-                const float before=ours;
-                if (charge>0) {
+                // Beside them as they drive now, and beside the usual line, since they may do either.
+                const float place=clamp(point.offset+aside,point.low,point.high),free=flank>0 ? point.high-std::max(place,point.offset) : std::min(place,point.offset)-point.low;
+                const bool fits=free>seen.widths+.1f;
+                if (fits && std::min(grip.spare(-1,ours,bent,fall,point.crest),grip.spare(1,ours,bent,fall,point.crest))>3.f) out+=Beat/Over;
+                if (!fits && std::abs(his-mine)<seen.halves+1.f) return false;
+                const float held=out<1 || (!fits && his>mine) ? std::sqrt(theirs*theirs+2.f*firm*std::max(0.f,his-mine-seen.halves-.5f)) : 1e3f,before=ours;
+                if (charge>0 && ours<held) {
                     ours+=burnt(ours);
                     charge-=Beat/NitroSeconds;
                 }
-                ours=next(ours,most(mine,ours));
-                if (charge<=0) ours=std::min(ours,std::max(bold,before-2.f*Beat)); // Faster than that only with the bottle, and then we roll out.
-                if (out<1 || !fits) ours=std::min(ours,std::sqrt(theirs*theirs+2.f*firm*std::max(0.f,his-mine-seen.halves-.5f)));
-                theirs=next(theirs,most(his,theirs));
+                ours=std::min(next(ours,ourMost(mine,ours)),held);
+                if (charge<=0) ours=std::min(ours,std::max(bold,before-2.f*Beat));
+                theirs=next(theirs,theirMost(his,theirs));
                 mine+=ours*Beat;
                 his+=theirs*Beat;
             }
-            return his-mine<-seen.halves-clear && time>=Shown && room>Room*theirs;
+            return his-mine<(flank*way>0 ? Level : -seen.halves)-clear && time>=Shown && room>Room*theirs;
         };
         // The seconds until their bumper is at ours, and until they are past, if that is before the next bend. Whose nitro burns has it all the way.
         const auto comes=[&](const Prey& seen) {
@@ -1478,7 +1496,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
                 if (rival.attack==Attack::Pass) {
                     // With the bottle until we are past, or would not be before they brake. Then we still keep out of their lane: over once we have turned in,
                     // or are able to stay behind them. Somebody who goes back in front of them sooner has them in the boot at the brakes, however far ahead.
-                    running=!hit && seen.gap>-1.1f*seen.halves && (seen.gap<=seen.halves || clears(seen,rival.way,1e6f,-seen.halves-Slack));
+                    running=!hit && seen.gap>-1.1f*seen.halves && (seen.gap<=seen.halves || clears(seen,rival.way,1e6f,Clear-Slack));
                     if (until<.5f || rival.level>0) rival.level+=dt; // Near the brakes, or on them.
                     if ((rival.level>0 && (turning || until>1.f)) || bumper>38.f || (!running && seen.gap>seen.halves && v*v<=seen.along*seen.along+2.f*firm*std::max(0.f,bumper-.5f))) leave();
                     break;
