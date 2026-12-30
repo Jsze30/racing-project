@@ -54,7 +54,10 @@ V2 roadside(const Course& course,const Hit& axis,float less) {
     const float edge=std::max(0.f,axis.halfWidth-less);
     return {speedway::onOval(course,axis) ? less+.5f-speedway::Apron : -edge,edge}; // The pit wall stands right on its end.
 }
-V2 room(const Course& course,const Hit& axis,const Spec& s) {return roadside(course,axis,.5f*s.width+.32f);}
+V2 room(const Course& course,const Hit& axis,const Spec& s) {
+    const float edge=std::max(0.f,axis.halfWidth-.5f*s.width-.32f); // Taken off one after the other, as before: the sum of both rounds differently, and a race on any street would run another way.
+    return {speedway::onOval(course,axis) ? .5f*s.width+.32f+.5f-speedway::Apron : -edge,edge};
+}
 bool within(V2 road,float place) {return place>road.x && place<road.y;}
 constexpr std::size_t Strip=3; // The first level that follows and passes on that level asphalt as well.
 // How much higher than its middle the road is that far to the side.
