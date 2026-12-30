@@ -524,6 +524,7 @@ The event starts when everyone joins, or after ten seconds if at least one frien
 If nobody joins or you cancel with **Esc**, you can try again with the same settings.
 To start alone, turn off every invitation and select **Start solo**.
 Press **N** during a race or Chase to invite friends later.
+Computer rivals keep their original performance and target pace when a friend joins a race or the driver who started it leaves.
 A solo Chase restarts against the first friend to join, and each extra friend becomes a hunter.
 Type a name of up to twelve characters at the top of **Play together**, or in your own line of the list once the room is open.
 Without one, you are Player 1 to Player 8.

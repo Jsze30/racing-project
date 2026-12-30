@@ -831,10 +831,12 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     float narrow=0;
     for (float s=0;s<c.length();s+=10) if (const Hit at=c.at(s);at.road>=0 && city->roads[at.road].narrow()) narrow+=10/c.length();
     // Where nearly all of a short race is narrow, nobody gets past the whole field, so the player starts in the middle of it.
+    // A solo grid keeps that spot when friends join. Only races arranged together have a start request.
+    const int own=(!race.event || !room.plan.request) && narrow>.75f && c.length()*c.laps<3000 ? 5 : Race::Field-1;
     if (!race.event) {
-        const int own=narrow>.75f && c.length()*c.laps<3000 ? 5 : Race::Field-1;
         for (int slot=0;slot<Race::Field-1;++slot) race.grid[slot]=std::uint8_t(slot+(slot>=own));
         race.grid.back()=std::uint8_t(own);
+        race.wet=weather.wet;
     }
     race.player.distance=place(race.grid.back());
     setVehicle(model,gridPoint(*city,c,race.player.distance,lane(race.grid.back())));
@@ -850,40 +852,49 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     // The whole field plans against the same car it will drive with. Only
     // the body, line, reaction, grid position and skill vary by opponent.
     const Spec mine=race.performance();
-    race.wet=weather.wet;
     if (!weather.fixed) for (float wet:{0.f,1.f}) limitsOf(mine,rules,wet); // So that nobody has to find them out when the rain comes.
     // From the first box. Those behind it need longer in step with the distance.
-    Paces paces{[&](float pace) {return levelSeconds(c,mine,rules,weather.wet,pace,place(0),race.skill);}};
-    raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.
-    const float best=levelSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),race.skill);
+    Paces paces{[&](float pace) {return levelSeconds(c,mine,rules,race.wet,pace,place(0),race.skill);}};
+    raceSeconds(c,mine,rules,race.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.
+    const float best=levelSeconds(c,mine,rules,race.wet,Race::Perfect,place(Race::Field-1),race.skill);
     // A level is the time of somebody who loses it in the bends and stays on the gas in between, as people do and as on a race track. How a rival in the streets gets to that time is their own thing.
     // Where most streets are narrow, whoever starts last loses seconds in the queue at the first corner, and there is no room for a mistake. Legend leaves less for one.
     const float spare=race.skill==int(Race::levels.size())-1 ? .04f : .05f;
     const auto share=[&](int i) {
-        const float quick=paces.seconds(Race::Perfect),lost=levelSeconds(c,mine,rules,weather.wet,Race::pace(race.skill,i,c.closed()),place(0),race.skill,true)/quick-1;
+        const float quick=paces.seconds(Race::Perfect),lost=levelSeconds(c,mine,rules,race.wet,Race::pace(race.skill,i,c.closed()),place(0),race.skill,true)/quick-1;
         return 1+lost+smooth(.35f,.65f,narrow)*(2.5f/quick+spare+.6f*lost);
     };
     const float quickest=share(0),slowest=share(Race::Field-2);
     // In a room the host has already chosen.
     const auto entries=race.event || race.skill<=Race::Off ? std::vector<Model>{} : opponents(id,model,race.skill);
+    std::array<Race::Rival*,Race::Field> grid{};
     for (int slot=0;slot<int(race.rivals.size());++slot) {
         auto& r=race.rivals[slot];
-        if (r.progress.distance<=Race::OffCourse) continue; // A friend who stays where they are.
-        const int stand=race.grid[slot],i=race.event ? stand : slot; // Their order stays the same with the player among them.
+        if (r.progress.distance>Race::OffCourse) grid[race.grid[slot]]=&r;
+    }
+    // Paces refines each answer with the preceding ones. Solve in grid order on every Mac,
+    // including a rival whose place a friend took partway through the race.
+    for (int stand=0;stand<Race::Field;++stand) {
+        if (!grid[stand] && (!late || race.skill<=Race::Off || stand==own)) continue;
+        const int i=stand-(stand>own);
+        // The best are on the gas with the lights, which fills their nitro as it does the player's.
+        const float slow=sat(1-float(race.skill)/float(Race::levels.size()-1));
+        const float reaction=.02f+.26f*slow*slow+lerp(.004f,.014f,slow)*float((i*3+id)%8);
+        const float back=float(i)/float(Race::Field-2),par=lerp(quickest,slowest,back*back);
+        const float time=best*par-reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(stand))/(place(0)-place(Race::Field-1));
+        // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
+        // Where a slow driver loses hardly any time either, the fading ends early in the same way.
+        const float fade=clamp(std::min(1-paces.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,paces.seconds(.1f)/time-1),0.f,Fade);
+        const float pace=paces.of(time*(1-fade)),finish=paces.of(time*(1+fade));
+        if (!grid[stand]) continue;
+        auto& r=*grid[stand];
         const Model other=race.event ? r.car.model : entries[i];
         if (!race.event) r.finish=(id+i*3+1)%FinishCount;
         r.offset=lane(stand);
         r.progress.distance=place(stand);
-        // The best are on the gas with the lights, which fills their nitro as it does the player's.
-        const float slow=sat(1-float(race.skill)/float(Race::levels.size()-1));
-        r.reaction=.02f+.26f*slow*slow+lerp(.004f,.014f,slow)*float((i*3+id)%8);
-        const float back=float(i)/float(Race::Field-2),par=lerp(quickest,slowest,back*back);
-        const float time=best*par-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(stand))/(place(0)-place(Race::Field-1));
-        // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
-        // Where a slow driver loses hardly any time either, the fading ends early in the same way.
-        const float fade=clamp(std::min(1-paces.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,paces.seconds(.1f)/time-1),0.f,Fade);
-        r.pace=paces.of(time*(1-fade));
-        r.late=paces.of(time*(1+fade));
+        r.reaction=reaction;
+        r.pace=pace;
+        r.late=finish;
         r.car=spawnVehicle(other,gridPoint(*city,c,r.progress.distance,r.offset));
         integrateVehicle(r.car,{},*city,FixedDt,weather.wet);
         r.previous=r.car;

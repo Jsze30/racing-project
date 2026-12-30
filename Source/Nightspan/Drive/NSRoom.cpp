@@ -758,6 +758,9 @@ struct Lineup {
     double go=0;
     Room::Plan plan{};
     Handling rules{};
+    // Keep the original performance and racing line even when a different Mac takes over.
+    Model pacer=Model::Kestrel;
+    float wet=0;
     std::array<std::uint8_t,Race::Field> model{},paint{},grid{};
     std::array<Spawn,Room::Seats> spots{}; // Chase only.
     std::array<float,Race::Field> along{}; // Course distances in a race that somebody began alone.
@@ -817,6 +820,8 @@ void writeLineup(Writer& out,const Lineup& line) {
     out.put(line.go);
     writePlan(out,line.plan);
     for (int i=0;i<Handling::Count;++i) out.put(std::uint8_t(line.rules.at(i)));
+    out.put(std::uint8_t(line.pacer));
+    out.put(line.wet);
     for (const auto& list:{line.model,line.paint,line.grid}) for (std::uint8_t v:list) out.put(v);
     if (line.plan.mode) for (const Spawn& spot:line.spots) out.put(spot);
     for (float distance:line.along) out.put(distance);
@@ -830,6 +835,9 @@ Lineup readLineup(Reader& in,const City& city) {
     line.go=in.get<double>();
     line.plan=readPlan(in,city);
     for (int i=0;i<Handling::Count;++i) line.rules.at(i)=in.below(Handling::Max+1);
+    line.pacer=Model(in.below(ModelCount));
+    line.wet=in.get<float>();
+    if (line.wet<0 || line.wet>1) in.good=false;
     for (auto& v:line.model) v=std::uint8_t(in.below(ModelCount));
     for (auto& v:line.paint) v=std::uint8_t(in.below(FinishCount));
     unsigned places=0;
@@ -1020,6 +1028,7 @@ void enter(Game& game,const Lineup& line) {
             old.event=line.id;
             old.go=line.go;
             old.rules=line.rules;
+            old.pacer=line.pacer;
             old.company=Room::Seats-1;
             old.ghost.path.clear();
             game.myStreet=game.streetOf(room.self);
@@ -1071,11 +1080,8 @@ void enter(Game& game,const Lineup& line) {
     next.origin=line.plan.origin;
     next.choice=Model(line.model[room.self]);
     next.paint=line.paint[room.self];
-    std::vector<Model> cars;
-    for (int seat=0;seat<Room::Seats;++seat) if ((line.people>>seat)&1) cars.push_back(Model(line.model[seat]));
-    // A Chase goes anywhere, so the first city course stands for all of it.
-    const Course& course=game.city->courses[tag ? 0 : next.course];
-    next.pacer=quickest(course,cars,next.rules,game.weather.wet);
+    next.pacer=line.pacer;
+    next.wet=line.wet;
     next.elapsed=float(room.time-line.go);
     if (!late) next.elapsed=std::min(-FixedDt,next.elapsed);
     next.grid.back()=line.grid[room.self];
@@ -1445,6 +1451,8 @@ Lineup opened(const Game& game,int seat,int model,int paint) {
     line.go=room.time-race.elapsed;
     line.plan=room.offers[room.self].plan.value_or(planned(game));
     line.rules=game.handling;
+    line.pacer=race.choice;
+    line.wet=race.wet;
     const auto place=[&](int entrant,int model,int paint,std::uint8_t grid,float along) {
         line.model[entrant]=std::uint8_t(model);
         line.paint[entrant]=std::uint8_t(paint);
@@ -1500,29 +1508,30 @@ void start(Game& game) {
 
     line.go=room.clock+(plan.intro ? 3+Race::Intro : GridTime);
     line.rules=game.handling;
+    line.wet=game.weather.wet;
+    std::vector<Model> cars;
     for (int who=0;who<Room::Seats;++who) if ((line.people>>who)&1) {
         // For another go everybody stays in what they have.
         const bool you=who==room.self;
         line.model[who]=who==by || !plan.own ? plan.model : plan.intro ? room.call.model[who] : you ? std::uint8_t(game.player.model) : room.seen[who].model;
         line.paint[who]=who==by ? plan.paint : plan.intro ? room.call.paint[who] : you ? std::uint8_t(game.paint()) : room.seen[who].paint;
+        cars.push_back(Model(line.model[who]));
     }
+    // A Chase goes anywhere, so the first city course stands for all of it.
+    const Course& course=game.city->courses[mode==Mode::Circuit ? plan.course : 0];
+    line.pacer=quickest(course,cars,line.rules,line.wet);
     if (plan.request && plan.intro) plan.asked&=line.people;
     if (mode==Mode::Circuit) {
         // People share the back rows. The quicker one was last time, the further back. Without a last time they take turns.
         std::vector<int> order;
-        std::vector<Model> cars;
-        for (int who=0;who<Room::Seats;++who) if ((line.people>>who)&1) {
-            order.push_back(who);
-            cars.push_back(Model(line.model[who]));
-        }
+        for (int who=0;who<Room::Seats;++who) if ((line.people>>who)&1) order.push_back(who);
         std::rotate(order.begin(),order.begin()+line.id%order.size(),order.end());
         const auto last=[&](int who) {const float time=room.event.times[who]; return time>0 ? time : 1.e9f;};
         std::stable_sort(order.begin(),order.end(),[&](int a,int b) {return last(a)>last(b);});
         // The places of friends who aren't in it stay empty behind them. Without computers they get the front.
-        const Course& course=game.city->courses[plan.course];
         const int people=int(order.size()),watching=std::popcount(line.present)-people;
         const int front=plan.skill==Race::Off ? 0 : Race::Field-watching-people;
-        const auto field=front ? game.opponents(plan.course,quickest(course,cars,line.rules,game.weather.wet),plan.skill) : std::vector<Model>{};
+        const auto field=front ? game.opponents(plan.course,line.pacer,plan.skill) : std::vector<Model>{};
         int watcher=Race::Field-watching,computer=front ? 0 : people;
         for (int i=0;i<people;++i) line.grid[order[i]]=std::uint8_t(front+i);
         for (int entrant=0;entrant<Race::Field;++entrant) {
