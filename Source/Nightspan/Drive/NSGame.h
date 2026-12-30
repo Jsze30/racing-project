@@ -1249,7 +1249,7 @@ void boatHud(Canvas& c,const Game& game);
 Spawn placeBehind(Game& game,const Vehicle& car); // Right behind a friend, facing the way they do.
 void advanceRivals(Game& game,float dt);
 void settle(V3& gap,V3& rate,float hardest); // One step of closing a gap no harder than this, in m/s².
-int trafficTarget(const City& city,const Vehicle& player,Traffic::Density density);
+int trafficTarget(const City& city,const Vehicle& player,Traffic::Density density,bool racing);
 void rank(Race& race); // Finds out the place of the player.
 bool chaseLane(Game& game,Race::Rival& r,V3 middle,int reach,const std::function<float(const Spawn&)>& cost,const std::function<bool(const Spawn&)>& fits={});
 V2 rivalRoom(const Course& course,bool bike,float distance);

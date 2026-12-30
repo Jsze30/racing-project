@@ -86,10 +86,19 @@ During a [bridge impact](../research/experience.md), retract immediately and rec
 
 ## Population and cost
 
-Give both presets 32 slots, reserving eight for cars still visible behind the player or involved in contacts.
+Allow up to 160 cars around one person at Moderate, 256 at Busy and 512 in a room.
 Use original unbadged compact and estate bodies with shared paint variants and a roof lamp variant for taxis.
 Start the compact at 4.1 × 1.8 × 1.5 m and 1,300 kg and the estate at 4.8 × 1.9 × 1.55 m and 1,700 kg.
-Target 12 cars on Highbank, 18 on bypasses and 24 in town, blending demand across 200 m at transitions and allowing queues to drain naturally.
+At Light, target 4 cars on Highbank, 5 on expressways and 7 in town.
+In races and in a Chase, target 12, 18 and 24 at Moderate and 28, 48 and 60 at Busy.
+Change the target at the boundary without blending and let queues drain naturally.
+In free driving, fill the streets from Moderate up by cars per kilometre of lane: 9 on expressways, 9 on avenues, 5 on ramps, 6 on the ridge and 5 on local streets.
+At Busy take 21, 18, 9, 11 and 10, which is [level of service](https://www.txdot.gov/manuals/des/tsp/chapter-9-segment-analysis--freeways--multi-lane-h/9-3-hcm-based--mesoscopic--analysis/9-3-4-measures-of-effectiveness--moes-/9-3-4-2-freeways.html) D to E on an expressway, and vary each lane by up to 30 percent.
+Keep that density within 260 m of the player and, ahead of them, as far as 660 m where the street lies in open view.
+There, start a new car from 160 m on where a house, a hill or a deck hides it, or beyond 540 m, and at most six in one decision.
+Where a slip road joins one of those expressways without a light, let both sides drive as if in one lane from its bar on.
+There, let a car go when the one behind it hardly has to brake, accept a shorter gap after 16 s, and at walking pace let the others give way to it.
+Give those drivers speeds from 78 to 116 percent of the limit, with the inner lane the faster one, and start no two side by side, so that gaps keep opening.
 Let three cars at a time head down a narrow two-way street, and one more per 400 m, because its junction clears one only every few seconds.
 On the course of a race, let cars turn into such a street only the way the race goes, because nobody gets past where two meet.
 In a Chase, which can go anywhere, let no car turn in.

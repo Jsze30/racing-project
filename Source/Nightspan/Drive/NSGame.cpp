@@ -404,7 +404,9 @@ void confirmArrival(Game& game, int destination) {
 
 } // namespace
 
-int trafficTarget(const City& city, const Vehicle& player, Traffic::Density density) {
+int trafficTarget(const City& city, const Vehicle& player, Traffic::Density density, bool racing) {
+    // Every lane has a number of its own there. This is only the most that anybody gets.
+    if (!racing && density>Traffic::Density::Light) return density==Traffic::Density::Busy ? Traffic::Capacity : 160;
     // Keep the same mix of nearby traffic on slower roads and fast approaches.
     const bool express=player.road>=0 && city.roads[player.road].kind==Street::Express;
     const int base=express ? 18 : zoneAt(player.p.xy())==Zone::Highbank ? 12 : 24;
@@ -424,7 +426,7 @@ void Game::raceContacts(V3 from,float dt) {
     const bool empty=room.together() && (!Room::StreetCars || (!room.guest() && !fillStreet(myStreet)));
     // A room keeps running behind the menu, but friends cannot see a fire on this car.
     if (room.guest() && race.company && !empty) traffic.follow(*city,player,seconds,dt,from,&race,!paused());
-    else traffic.tick(*city,player,seconds,dt,empty ? 0 : trafficTarget(*city,player,race.active ? race.density() : traffic.density),from,&race,!paused());
+    else traffic.tick(*city,player,seconds,dt,empty ? 0 : trafficTarget(*city,player,race.active ? race.density() : traffic.density,race.active),from,&race,!paused());
     if (room.together()) roomBreaks(Room::Everyone,false);
     if (!race.active) return; // On the open road roomStep advanced friends before the contacts.
     // What the others have broken is for the eye. A computer driver in a Chase has already moved its own on.
@@ -512,7 +514,7 @@ void Game::restoreScenery(float dt) {
     const Sight shown=sight();
     // Everyone in this street, and how many cars too many are around them.
     struct Person { const Vehicle* car; const Sight* sight; int excess; };
-    std::array<Person,Room::Seats> all{{{&player,&shown,int(cars.size())-trafficTarget(*city,player,race.active ? race.density() : traffic.density)}}};
+    std::array<Person,Room::Seats> all{{{&player,&shown,int(cars.size())-trafficTarget(*city,player,race.active ? race.density() : traffic.density,race.active)}}};
     const auto viewers=std::span(all).first(1+traffic.guests.size());
     if (viewers.size()>1) {
         for (std::size_t i=1;i<viewers.size();++i) viewers[i]={traffic.guests[i-1].car,&traffic.guests[i-1].sight,-traffic.guests[i-1].limit};
@@ -1512,7 +1514,7 @@ void Game::advance(float delta, Controls raw) {
                     return;
                 }
             } else if (room.together()) raceContacts(from,FixedDt);
-            else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density), from);
+            else traffic.tick(*city, player, seconds, FixedDt, trafficTarget(*city, player, traffic.density, false), from);
             if (racing && race.finished()) rig.side = openSide(*this);
             if (!previous.freeMotion()) beginFlight(player,previous,*city);
             rideOn(FixedDt);
