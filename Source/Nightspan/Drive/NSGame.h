@@ -593,7 +593,7 @@ struct Race {
         Knock knock{}; // The player's part of it.
         float loose=0; // Seconds since a hit threw the car off its line, 0 while its driver has it in hand. Until then it slides as any car does.
         // A computer driver who goes for another car: how, for how long already, whom (a slot, Player, or nobody), and how long to leave everybody alone after it.
-        enum class Attack : std::uint8_t { None, Close, Lean, Tap }; // Shut the door on a pass, lean on it at the turn entry, tap its tail before a slow corner.
+        enum class Attack : std::uint8_t { None, Close }; // Shut the door on a pass.
         static constexpr int Nobody=-2,Player=-1;
         Attack attack=Attack::None;
         int target=Nobody;
