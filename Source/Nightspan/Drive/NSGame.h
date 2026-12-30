@@ -587,6 +587,7 @@ struct Race {
         enum class Driver : std::uint8_t { Computer, Host, Friend };
         Driver driver=Driver::Computer;
         bool here=true,solid=true; // Drawn, and able to be hit.
+        bool below=false; // On the level asphalt inside the Speedway's banking, or on the way back up from it.
         bool touched=false; // Hit during the last step, with the change in speed and spin that gave it.
         V2 shove{};
         float swing=0;
