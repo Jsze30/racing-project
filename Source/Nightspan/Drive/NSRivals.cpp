@@ -238,6 +238,12 @@ struct Groove {
             if (turn>.02f) points[i].high=std::min(points[i].high,.55f/turn);
             if (turn<-.02f) points[i].low=std::max(points[i].low,.55f/turn);
         }
+        // Those pieces put the whole bend into the corners between them, and nobody should brake for the sharpest one. The room beside the road is still that of the real corners.
+        if (course.closed()) {
+            std::vector<float> turn(n+1);
+            for (int i=0;i<=n;++i) for (int j=i-Hump;j<=i+Hump;++j) turn[i]+=points[index(j)].turn/float(2*Hump+1);
+            for (int i=0;i<=n;++i) if (!points[i].oval) points[i].turn=turn[i];
+        }
         // Funnel early into a narrow street instead of at its mouth.
         const float taper=.11f*step;
         for (int lap=0;lap<2;++lap) {
