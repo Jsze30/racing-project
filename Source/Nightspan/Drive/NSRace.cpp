@@ -828,6 +828,14 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         return i==Race::Field-1 ? -44.f : -4.f-9.5f*(i/2)-2.f*(i%2);
     };
     const auto lane=[&](int i) {return i==Race::Field-1 && !c.closed() ? 0.f : i%2 ? gridColumn(c) : -gridColumn(c);};
+    float narrow=0;
+    for (float s=0;s<c.length();s+=10) if (const Hit at=c.at(s);at.road>=0 && city->roads[at.road].narrow()) narrow+=10/c.length();
+    // Where nearly all of a short race is narrow, nobody gets past the whole field, so the player starts in the middle of it.
+    if (!race.event) {
+        const int own=narrow>.75f && c.length()*c.laps<3000 ? 5 : Race::Field-1;
+        for (int slot=0;slot<Race::Field-1;++slot) race.grid[slot]=std::uint8_t(slot+(slot>=own));
+        race.grid.back()=std::uint8_t(own);
+    }
     race.player.distance=place(race.grid.back());
     setVehicle(model,gridPoint(*city,c,race.player.distance,lane(race.grid.back())));
     raceMark();
@@ -850,8 +858,6 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     const float best=levelSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),race.skill);
     // A level is the time of somebody who loses it in the bends and stays on the gas in between, as people do and as on a race track. How a rival in the streets gets to that time is their own thing.
     // Where most streets are narrow, whoever starts last loses seconds in the queue at the first corner, and there is no room for a mistake.
-    float narrow=0;
-    for (float s=0;s<c.length();s+=10) if (const Hit at=c.at(s);at.road>=0 && city->roads[at.road].narrow()) narrow+=10/c.length();
     const auto share=[&](int i) {
         const float quick=paces.seconds(Race::Perfect),lost=levelSeconds(c,mine,rules,weather.wet,Race::pace(race.skill,i,c.closed()),place(0),race.skill,true)/quick-1;
         return 1+lost+smooth(.35f,.65f,narrow)*(2.5f/quick+.05f+.6f*lost);
@@ -862,16 +868,16 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     for (int slot=0;slot<int(race.rivals.size());++slot) {
         auto& r=race.rivals[slot];
         if (r.progress.distance<=Race::OffCourse) continue; // A friend who stays where they are.
-        const int i=race.grid[slot];
+        const int stand=race.grid[slot],i=race.event ? stand : slot; // Their order stays the same with the player among them.
         const Model other=race.event ? r.car.model : entries[i];
         if (!race.event) r.finish=(id+i*3+1)%FinishCount;
-        r.offset=lane(i);
-        r.progress.distance=place(i);
+        r.offset=lane(stand);
+        r.progress.distance=place(stand);
         // The best are on the gas with the lights, which fills their nitro as it does the player's.
         const float slow=sat(1-float(race.skill)/float(Race::levels.size()-1));
         r.reaction=.02f+.26f*slow*slow+lerp(.004f,.014f,slow)*float((i*3+id)%8);
         const float back=float(i)/float(Race::Field-2),par=lerp(quickest,slowest,back*back);
-        const float time=best*par-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(i))/(place(0)-place(Race::Field-1));
+        const float time=best*par-r.reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(stand))/(place(0)-place(Race::Field-1));
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
         // Where a slow driver loses hardly any time either, the fading ends early in the same way.
         const float fade=clamp(std::min(1-paces.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,paces.seconds(.1f)/time-1),0.f,Fade);
