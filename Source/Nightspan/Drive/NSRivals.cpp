@@ -2416,6 +2416,18 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     Controls controls;
     controls.steer=clamp(2.f*turn-.4f*car.yawRate,-1.f,1.f);
     const bool across=std::abs(turn)>.3f;
+    // Too fast for the bends in front of it, with nearly all of its brakes?
+    const Spec performance=game.race.performance();
+    const Groove& line=honedFor(course,performance,game.handling,game.weather.wet,hands[std::size_t(std::max(0,game.race.skill))].line);
+    const Grip grip(performance,game.handling,game.weather.wet,1,0,1);
+    const float stops=.9f*grip.stopping(speed);
+    bool late=false;
+    int cell;
+    line.cell(rival.progress.distance,cell);
+    for (float left=speed*speed;left>0 && !late;left-=2.f*stops*line.step,++cell) {
+        const auto& point=line.points[line.index(cell)];
+        late=left*grip.busy(std::sqrt(left),point.bend,point.fall(point.offset),point.crest)>1.f;
+    }
     // With the nose against a wall, back away from it for a second.
     if (rival.stalled<0) rival.stalled=std::min(0.f,rival.stalled+dt);
     else rival.stalled=across && std::abs(speed)<.5f ? rival.stalled+dt : 0;
@@ -2429,7 +2441,7 @@ void regain(Game& game,Race::Rival& rival,float dt) {
     } else if (across || std::abs(rival.offset)>axis.halfWidth) {
         if (std::abs(speed)<(across ? 4.f : 8.f)) controls.throttle=.6f; // Come round, and back to the road.
         else controls.brake=.7f;
-    } // Else lifting is enough, and leaves the tires for steering.
+    } else if (late) controls.brake=1; // Else lifting is enough, and leaves the tires for steering.
     integrateVehicle(car,controls,city,dt,game.weather.wet);
     constrainVehicle(car,city,from,dt,&game.traffic.broken);
     for (int i=0;i<3;++i) {
