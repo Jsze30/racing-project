@@ -2316,11 +2316,11 @@ const Groove& honedFor(const Course& course,const Spec& s,const Handling& rules,
 // The line for whoever passes on the inside of a slow bend: a car's width inside the usual one until everybody turns in, then to the same middle of the bend, and out of it
 // with the whole road. Everywhere else it is the usual one.
 const Groove& insideFor(const Course& course,const Spec& s,const Handling& rules,float wet,const Groove& usual) {
-    struct Entry {std::vector<Groove::Point> usual;Groove line;};
+    struct Entry {std::vector<Groove::Point> usual;Groove line;float wet=0;};
     thread_local Entry known;
     const auto same=[](const Groove::Point& a,const Groove::Point& b) {return a.offset==b.offset && a.pace==b.pace;};
-    if (known.line.source==usual.source && std::ranges::equal(known.usual,usual.points,same)) return known.line;
-    known={usual.points,usual};
+    if (known.line.source==usual.source && known.wet==wet && std::ranges::equal(known.usual,usual.points,same)) return known.line; // The usual line is one for all wet roads, this one is not.
+    known={usual.points,usual,wet};
     Groove& line=known.line;
     constexpr float Open=6.f,Least=1.6f; // Seconds before the bend that the inside is open, and how many it takes.
     const float apart=s.width+.3f;
