@@ -298,7 +298,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=23; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=24; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -359,6 +359,7 @@ struct Room {
         double home=0; // When the last one was.
         int by=-1; // Organizer of an invited start until GO.
         std::uint8_t caught=0; // Of the runners.
+        bool priorCatch=false; // The host remembers a catch even if a new hunter takes that seat.
         std::uint8_t atLarge()const {return racing&runners&~caught;}
         std::uint8_t hunters()const {return racing&~runners;}
         std::uint8_t others(bool hunting)const {return !tag ? 0 : hunting ? atLarge() : hunters();} // Whom one side has to look out for.
@@ -547,6 +548,7 @@ struct Race {
     Spawn origin{}; // Where it was called, and where leaving it returns to.
     Spawn line{};   // Start line, on the road's centre.
     bool tagged=false,timedOut=false;
+    std::string escaped; // Runner's name or number of runners at the end of a shared Chase. The room can change after that.
     bool ending()const{return tagged||timedOut;}
     bool solo()const{return skill<=Off && !tag() && !event;} // Only the clock to beat.
     bool won()const{return endless() ? record : tag() ? (mode==Mode::Chase ? tagged : timedOut) : solo() ? record : place==1;}
@@ -659,7 +661,7 @@ struct Race {
     Model choice=Model::Kestrel;
     int paint=-1; // Of the choice, for this event alone. Below zero it is the one from the garage.
     bool active=false,offCourse=false;
-    Model pacer=Model::Kestrel; // The quickest car of all friends in an event.
+    Model pacer=Model::Kestrel; // The quickest car on the original grid, or the solo car if friends joined later.
     // One limit for the computer field, from qualifying pace through the last nitro burn.
     const Spec& performance()const{return spec(event ? pacer : choice);}
     static constexpr float Split=2.8f; // How long a split or a lap time stays in view.

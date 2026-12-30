@@ -280,7 +280,11 @@ Give everyone an arrow to each driver on the other side.
 Friends keep the full abilities of the vehicle they picked, or all get the organizer's.
 With **Rivals** set to **Friends only**, a race keeps its own **Traffic** setting and has no computer racers.
 The event becomes shared when the first friend joins.
-From then on even the cars out and keep no records.
+From then on keep no records.
+Set computer rivals to the performance of the quickest player on the original grid.
+When friends join a solo race, keep the original driver's vehicle performance.
+Share that vehicle and the wetness at the start with every Mac, and calculate target times in the original grid order even if a friend took a rival's place.
+That keeps the remaining rivals at the same pace if another Mac takes over.
 On a crest press a motorcycle among them down as the air presses the cars, or it takes off at their speed.
 Among motorcycles alone hold the rear tire exactly at its limit, or the strongest engine swings the tail round in every bend.
 Keep the street cars for free drive, the shared event and the host's solo race separate, even where the same roads overlap.
@@ -294,7 +298,9 @@ While others race, keep what each friend wants to start next and give everyone t
 Whoever calls friends to something else gives up their first call.
 Let them pick a vehicle and a color first, while the event and whatever they are in themselves go on.
 A race can begin while any page is open, so what the player types, picks or waits for there goes with the page.
-In a Chase everybody drives the model that the one who started it picked.
+When a friend joins a shared Chase already in progress, put them on the hunting side even if a runner once held that seat.
+Keep the runners and the catches separate so later arrivals know whom to pursue and can read the final result.
+Use the host's count or the last runner's name at the finish, even if someone leaves while the result is on its way.
 Use numbered `Room::plain` labels on the paired phone and keep player names on the Mac.
 Float the name above the roof and no lower than the point where the road ahead vanishes, fading it out from 80 to 170 m.
 Dim the mark of a friend with a menu open.

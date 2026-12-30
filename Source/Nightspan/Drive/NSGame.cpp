@@ -374,7 +374,8 @@ void setUpJoining(Game& game, const Game::Invitation& call) {
     Race& next = game.theirs.emplace();
     next.joins = call.seat;
     next.event = call.running ? 0 : game.room.call.id;
-    next.mode = !plan.mode ? Race::Mode::Circuit : (plan.runners >> game.room.self) & 1 ? Race::Mode::Escape : Race::Mode::Chase;
+    const bool lateHunter = call.running && !game.apart(call.seat);
+    next.mode = !plan.mode ? Race::Mode::Circuit : !lateHunter && ((plan.runners >> game.room.self) & 1) ? Race::Mode::Escape : Race::Mode::Chase;
     next.course = plan.mode ? -1 : plan.course;
     next.closed = !plan.mode && game.city->courses[next.course].closed();
     next.duration = plan.duration;

@@ -53,9 +53,7 @@ std::string raceResult(const Game& game) {
     if (!race.tag()) return ordinal(race.place);
     const bool chase=race.mode==Race::Mode::Chase;
     if (chase && race.endless()) return std::to_string(race.caught)+" caught";
-    if (const int free=std::popcount(unsigned(game.room.event.runners&~game.room.event.caught));chase && !race.tagged && race.event && free>1)
-        return std::to_string(free)+" escaped";
-    if (chase && !race.tagged) return (race.event ? game.room.name(game.room.seat(race.foe)) : "Rival")+" escaped";
+    if (chase && !race.tagged) return race.escaped.empty() ? "Rival escaped" : race.escaped+" escaped";
     return race.tagged ? "Caught" : "Escaped";
 }
 
