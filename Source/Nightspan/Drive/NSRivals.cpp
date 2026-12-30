@@ -1038,7 +1038,7 @@ constexpr std::array<Temper,Race::levels.size()> tempers{{{0,2},{18,2},{14,2},{1
 constexpr std::size_t Closes=Race::levels.size(); // The first level that shuts the door on whoever comes past. Nobody yet, it still costs them time too often.
 constexpr float Around=1.2f; // The seconds it costs somebody to go round a car that has moved in front of them.
 constexpr std::size_t Dives=3; // The first level that dives to the inside of a slow bend.
-constexpr std::size_t Passes=3; // The first level that takes a run-up with the bottle to get past somebody before the next bend, not on a race track.
+constexpr std::size_t Passes=3; // The first level that takes a run-up with the bottle to get past somebody before the next bend.
 constexpr float Apart=.5f; // Metres between them and us on the way there.
 constexpr float Clear=2.f,Slack=10.f,Room=.7f; // Metres that have to be between the bumpers by then, how many fewer will do once it is on, and seconds to the next one in front of them.
 constexpr float Costs=.3f; // Seconds that the way round the inside may cost.
@@ -1494,7 +1494,7 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Groov
             if (level>=Dives && door.from<=0 && door.in>seen.gap && seen.gap>1.f && bumper<30.f && bumper<nearest && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) &&
                 (door.dive->way>0 ? highest-seen.place : seen.place-lowest)>seen.widths+Apart && door.dive->cost<Costs) if (const float room=others(who).ahead-seen.gap; reaches(seen,room,false) || (rival.car.nitro>std::max(NitroMinimum,bottle) && reaches(seen,room,true))) {go(Attack::Dive);inward=door.dive->way;}
             // Behind them on a road that is long enough: out of their lane and past with the bottle, before anybody has to brake. Not yet at friends either.
-            if (level>=Passes && !closed && rival.attack==Attack::None && until>Shown && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) && seen.gap>seen.halves && bumper<35.f && bumper<nearest && rival.car.nitro>std::max(NitroMinimum,bottle))
+            if (level>=Passes && rival.attack==Attack::None && until>Shown && !(who>=0 && game.race.rivals[std::size_t(who)].remote()) && seen.gap>seen.halves && bumper<35.f && bumper<nearest && rival.car.nitro>std::max(NitroMinimum,bottle))
                 for (const float flank:{away>0 ? -1.f : 1.f,away>0 ? 1.f : -1.f}) if (rival.attack==Attack::None && clears(seen,flank,others(who).ahead-seen.gap,Clear)) {go(Attack::Pass);rival.way=flank;}
         }
     }
