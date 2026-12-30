@@ -464,6 +464,8 @@ If you roll over or get stuck, hold **Backspace** or **D-pad down** for a second
 ## Play together
 
 Use the same build of The Racing Project on every Mac.
+If the room reports a mismatch and both Macs show 0.6.7, [download the latest build](https://github.com/Jsze30/racing-project/releases/latest/download/The-Racing-Project-Mac.dmg) again.
+The game only shows an update when the version number changes.
 
 To open a room, press **N** on the road and choose **Host a game**.
 You get a code with six characters.
