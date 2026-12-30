@@ -444,7 +444,7 @@ float Race::par(int skill,int place) {
 
 float Race::pace(int skill,int place,bool closed) {
     using Row=std::array<float,levels.size()>;
-    constexpr Row street{.285f,.44f,.565f,.645f,.765f,.94f,1.1f,Perfect},track{.285f,.44f,.565f,.62f,.82f,.94f,1.07f,Perfect};
+    constexpr Row street{.285f,.44f,.565f,.645f,.765f,.94f,1.1f,Perfect},track{.285f,.44f,.535f,.62f,.82f,.94f,1.07f,Perfect};
     const Row& quickest=closed ? track : street;
     const auto level=std::size_t(std::max(0,skill));
     const float back=float(place)/float(Field-2); // The front half stays close together.
