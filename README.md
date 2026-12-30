@@ -97,6 +97,8 @@ Lit chevrons on the concrete blocks point round the bends.
 Turn **Barricades** off in the setup to race through the open city.
 Friends who join your race get your choice.
 Races, Chase and free drive keep separate traffic levels.
+In free drive, **Moderate** and **Busy** fill each lane according to the kind of road.
+Expect more cars on avenues and expressways, with fewer clear stretches where nitro refills on its own.
 Open **Settings** before the start, or with the gear beside **Resume** on the pause screen, to adjust handling, graphics, instruments, time, weather and traffic or connect a phone.
 Press **Esc** to return to your event.
 

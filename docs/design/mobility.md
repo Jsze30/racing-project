@@ -86,13 +86,15 @@ During a [bridge impact](../research/experience.md), retract immediately and rec
 
 ## Population and cost
 
-Allow up to 160 cars around one person at Moderate, 256 at Busy and 512 in a room.
-Use original unbadged compact and estate bodies with shared paint variants and a roof lamp variant for taxis.
-Start the compact at 4.1 × 1.8 × 1.5 m and 1,300 kg and the estate at 4.8 × 1.9 × 1.55 m and 1,700 kg.
+In free drive, allow up to 160 cars around one person at Moderate and 256 at Busy.
+Up to 512 cars can share a street in a room.
+When drivers spread out and use all the slots, give a new arrival a share by reusing distant, unseen cars from areas with more than their share.
+Count a car near several drivers for each of them and leave damaged cars and vehicles crossing junctions alone.
+Choose from the fourteen street bodies shared with parked vehicles, grouped by compact, van, taxi and sedan.
 At Light, target 4 cars on Highbank, 5 on expressways and 7 in town.
 In races and in a Chase, target 12, 18 and 24 at Moderate and 28, 48 and 60 at Busy.
 Change the target at the boundary without blending and let queues drain naturally.
-In free driving, fill the streets from Moderate up by cars per kilometre of lane: 9 on expressways, 9 on avenues, 5 on ramps, 6 on the ridge and 5 on local streets.
+In free drive at Moderate, aim for 9 cars per kilometre of lane on expressways and avenues, 5 on ramps, 6 on the ridge and 5 on local streets.
 At Busy take 21, 18, 9, 11 and 10, which is [level of service](https://www.txdot.gov/manuals/des/tsp/chapter-9-segment-analysis--freeways--multi-lane-h/9-3-hcm-based--mesoscopic--analysis/9-3-4-measures-of-effectiveness--moes-/9-3-4-2-freeways.html) D to E on an expressway, and vary each lane by up to 30 percent.
 Keep that density within 260 m of the player and, ahead of them, as far as 660 m where the street lies in open view.
 There, start a new car from 160 m on where a house, a hill or a deck hides it, or beyond 540 m, and at most six in one decision.
@@ -106,11 +108,12 @@ Keep cars off a one-lane ramp of the course too, because a racer behind a queue 
 Where barricades close a course, let nobody turn into a street that only leads to one of them, and take out the cars already in such a street on the cut to the grid.
 Where the course has more lanes, start no car going the race's way within 45 m of one in the lane beside it, so that racers can weave through.
 When a racer resets, take out the cars slower than 5 m/s on the course within 60 m unless somebody else in the room sees them or is within 18 m of them.
-Prioritize reachable approaches and queues, spawning at most one car per 0.5 s in unseen gaps 180-450 m along the road with confirmed support and safe following distance.
-Reject candidates within 100 m straight-line distance, inside junctions or within 4 s of a predicted player encounter, including wrong-way approaches.
+At Light and during events, add at most one car per decision after the first frame.
+Choose unseen gaps at least 240 m away, or 420 m at Busy, and within 660 m.
+Reject cars inside junctions or within 4 s of a predicted player encounter, including wrong-way approaches.
 Match the leader's speed up to the local speed cap and apply the lane-change gap checks before insertion.
-Populate before the first visible frame, then exclude the active view and mirrors from creation and retirement, preserving distant queue counts beyond 550 m.
-If all slots are occupied, defer arrivals until space frees up without removing visible cars or active reservations.
+Populate before the first visible frame, then protect cars in view and in the mirrors.
+Defer arrivals if no slot can be reused safely.
 Replan every 6 ticks within 120 m, approaching a junction or near a predicted contact, and every 24 ticks elsewhere, staggering work by stable ID.
 Recheck entry permission, collisions and braking gaps each tick even when a driver skips replanning.
 Target [p95 traffic CPU time](../research/performance.md) below 1.67 ms per M3 frame and 0.83 ms per M5 Pro frame at the tunnel exit into a queue.
