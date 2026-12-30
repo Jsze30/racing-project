@@ -849,12 +849,12 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.
     const float best=levelSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),race.skill);
     // A level is the time of somebody who loses it in the bends and stays on the gas in between, as people do and as on a race track. How a rival in the streets gets to that time is their own thing.
-    // Where nearly all streets are narrow there is no room for a mistake, and people lose more than that.
+    // Where most streets are narrow, whoever starts last loses seconds in the queue at the first corner, and there is no room for a mistake.
     float narrow=0;
     for (float s=0;s<c.length();s+=10) if (const Hit at=c.at(s);at.road>=0 && city->roads[at.road].narrow()) narrow+=10/c.length();
     const auto share=[&](int i) {
-        const float lost=levelSeconds(c,mine,rules,weather.wet,Race::pace(race.skill,i,c.closed()),place(0),race.skill,true)/paces.seconds(Race::Perfect)-1;
-        return 1+lost+.08f*smooth(.5f,.85f,narrow)*smooth(.1f,.3f,lost);
+        const float quick=paces.seconds(Race::Perfect),lost=levelSeconds(c,mine,rules,weather.wet,Race::pace(race.skill,i,c.closed()),place(0),race.skill,true)/quick-1;
+        return 1+lost+smooth(.35f,.65f,narrow)*(2.5f/quick+.05f+.6f*lost);
     };
     const float quickest=share(0),slowest=share(Race::Field-2);
     // In a room the host has already chosen.
