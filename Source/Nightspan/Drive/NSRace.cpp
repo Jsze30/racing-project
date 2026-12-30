@@ -829,7 +829,11 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     };
     const auto lane=[&](int i) {return i==Race::Field-1 && !c.closed() ? 0.f : i%2 ? gridColumn(c) : -gridColumn(c);};
     float narrow=0;
-    for (float s=0;s<c.length();s+=10) if (const Hit at=c.at(s);at.road>=0 && city->roads[at.road].narrow()) narrow+=10/c.length();
+    bool wide=false,early=false; // Early: the street is narrow from the start and turns before anybody could get past.
+    for (float s=0;s<c.length();s+=10) if (const Hit at=c.at(s);at.road>=0 && city->roads[at.road].narrow()) {
+        narrow+=10/c.length();
+        early|=!wide && s<250 && dot(at.tangent.xy(),c.at(s+30).tangent.xy())<.7f;
+    } else wide=true;
     // Where nearly all of a short race is narrow, nobody gets past the whole field, so the player starts in the middle of it.
     if (!race.event) {
         const int own=narrow>.75f && c.length()*c.laps<3000 ? 5 : Race::Field-1;
@@ -857,11 +861,11 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     raceSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),&race.cut.pace); // Without nitro, for who takes a short cut.
     const float best=levelSeconds(c,mine,rules,weather.wet,Race::Perfect,place(Race::Field-1),race.skill);
     // A level is the time of somebody who loses it in the bends and stays on the gas in between, as people do and as on a race track. How a rival in the streets gets to that time is their own thing.
-    // Where most streets are narrow, whoever starts last loses seconds in the queue at the first corner, and there is no room for a mistake. Legend leaves less for one.
+    // Where most streets are narrow, whoever starts last loses seconds in the queue at the first corner, more when it comes early, and there is no room for a mistake. Legend leaves less for one.
     const float spare=race.skill==int(Race::levels.size())-1 ? .04f : .05f;
     const auto share=[&](int i) {
         const float quick=paces.seconds(Race::Perfect),lost=levelSeconds(c,mine,rules,weather.wet,Race::pace(race.skill,i,c.closed()),place(0),race.skill,true)/quick-1;
-        return 1+lost+smooth(.35f,.65f,narrow)*(2.5f/quick+spare+.6f*lost);
+        return 1+lost+smooth(.35f,.65f,narrow)*((early ? 5.f : 2.5f)/quick+spare+.6f*lost);
     };
     const float quickest=share(0),slowest=share(Race::Field-2);
     // In a room the host has already chosen.
