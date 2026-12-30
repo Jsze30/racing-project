@@ -7,7 +7,7 @@ struct XboxPad;
 // Devices that the engine leaves out, by cable and by Bluetooth alike.
 class TransmitterReader {
     std::unique_ptr<HidJoystick> joystick;
-    std::unique_ptr<XboxPad> pad;
+    std::unique_ptr<XboxPad> wired, wireless;
     Transmitter::Layout saved{};
 public:
     TransmitterReader();

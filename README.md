@@ -832,6 +832,9 @@ If your paired **Xbox Nano** doesn't respond on Mac, you can add and enable **Th
 This [macOS permission](https://support.apple.com/guide/mac-help/control-access-to-input-monitoring-on-mac-mchl4cedafb6/mac) also allows keyboard, mouse and trackpad monitoring in other apps.
 The game never requests this permission automatically and uses it only for Nano gamepad input while the game has focus.
 Quit and reopen The Racing Project if macOS asks.
+Press a button or move a stick to confirm the connection.
+If the game keeps showing **Waiting for input** over Bluetooth, plug in a USB-C data cable and press a button.
+The game switches to USB when it receives controller input over the cable.
 
 ## App icon
 

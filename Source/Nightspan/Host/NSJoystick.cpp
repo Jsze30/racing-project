@@ -50,10 +50,12 @@ struct HidJoystick {
         return value;
     }
 
+    static constexpr long NanoUSB = 0x0b4e, NanoBluetooth = 0x0b4f;
+
     static long nano(io_service_t service) {
         if (number(service,CFSTR(kIOHIDVendorIDKey))!=0x045e) return 0;
         const long id = number(service,CFSTR(kIOHIDProductIDKey));
-        return id==0x0b4f || id==0x0b4e ? id : 0;
+        return id==NanoBluetooth || id==NanoUSB ? id : 0;
     }
 
     // The radio reader sees whole reports. Never give it a protected device or a mixed Xbox interface.
@@ -200,6 +202,8 @@ struct HidJoystick {
 // The Nano has a keyboard and a mouse on the same service. Only queue the
 // controls of its gamepad collection, never a callback for whole reports.
 struct XboxPad {
+    explicit XboxPad(long productId) : product(productId) {}
+    const long product;
     HidJoystick hid;
     static constexpr int Hat = 6;
     static constexpr int DPad = 10, Triggers = 14, Sticks = 16;
@@ -215,19 +219,18 @@ struct XboxPad {
     std::array<bool,inputs.size()> masked{};
     std::array<bool,Sticks+8> down{};
     std::array<float,Hat> axes{}, sent{};
-    bool needsAccess = false, explained = false, announced = false;
-    uint64_t pending = 0;
+    bool needsAccess = false, explained = false, announced = false, prompted = false;
+    uint64_t pending = 0, opened = 0;
     int attempts = 0;
     double checkAt = 0;
 
-    static bool matches(io_service_t service) {
-        const long id = HidJoystick::nano(service);
-        if (!id || HidJoystick::number(service,CFSTR(kIOHIDGCSyntheticDeviceKey)) ||
+    bool matches(io_service_t service) const {
+        if (HidJoystick::nano(service)!=product || HidJoystick::number(service,CFSTR(kIOHIDGCSyntheticDeviceKey)) ||
             HidJoystick::number(service,CFSTR(kIOHIDPrimaryUsagePageKey))!=kHIDPage_GenericDesktop ||
             HidJoystick::number(service,CFSTR(kIOHIDPrimaryUsageKey))!=kHIDUsage_GD_GamePad) return false;
         const auto transport = IORegistryEntryCreateCFProperty(service,CFSTR(kIOHIDTransportKey),kCFAllocatorDefault,0);
         if (!transport) return false;
-        const bool ok = id==0x0b4e ? CFEqual(transport,CFSTR(kIOHIDTransportUSBValue)) :
+        const bool ok = product==HidJoystick::NanoUSB ? CFEqual(transport,CFSTR(kIOHIDTransportUSBValue)) :
             CFEqual(transport,CFSTR("Bluetooth Low Energy")) || CFEqual(transport,CFSTR(kIOHIDTransportBluetoothLowEnergyValue));
         CFRelease(transport);
         return ok;
@@ -321,20 +324,32 @@ struct XboxPad {
             close();
         } else {
             open(service);
+            if (hid.device) {
+                if (std::exchange(opened,pending)!=pending) announced = prompted = false;
+                hid.heard = now;
+            }
             if (hid.device || (!needsAccess && ++attempts>=3)) pending = 0;
             checkAt = now+1;
         }
         if (service) IOObjectRelease(service);
     }
 
-    void close() {
+    void close(bool keepNotice = false) {
         if (hid.device) {
             release();
             hid.close();
         }
         if (hid.arrivals) IOObjectRelease(std::exchange(hid.arrivals,0));
+        if (!keepNotice) opened = 0;
         needsAccess = false;
         pending = 0;
+    }
+
+    const char* connectedNotice() const {
+        return product==HidJoystick::NanoUSB ? "Xbox Nano connected via USB" : "Xbox Nano connected via Bluetooth";
+    }
+    const char* prompt() const {
+        return product==HidJoystick::NanoUSB ? "Xbox Nano    Press a button" : "Xbox Nano    Waiting for input. Try USB-C if needed.";
     }
 
     void button(int index,bool pressed);
@@ -342,7 +357,8 @@ struct XboxPad {
     void sendAxes();
     void release();
     void snapshot(bool sync);
-    void read();
+    bool present() const { return hid.device || pending; }
+    void read(double now, XboxPad* previous = nullptr);
 };
 
 void XboxPad::button(int index,bool pressed) {
@@ -421,53 +437,73 @@ void XboxPad::snapshot(bool sync) {
     }
 }
 
-void XboxPad::read() {
+void XboxPad::read(double now, XboxPad* previous) {
+    if (!hid.device) search(now);
+    if (!hid.device) return;
+    if (hid.gone || (now>=checkAt && !approved())) {
+        close();
+        return;
+    }
+    if (now>=checkAt) checkAt = now+1;
+
     int count = 0;
     while (count<HidJoystick::QueueDepth) {
         const auto value = IOHIDQueueCopyNextValue(hid.changes);
         if (!value) break;
         const auto found = std::ranges::find(hid.elements,IOHIDValueGetElement(value));
-        if (found!=hid.elements.end()) receive(int(found-hid.elements.begin()),int(IOHIDValueGetIntegerValue(value)),false);
+        if (found!=hid.elements.end() && IOHIDValueGetTimeStamp(value)) {
+            // Release the previous controls before sending the first wired input.
+            if (!hid.reported && previous) previous->close();
+            hid.reported = true;
+            receive(int(found-hid.elements.begin()),int(IOHIDValueGetIntegerValue(value)),false);
+        }
         CFRelease(value);
         ++count;
     }
-    if (count==HidJoystick::QueueDepth) snapshot(false);
-    sendAxes();
+    if (count==HidJoystick::QueueDepth && hid.reported) snapshot(false);
+    if (count && hid.reported) sendAxes();
 }
 
-TransmitterReader::TransmitterReader() = default;
+TransmitterReader::TransmitterReader()
+    : wired(std::make_unique<XboxPad>(HidJoystick::NanoUSB)),
+      wireless(std::make_unique<XboxPad>(HidJoystick::NanoBluetooth)) {}
 TransmitterReader::~TransmitterReader() = default;
 
 bool TransmitterReader::gamepad() const {
-    return pad && pad->hid.device;
+    return wired->hid.reported || wireless->hid.reported;
 }
 
 void TransmitterReader::updateGamepad(Game& game,bool focused,bool native) {
-    if (!focused || native || (pad && (gamepad() || pad->pending) && [GCController controllers].count)) {
-        if (pad) pad->close();
+    if (!focused || native || ((wired->present() || wireless->present()) && [GCController controllers].count)) {
+        // Don't repeat the connection notice on each trip out of the game and back.
+        wired->close(true);
+        wireless->close(true);
         return;
     }
-    if (!pad) pad = std::make_unique<XboxPad>();
     const double now = FPlatformTime::Seconds();
-    if (gamepad()) {
-        CFRunLoopRunInMode(HidJoystick::Mode,0,false);
-        if (pad->hid.gone || (now>=pad->checkAt && !XboxPad::approved())) {
-            pad->announced = false;
-            pad->close();
-            return;
-        }
-        if (now>=pad->checkAt) pad->checkAt = now+1;
-        pad->read();
-    } else pad->search(now);
+    if (wired->hid.device || wireless->hid.device) CFRunLoopRunInMode(HidJoystick::Mode,0,false);
+    // macOS can keep a silent Bluetooth service when the cable is plugged in.
+    wired->read(now,wireless.get());
+    if (!wired->hid.reported) wireless->read(now);
+    auto& pad = wired->present() && !wireless->hid.reported ? *wired : *wireless;
     const bool visible = game.screen==Screen::Drive || game.screen==Screen::Pause || game.screen==Screen::Controls;
+    if (game.noticeTime>0) {
+        for (const auto* source : {wired.get(), wireless.get()}) {
+            if ((game.notice==source->prompt() && (gamepad() || !source->hid.device)) ||
+                (game.notice==source->connectedNotice() && !source->hid.reported)) game.noticeTime = 0;
+        }
+    }
     if (!visible || game.noticeTime>0) return;
-    if (gamepad() && !pad->announced) {
-        game.notify("Xbox Nano connected");
-        pad->announced = true;
-    } else if (pad->needsAccess && !pad->explained) {
+    if (gamepad() && !pad.announced) {
+        game.notify(pad.connectedNotice());
+        pad.announced = true;
+    } else if (pad.hid.device && !pad.hid.reported && !pad.prompted && !pad.announced && now-pad.hid.heard>=3) {
+        game.notify(pad.prompt());
+        pad.prompted = true;
+    } else if (pad.needsAccess && !pad.explained) {
         game.notify("To use Xbox Nano, allow The Racing Project in Input Monitoring");
         game.noticeTime = 5;
-        pad->explained = true;
+        pad.explained = true;
     }
 }
 
