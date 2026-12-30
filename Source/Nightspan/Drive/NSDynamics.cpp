@@ -1726,6 +1726,10 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         if (moving) hook = smooth(0.f, .15f, v.driftTime);
     }
 
+    // Pedals change at once, but the weight takes a moment to move.
+    const float off = (1.f - smooth(0.f, .5f, v.accelDemand)) * (1.f - smooth(.5f, 1.f, v.brakeDemand));
+    v.eased = approach(v.eased, off, dt / (off > v.eased ? .3f : .2f));
+
     // The aspect ratio keeps the longitudinal limit independent of the sideways bite.
     // Turning broadside at speed must not bring back the low-speed help.
     // With the handbrake and in reverse the tires hold on in town, or turning round there would need more room.
