@@ -442,8 +442,10 @@ float Race::par(int skill,int place) {
     return quickest[level]+spread[level]*back*back;
 }
 
-float Race::pace(int skill,int place) {
-    constexpr std::array<float,levels.size()> quickest{.285f,.44f,.565f,.72f,.82f,.94f,1.07f,Perfect};
+float Race::pace(int skill,int place,bool closed) {
+    using Row=std::array<float,levels.size()>;
+    constexpr Row street{.285f,.44f,.565f,.645f,.765f,.94f,1.1f,Perfect},track{.285f,.44f,.565f,.67f,.82f,.94f,1.07f,Perfect};
+    const Row& quickest=closed ? track : street;
     const auto level=std::size_t(std::max(0,skill));
     const float back=float(place)/float(Field-2); // The front half stays close together.
     // The last one is nearly as slow as the quickest of the level below.
@@ -851,7 +853,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     float narrow=0;
     for (float s=0;s<c.length();s+=10) if (const Hit at=c.at(s);at.road>=0 && city->roads[at.road].narrow()) narrow+=10/c.length();
     const auto share=[&](int i) {
-        const float lost=levelSeconds(c,mine,rules,weather.wet,Race::pace(race.skill,i),place(0),race.skill,true)/paces.seconds(Race::Perfect)-1;
+        const float lost=levelSeconds(c,mine,rules,weather.wet,Race::pace(race.skill,i,c.closed()),place(0),race.skill,true)/paces.seconds(Race::Perfect)-1;
         return 1+lost+.08f*smooth(.5f,.85f,narrow)*smooth(.1f,.3f,lost);
     };
     const float quickest=share(0),slowest=share(Race::Field-2);

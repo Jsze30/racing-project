@@ -556,9 +556,9 @@ struct Race {
     static constexpr int Off=-1; // Leaves only people on the grid.
     int lowest()const{return tag() ? 0 : Off;}
     static constexpr float Perfect=1.5f; // The pace of a driver who uses all that the car has.
-    // How much of the car the opponent from this place on the grid uses. The same on every course and in every car, so a tight course leaves the slower ones further behind.
+    // How much of the car the opponent from this place on the grid uses. The same in every street and in every car, so a tight course leaves the slower ones further behind.
     // The quickest one starts in front, so they are met one after the other.
-    static float pace(int skill,int place);
+    static float pace(int skill,int place,bool closed);
     static float par(int skill,int place); // How much slower than the player's own car the one for this place may look, as a share of its best time.
     struct Progress {
         float distance=0; // Cumulative metres. Negative behind the stripe on the grid.
