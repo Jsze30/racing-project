@@ -149,7 +149,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         input.steer = lerp(steer, steer * steer * steer, .25f * sat(speed / 30));
     } else {
         // A tap nudges the car, a short hold reaches four fifths of the grip.
-        // Wind on through the peak into front scrub. Countersteering answers at once.
+        // A longer hold asks for the tightest line. Countersteering answers at once.
         const Spec& car = spec(player.model);
         const float fast = smooth(14.f, 44.f, speed), tail = player.tail();
         const bool changing = input.steer * steer < 0, countering = std::abs(tail) > .08f && steer * tail < 0;
@@ -159,8 +159,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float full = rackShare(car, game.grounded(), speed, game.weather.wet, 1.f);
         const float easy = raw.handbrake || player.driftTime > 0 || countering ? 1.f : .8f * full;
         const float quick = steer == 0 ? lerp(.032f, .16f, fast) : lerp(.041f, .14f, fast);
-        // Keep fine corrections below the limit. At highway speed a held key should
-        // overload the fronts during turn-in, while there's still time to ease off.
+        // Keep fine corrections below the limit and reach it sooner at highway speed.
         const float highway = car.bike ? 0.f : smooth(22.f, 62.f, speed);
         const float build = lerp(lerp(.16f, .30f, smooth(30.f, 70.f, speed)), .18f, highway);
         const float creep = car.bike ? lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed))

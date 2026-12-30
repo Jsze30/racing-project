@@ -101,15 +101,14 @@ At 80 mph a cone then costs a car about 2 mph, a sign 3 and a street lamp 8.
 At the default setting of 100, double the drive torque and vary braking assistance with speed.
 The car grip curve is tuned for game feel so drivers can take tight city turns and still adjust their line at highway speeds.
 Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor.
-With the same factor at every speed a car turns faster the slower it goes, and darts into the bend once it is below 40 mph.
-A turn rate that still rises below 40 mph feels like that too, because the bend then tightens faster and faster while the car slows.
-So for cars the factor grows from .9 at 1.5 m/s to 3.95 at 25 m/s (56 mph), and the turn rate stays level from 45 to 15 mph.
-With the handbrake and in reverse it is never below 2.4, so turning round in town needs no more room.
-Between 31 and 47 m/s (70 to 105 mph) it blends into the highway curve, `3 × HighwayTurn × (1 + hypot(d, w)) / (1 + d)`.
-There `d` is the car's own downforce as a share of its weight, and `w` that of the wings of a Jesko Attack: 1,000 kg at 275 km/h on 1,480 kg, and never more than 1,400 kg.
-Without those wings most cars could only change lanes at 200 mph.
-`HighwayTurn` is .8 and says how much of the turn rate with all of that is left, .88 of it at 100 mph and .78 from 180 mph on, so the turn rate still falls with speed.
-For horizontal speed `v` in m/s and `s(a, b) = t² × (3 - 2t)` with `t = clamp((v - a) / (b - a), 0, 1)`, town is `.9 + 3.05 × s(1.5, 25)`, and the factor goes from town to highway with `s(31, 47)`.
+In town let the car turn faster as it slows to about 30 mph, then let steering lock limit the turn at parking speeds.
+For horizontal speed `v` in m/s and `u = v / 20.5`, use `max(.9, 4.7 × u / (1 + u⁴)^(1/4))` for the town factor.
+Blend it into the highway factor over the whole range from 0 to 85 m/s with weight `t² × (3 - 2t)`, where `t = clamp(v / 85, 0, 1)`.
+The highway factor is `3 × HighwayTurn × (1 + hypot(d, w)) / (1 + d)`, with `HighwayTurn = .8`.
+Here `d` is the car's own downforce as a fraction of its weight.
+For `w` use the Jesko Attack's wing loads of 1,000 kg at 275 km/h on 1,480 kg, increasing with speed squared up to 1,400 kg.
+This extra lateral grip lets cars steer at 200 mph.
+With the handbrake fully on or in reverse keep the factor at least 2.4 so a car can turn around in town.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
@@ -118,13 +117,16 @@ Set the turn radius from speed, tire grip and road bank, then steer the inside f
 At speed, let cars turn tighter on a bank when `bankedGrip` allows it.
 When tire grip limits the turn, full steering asks for 1.18 times the estimated sustainable curvature up to 14 m/s, toward 1.32 times at 27 m/s (60 mph) and back to 1.02 times from 45 m/s (100 mph) on.
 So on a fast road full steering is the tightest line, and too much speed is what spoils it.
-A key starts with a small correction and winds the front tires toward their peak, then beyond it in town if held.
+A tap makes a small correction and a held key brings the front tires up to peak grip.
+Under power, compensate for the load leaving the front axle when steering, while keeping the tires' straight-line grip unchanged.
+As the driver lifts off the gas, increase lateral grip on both axles over .3 s and ease it back over .2 s on the gas.
+Bring that help in between 5 and 21 m/s, up to 13% through the middle speeds and down to 3% between 38 and 66 m/s.
+Fade it out in a slide, in reverse, or as the brake pedal goes from half to full travel.
+When coasting around a bend, take up to 40% off engine braking and limit the speed lost to lateral tire scrub to .08 g at full assistance.
+Fade that out between 27 and 36 m/s, when the rear slides or as either pedal is pressed.
 When a car brakes in a turn, keep up to 85% of the front tires' grip for the turn that the driver asks for, less in a slide.
 Fade that out from 31 to 44.7 m/s (70 to 100 mph), and leave straight braking alone.
-Fade the following rules in from 27 m/s, so nothing changes in town.
-Off the throttle give the front tires up to 12% more bite, so lifting tightens the line and power widens it.
-Fade that bite out as the tail swings from 2° to 6°, so a slide ends by itself once the driver lets go of the steering.
-Under full braking let the same steering ask for 70% of the turn, because the front tires have less left for it.
+Between 27 and 45 m/s reduce the steering demand under full braking to 70% as the front tires have less grip left to turn.
 Let the weight of a car follow the steering, at 2 per second into a bend and 0.7 per second out of it.
 Full steering thrown the other way while the car still leans hard takes up to 70% of the rear tires' grip for a moment, so the tail swings out about 20° unless the driver catches it.
 Turning in from straight ahead, a quick dodge and steering into a slide never do that.
@@ -135,9 +137,9 @@ At a given speed, the same steering input requests the same curvature in forward
 Steering right in reverse swings the car's nose left, and stability assist helps it straighten as the wheel centers.
 
 [Understeer](https://www.toyota.com.au/gazoo-racing/journal/track-sessions-understeer) lets a car run wider as front slip grows past the peak.
-Once steering demand exceeds the estimated grip limit, cap the requested turn rate and use the excess to increase front slip.
-Keep that extra slip proportional to excess demand at all speeds and reduce it in a drift.
-The combined tire force curve loses lateral authority as the slip increases.
+Cap the requested turn rate at the estimated grip limit.
+Limit the front slip target to the angle of peak grip, including the correction for yaw rate.
+Beyond that angle the tires scrub and the car can turn less even as the driver steers more.
 Between 19 and 42 m/s, progressively reserve rear cornering force by comparing the loaded axles and their lever arms.
 As front slip rises from 60% to 100% of its peak, reduce front lateral force by up to 28% to keep the rear planted, especially under power.
 Easing off the steering restores grip as the front tires roll back toward their peak.
