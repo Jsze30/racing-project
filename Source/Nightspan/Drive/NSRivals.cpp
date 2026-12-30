@@ -832,6 +832,7 @@ void trafficPace(const City& city,const std::vector<TrafficCar>& cars,const Race
     thread_local std::vector<Driver> drivers;
     drivers.assign(cars.size(),{});
     out.resize(cars.size());
+    const std::vector<Whereabouts> places(cars.begin(),cars.end());
     for (std::size_t i=0;i<cars.size();++i) {
         const TrafficCar& c=cars[i];
         Driver& d=drivers[i];
@@ -847,6 +848,7 @@ void trafficPace(const City& city,const std::vector<TrafficCar>& cars,const Race
             d.gap=gap;d.leader=leader;d.leaderSpeed=speed;
         };
         for (std::size_t j=0;j<cars.size();++j) {
+            if (!places[j].near(c)) continue;
             const TrafficCar& o=cars[j];
             if (j==i || std::abs(o.p.z-c.p.z)>4.f) continue;
             const float space=c.halfLength()+o.halfLength();
