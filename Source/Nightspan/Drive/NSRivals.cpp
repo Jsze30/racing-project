@@ -1407,8 +1407,10 @@ Step plan(const Game& game,const Course& course,const Groove& groove,const Runou
             const float free=std::max(0.f,margin),slack=std::max(0.f,margin-2.f*smooth(2.5f,0.f,lead));
             const float safe=std::max(margin<0 ? coast : 0.f,std::sqrt(lead*lead+2.f*slowdown*slack)); // Beside them there is still the way out to the side.
             const float heeled=std::max(tow ? lift(lead) : 0.f,lead+1.8f*(slack-(driver || Feud ? heel : 1.f)*headway*v));
-            target=std::min(target,safe);
-            if (strike && tow && met==front.car && margin>1.5f) pressing={margin-1.5f,space-separation,lead,heeled};
+            const bool pulls=strike && tow && met==front.car && margin>1.5f;
+            // On a race track whoever pulls out of the slipstream counts on half the way to stop: they are beside that car long before it stands.
+            target=std::min(target,pulls && closed ? std::sqrt(lead*lead+4.f*slowdown*slack) : safe);
+            if (pulls) pressing={margin-1.5f,space-separation,lead,heeled};
             else target=std::min(target,heeled);
             behind(lateral-space,lateral+space);
             // Beyond the finish line everybody stops in the same place, so brake as hard as it takes.
