@@ -125,6 +125,8 @@ These also steer the nose wheel on the ground.
 Show the plane's takeoff speed beside the gear indicator.
 Keep the plane on the ground until it reaches takeoff speed and the pilot holds W or pulls the left stick back.
 S or a forward push lowers the nose.
+Once the plane is flying at speed, build up to a full pitch input over about 0.29 seconds and return to neutral in about 0.15 seconds.
+Keep small corrections immediate and blend out of the takeoff response as the plane climbs.
 Level out when the pilot releases the pitch control.
 
 On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), use the left stick's vertical position for thrust and its horizontal position for yaw.
@@ -222,6 +224,8 @@ The same input puts a boat back in clear water where it last was.
 Offer **Leave plane** or **Leave boat** in the pause menu only when parked on the pad.
 
 Use W / S to browse, Q / E to preview paint and A / D to change class for cars and bikes.
+Class D holds the six everyday cars.
+Switching to bikes from D lands on C and switching straight back restores the selected car and finish.
 Number keys 1 through 9 select a road vehicle directly.
 For a car or bike, click a paint swatch to preview it, then choose **Drive**.
 Cancel or reselect the current vehicle to keep its damage and nitro.
@@ -264,6 +268,11 @@ Take a cheap way to win away by better driving or a fair rule, never by extra sp
 Judge the levels with players who drive through `Controls` and the full physics from the normal starting grid.
 In solo events, start the player sixth on courses under 3 km where more than three quarters of the road is narrow, and ninth elsewhere.
 Use the same start for a timed run without rivals and keep each recorded ghost at its original start.
+Keep earlier car records readable and their ghosts selectable while tracking new car times separately.
+Retain existing bike and boat results.
+When the player chooses D, fill the field with everyday cars at their own power levels and vary the colors of repeated models.
+Let friends choose different classes in a room unless the host requires the same vehicle.
+Jump races need a C to S vehicle to clear the launch gap.
 Keep the shared grid for a room event.
 
 ## Friends

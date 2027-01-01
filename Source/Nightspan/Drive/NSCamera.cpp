@@ -912,7 +912,24 @@ void cockpit(Rig& rig, const Vehicle& v, const City& city, float dt) {
     // Riders have more headroom but need space for the inside grip at lean.
     const float forward = s.bike ? (s.electric ? -.10f : -.13f) : .03f;
     const float shift=s.bike ? clamp(v.rider.sway.x,-.20f,.24f) : 0.f;
-    const V3 seat = s.eye + V3{forward+.37f*shift, 0, s.bike ? .06f-.18f*shift : .03f};
+    V3 seat = s.eye + V3{forward+.37f*shift, 0, s.bike ? .06f-.18f*shift : .03f};
+    if (everyday(s.model)) {
+        // Keep the measured eye point at rest. A little motion in the belt
+        // follows axle compression under braking and outside travel in a turn.
+        // Reject a single sharp bump and keep the wheel clear of the readout.
+        const auto& w = v.wheels;
+        const float front = w[0].travel + w[1].travel, rear = w[2].travel + w[3].travel;
+        const float left = w[0].travel + w[2].travel, rightSide = w[1].travel + w[3].travel;
+        const float surge = clamp(.16f * (front - rear), -.016f, .016f);
+        const float sway = clamp(.10f * (rightSide - left), -.018f, .018f);
+        if (rig.cut || v.onLoop()) {
+            rig.lag.x = rig.lag.y = rig.lagRate.x = rig.lagRate.y = 0;
+        } else {
+            spring(rig.lag.x, rig.lagRate.x, surge, 21, dt);
+            spring(rig.lag.y, rig.lagRate.y, sway, 21, dt);
+        }
+        seat = s.eye + V3{rig.lag.x, rig.lag.y, 0};
+    }
     const Frame body = v.body();
     // Higher cabs still look at the road about thirteen metres ahead.
     const float down = s.bike ? radians(11) : std::max(radians(5), std::atan2(seat.z, 13.25f));

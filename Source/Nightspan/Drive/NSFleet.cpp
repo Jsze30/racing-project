@@ -243,15 +243,19 @@ float underbody(Mesh& body, const Spec& s) {
         for (float y : {-.05f,.05f}) g.tube({from,y*s.width,floor-.020f},{to,y*s.width,floor-.020f},.012f,{0xc4662a,.5f},6);
     } else {
         g.box({.5f*(from+to),0,floor-.004f},{to-from,.25f*s.width,.008f},steel(0x5a5f64,.55f));
-        for (float y : {-.055f,.055f}) g.tube({-axle-.05f,y*s.width,floor-.014f},{ahead ? axle-.35f : from+.75f,y*s.width,floor-.014f},.030f,pipe,8);
-        const float x = ahead ? axle-.45f : from+.42f;
-        g.box({x,0,floor-.022f},{.62f,.23f*s.width,.044f},cast);
-        for (int i = 0; i < 6; ++i) g.box({x-.25f+.1f*i,0,floor-.047f},{.014f,.21f*s.width,.010f},cast);
+        const bool single=s.model==Model::Civic || s.model==Model::Vale || s.model==Model::Alder;
         for (float side : {-1.f,1.f}) {
+            if (single && side<0) continue;
+            const float y=side*.055f*s.width;
             const V3 can{-axle-.22f,side*.16f*s.width,floor+.045f};
+            g.tube({everyday(s.model) ? can.x : -axle-.05f,y,floor-.014f},
+                   {ahead ? axle-.35f : from+.75f,y,floor-.014f},.030f,pipe,8);
             g.cone(can-V3{0,.13f*s.width,0},can+V3{0,.13f*s.width,0},.085f,.085f,pipe,14);
             if (s.outlet > 0) g.tube(can,{s.tailpipe.x+.10f,side*s.tailpipe.y,s.tailpipe.z},.8f*s.outlet,pipe,8);
         }
+        const float x = ahead ? axle-.45f : from+.42f;
+        g.box({x,0,floor-.022f},{.62f,.23f*s.width,.044f},cast);
+        for (int i = 0; i < 6; ++i) g.box({x-.25f+.1f*i,0,floor-.047f},{.014f,.21f*s.width,.010f},cast);
     }
     for (float end : {-1.f,1.f}) {
         const float x = end*axle, radius = end > 0 ? s.frontRadius : s.rearRadius, z = floor-.014f, share = end > 0 ? s.driveFront : 1-s.driveFront;
@@ -373,13 +377,14 @@ void openWindows(Mesh& body,const Spec& s) {
 
 RGB paintColor(Model model, int finish) {
     // The motor co-op stocks six enamels beside each factory finish.
+    const bool pearl = model == Model::Alba || model == Model::Model3;
     const RGB colors[] = {spec(model).color, 0xf6b42e, 0x3784ed, 0x65d447,
-                          0xc33286, model == Model::Alba ? 0xcd291fU : 0xeeeae2U, 0x252a36};
+                          0xc33286, pearl ? 0xcd291fU : 0xeeeae2U, 0x252a36};
     static_assert(std::size(colors) == FinishCount);
     return colors[finish >= 0 && finish < FinishCount ? finish : 0];
 }
 
-int rivalFinish(Model model,int finish,int pick) {
+int rivalFinish(Model model,int finish,int pick,const std::array<bool,FinishCount>& used) {
     // Compare lightness and hue the way the eye does.
     const auto look=[&](int paint) {
         const RGB color=paintColor(model,paint);
@@ -392,7 +397,10 @@ int rivalFinish(Model model,int finish,int pick) {
     for (int i=0;i<FinishCount;++i) order[i]=i;
     const V3 own=look(finish);
     std::sort(order.begin(),order.end(),[&](int a,int b) {return len2(look(a)-own)>len2(look(b)-own);});
-    return order[pick%2];
+    // Prefer one of the two most distinct colors, then the best unused one.
+    if (pick%2) std::swap(order[0],order[1]);
+    for (int paint:order) if (paint!=finish && !used[paint]) return paint;
+    return order[0];
 }
 
 void repaint(Mesh& mesh,RGB from,RGB to) {
@@ -469,6 +477,12 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood, int further) {
     case Model::Rocket: rocket(body,s); break;
     case Model::S1000XR: s1000XR(body,s); break;
     case Model::SuperAdventure: superAdventure(body,s); break;
+    case Model::Civic: civic(body,s,hood); break;
+    case Model::RAV4: rav4(body,s,hood); break;
+    case Model::Model3: model3(body,s,hood); break;
+    case Model::Vale: vale(body,s,hood); break;
+    case Model::Alder: alder(body,s,hood); break;
+    case Model::Headland: headland(body,s,hood); break;
     }
     fixedTrim(body,s);
     if (s.bike) {
@@ -479,7 +493,8 @@ FleetMesh vehicleMesh(Model model, int finish, Mesh* hood, int further) {
     else {
         darkFloor(result.body);
         const float floor = underbody(result.body,s);
-        openWindows(result.body,s);
+        // Everyday cars already have open shells and individually tinted panes, including the hatch.
+        if (!everyday(model)) openWindows(result.body,s);
         const std::size_t own = result.body.vertices.size();
         occupied(body,s,finish);
         for (std::size_t i = own; i < result.body.vertices.size(); ++i) // A deep seat ends at the floor.
@@ -500,7 +515,7 @@ float tailLevel(const Vehicle& v, bool dark) {
     return whole*(v.braking ? 1.f : dark ? .3f : 0.f);
 }
 
-Frame wheelCarrier(const Vehicle& v, int i) {
+Frame localWheelCarrier(const Vehicle& v, int i) {
     const Spec& s = spec(v.model);
     const Wheel& w = v.wheels[i];
     const bool front = i < 2;
@@ -512,7 +527,11 @@ Frame wheelCarrier(const Vehicle& v, int i) {
     // At speed a few degrees turn a car hard. They are shown larger, so that its wheels are seen to turn.
     const float shown = s.bike ? w.steer : clamp(w.steer * lerp(1.f, 2.4f, smooth(8.f, 38.f, std::abs(v.speed()))), -std::max(.7f, std::abs(w.steer)), std::max(.7f, std::abs(w.steer)));
     const Frame hub = pose({x, y, radius + w.travel}, shown);
-    return v.body().compose(s.bike ? hub : hub.compose(v.damage.lame({x,y},i)));
+    return s.bike ? hub : hub.compose(v.damage.lame({x,y},i));
+}
+
+Frame wheelCarrier(const Vehicle& v, int i) {
+    return v.body().compose(localWheelCarrier(v,i));
 }
 
 Frame wheelFrame(const Vehicle& v, int wheelIndex) {

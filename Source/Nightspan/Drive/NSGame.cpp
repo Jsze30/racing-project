@@ -45,7 +45,7 @@ void changeDirection(Game& game) {
 void samplePedals(Game& game, const Controls& raw) {
     Controls& input = game.filtered;
     const Vehicle& car = game.player;
-    const bool driving = !game.paused() && car.gear>0 && !car.freeMotion() && !car.onLoop() && !car.rider.off() &&
+    const bool driving = !everyday(car.model) && !game.paused() && car.gear>0 && !car.freeMotion() && !car.onLoop() && !car.rider.off() &&
                          !raw.reset && !raw.handbrake && !raw.nitro && car.burn==0;
     // Only a real overlap counts. The tires break loose over the last few meters of a stop.
     const float speed = car.groundSpeed();
@@ -86,6 +86,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
     raw.handbrake |= brakeTap;
     Controls& input = game.filtered;
     Vehicle& player = game.player;
+    if (everyday(player.model)) raw.nitro = false;
     // The throttle and brake keys double as the elevator only after a fresh press.
     // Triggers and the transmitter's throttle never pitch the body.
     const bool aloft = game.jumping();
@@ -164,7 +165,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float build = lerp(lerp(.16f, .30f, smooth(30.f, 70.f, speed)), .18f, highway);
         const float creep = car.bike ? lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed))
                                      : lerp(1.8f, .50f, highway);
-        float remaining = FixedDt * game.handling.gain(Handling::SteeringRow);
+        float remaining = FixedDt * game.tuning().gain(Handling::SteeringRow);
         if (steer != 0) {
             // Both thresholds move as the car slows. Spend the rest of this tick
             // in the next range so a held key cannot get stuck following one.
@@ -187,8 +188,14 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         input.throttle = gas;
         input.brake = brake;
     } else {
-        input.throttle = approach(input.throttle, gas, FixedDt * game.handling.gain(Handling::AccelerationRow) / (gas > input.throttle ? .06f : .04f));
-        input.brake = approach(input.brake, brake, FixedDt * game.handling.gain(Handling::BrakingRow) / (brake > input.brake ? .03f : .05f));
+        const Spec& car=spec(player.model);
+        const float power=game.tuning().gain(Handling::AccelerationRow,car);
+        const float stop=game.tuning().gain(Handling::BrakingRow,car);
+        // A short press trims speed. Holding the key gives the full pedal.
+        const float squeeze=car.bike ? .03f : everyday(car.model) ? .24f : .21f;
+        const float pickup=everyday(car.model) ? .28f : .06f;
+        input.throttle = approach(input.throttle, gas, FixedDt * power / (gas > input.throttle ? pickup : .04f));
+        input.brake = approach(input.brake, brake, FixedDt * stop / (brake > input.brake ? squeeze : .05f));
     }
     input.handbrake = raw.handbrake;
     input.nitro = raw.nitro;
@@ -306,6 +313,7 @@ void show(Game& game, Screen next, int focus = 0) {
     game.selection = focus;
     game.binding = false;
     if (next == Screen::Garage) {
+        game.everydayPick = -1;
         game.tab = game.mode()==game.offers() ? game.mode() : Mode::Road;
         const int mode = int(game.tab);
         game.craftIndex[mode] = game.craft(game.tab);
@@ -683,7 +691,7 @@ void Game::setVehicle(Model model, Spawn spawn) {
     }
     const float charge = player.nitro;
     player = spawnVehicle(model, spawn);
-    player.nitro = charge;
+    if (!everyday(model)) player.nitro = charge;
     if (spawn.road >= 0) lastRoad = spawn;
     bearing = spawn.yaw;
     accumulator = 0;
@@ -1806,6 +1814,7 @@ std::span<const std::string_view> Game::garageClasses() const {
         return std::span{skyport::KindNames}.subspan(first,skyport::ClassesPerFamily);
     }
     if (craftMenu()==Mode::Boat) return CraftworkNames;
+    if (spec(Model(selection)).bike) return RankedClasses;
     return GarageClasses;
 }
 
@@ -1827,7 +1836,12 @@ void Game::filterGarage(Action command,int index) {
         else if (spec(Model(selection)).bike) command=offers()!=Mode::Road ? Action::Craft : Action::Cars;
         else command=Action::Bikes;
     }
-    if (command==Action::Craft || command==Action::Drones || command==Action::Helicopters) {
+    const bool toCraft=command==Action::Craft || command==Action::Drones || command==Action::Helicopters;
+    if ((command==Action::Bikes || toCraft) && tab==Mode::Road && !spec(Model(selection)).bike) {
+        everydayPick=everyday(Model(selection)) ? selection : -1;
+        everydayFinish=previewFinish;
+    }
+    if (toCraft) {
         const Mode offer=offers();
         if (offer==Mode::Road || (offer==Mode::Boat && command!=Action::Craft)) return;
         if (offer==Mode::Plane) {
@@ -1848,7 +1862,7 @@ void Game::filterGarage(Action command,int index) {
     if (tab!=Mode::Road && (type || craftMenu()==Mode::Road)) {
         if (!type) return;
         tab=Mode::Road;
-        previewFinish=finishes[selection];
+        previewFinish=selection==everydayPick ? everydayFinish : garagePaint(selection);
         previewRig={};
         turnPreview({},0);
     }
@@ -1869,7 +1883,16 @@ void Game::filterGarage(Action command,int index) {
     if (command==Action::SetClass) grade=index;
     else if (command==Action::PrevClass) grade=(grade+count-1)%count;
     else if (command==Action::NextClass) grade=(grade+1)%count;
-    else bike=command==Action::Bikes;
+    else if (type && bike!=(command==Action::Bikes)) {
+        // Match letters across tabs. From D, visit the C bikes and return to the same car.
+        if (bike && grade==0 && everydayPick>=0) {
+            select(everydayPick);
+            previewFinish=everydayFinish;
+            return;
+        }
+        bike=command==Action::Bikes;
+        grade=bike ? std::max(0,grade-1) : grade+1;
+    }
     const auto fits=[&](int row) {return garageClass(row)==grade && (road ? spec(Model(row)).bike==bike : garageType(row));};
     if (fits(current)) return;
     // The one that is out comes first.
@@ -2036,6 +2059,7 @@ bool Game::raceAction(Action command) {
         if (choosing() ? back || confirm || command==Action::Garage : screen==Screen::Pause && (back || (confirm && selection==0))) {
             if (choosing() && confirm) {
                 Race& next=joining() ? *theirs : race;
+                if (next.choice!=Model(selection)) next.ghost.earlier=false;
                 next.choice=Model(selection);
                 next.paint=previewFinish;
             }
@@ -2101,9 +2125,13 @@ bool Game::raceAction(Action command) {
     };
     const auto settings=page().setupRows();
     const int card=int(std::ranges::find(settings,Race::Setup::Vehicle)-settings.begin());
-    if (setup() && (command==Action::Garage || (confirm && selection==card))) {
+    const bool changeCar=setup() && page().needsLaunchCar(*city) &&
+        ((confirm && selection==page().startRow()) || command==Action::StartRace ||
+         command==Action::CallFriends || command==Action::JoinEvent);
+    if (setup() && (command==Action::Garage || (confirm && selection==card) || changeCar)) {
         selection=card;
         over(Screen::Garage,int(page().choice));
+        if (changeCar) action(Action::NextClass);
         return true;
     }
     if (joining()) {
@@ -2157,6 +2185,7 @@ bool Game::raceAction(Action command) {
             case Race::Setup::Role: race.mode=race.mode==Race::Mode::Chase ? Race::Mode::Escape : Race::Mode::Chase; break;
             case Race::Setup::Course:
                 race.course=courseBeside(d);
+                race.ghost.earlier=false;
                 if (race.craft) race.craft=&craftCourses()[race.course];
                 else race.closed=city->courses[race.course].closed();
                 break;
@@ -2164,9 +2193,17 @@ bool Game::raceAction(Action command) {
             case Race::Setup::Skill:
                 if (race.craft || !race.tag() || !wanting()) race.skill=std::clamp(race.skill+d,race.lowest(),int(Race::levels.size())-1);
                 break;
-            case Race::Setup::Ghost:
-                if (!wanting()) race.ghost.on=!race.ghost.on;
+            case Race::Setup::Ghost: {
+                if (wanting()) break;
+                auto& ghost=race.ghost;
+                const bool archive=records.earlier(city->courses[race.course],race.choice,race.density())!=nullptr;
+                const int count=archive ? 3 : 2;
+                const int active=ghost.on ? (archive && ghost.earlier ? 2 : 1) : 0;
+                const int next=(active+d+count)%count;
+                ghost.on=next!=0;
+                ghost.earlier=next==2;
                 break;
+            }
             case Race::Setup::Friends: race.own=!race.own; break;
             case Race::Setup::Hunters: case Race::Setup::Runners: {
                 const bool fleeing=race.setupRows()[selection]==Race::Setup::Runners;
@@ -2193,6 +2230,7 @@ bool Game::raceAction(Action command) {
             case Race::Setup::Traffic: {
                 const int count=int(densities.size());
                 race.density()=Density((int(race.density())+d+count)%count);
+                race.ghost.earlier=false;
                 break;
             }
             case Race::Setup::Invite: {

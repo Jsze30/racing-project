@@ -18,7 +18,9 @@ static std::string describe(const Game& game, const Canvas& seen, bool noseContr
     text.reserve(1024);
     // The phone already has Nose down / Nose up in place of Handbrake / Nitro on a plane.
     const Mode craft = seen.screen!=Screen::Drive ? Mode::Road : noseControls ? Mode::Plane : game.mode();
-    ((text += '\t') += craft==Mode::Plane ? "Plane" : craft==Mode::Boat ? "Boat" : std::string_view(seen.title)) += '\t';
+    const std::string_view title = craft==Mode::Plane ? "Plane" : craft==Mode::Boat ? "Boat" :
+        seen.screen==Screen::Drive && everyday(game.player.model) ? "Everyday" : std::string_view(seen.title);
+    ((text += '\t') += title) += '\t';
     text += seen.note;
     const Canvas::Button* main = nullptr;
     for (const auto& b : seen.buttons)
@@ -229,9 +231,11 @@ void PhoneController::update(Game& game, const Canvas& seen, Controls& input, bo
     }
     input.handbrake |= handbrake && !(noseButtons & Handbrake);
     const bool boost = nitro && !(noseButtons & Nitro);
-    input.nitro |= boost;
+    // A phone still showing the previous car sends full gas with a press of Nitro.
+    const bool ignoreBoost = boost && craft==Mode::Road && everyday(game.player.model);
+    input.nitro |= boost && !ignoreBoost;
     // The phone stops including gas with Nitro as soon as it shows the nose controls.
-    const float gas = noseControls && boost ? 1.f : sample[4]/255.f;
+    const float gas = ignoreBoost ? 0.f : noseControls && boost ? 1.f : sample[4]/255.f;
     if (gas>0 || sample[5]) {
         // Keep both pedals so holding Gas and Brake together can start
         // a burnout near a standstill. At speed, braking takes priority.

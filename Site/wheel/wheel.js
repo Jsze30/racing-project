@@ -416,6 +416,8 @@ function controller(writer, signal, close, motion, startRequested) {
     if (menu.open) showMenu(menu, !before.open);
     else {
       const plane = menu.title === "Plane";
+      nitro.button.hidden = !pairing?.latest || menu.title === "Everyday";
+      if (nitro.button.hidden) hold(nitro, null);
       const words = names[menu.title] ?? ["Handbrake", "Nitro"];
       [handbrake, nitro].forEach(({ button }, i) => {
         const [icon, word] = button.children;

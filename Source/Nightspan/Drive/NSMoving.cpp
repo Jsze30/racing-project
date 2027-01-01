@@ -309,6 +309,12 @@ void activeLamps(Geo g, const Vehicle& v, bool dark) {
     case Model::Rocket: rocketLamps(g,brake,backing); break;
     case Model::S1000XR: s1000XRLamps(g,brake,backing); break;
     case Model::SuperAdventure: superAdventureLamps(g,brake,backing); break;
+    case Model::Civic: civicLamps(g,brake,backing); break;
+    case Model::RAV4: rav4Lamps(g,brake,backing); break;
+    case Model::Model3: model3Lamps(g,brake,backing); break;
+    case Model::Vale: valeLamps(g,brake,backing); break;
+    case Model::Alder: alderLamps(g,brake,backing); break;
+    case Model::Headland: headlandLamps(g,brake,backing); break;
     }
 }
 
@@ -506,12 +512,14 @@ void p1Wing(Geo g, float deployment) {
 
 // Sweep a U-shaped casting over the disc. The inner channel stays open for
 // the rotor, with the pad faces inset on either side of its swept track.
-void caliper(Geo hub, float offset, float radius, bool front, bool bike, Mat finish) {
+void caliper(Geo hub, float offset, const Spec& s, bool front, Mat finish) {
     Geo jaw = hub.local({0,offset,0}, 0, radians(front ? 160.f : 21.f));
-    const float span = front ? .48f : .39f;
-    const float width = bike ? .018f : .032f;
-    const float slot = bike ? .005f : .016f;
-    const float depth = bike ? .033f : .048f;
+    const float radius = s.brakeDiscRadius(front);
+    const bool compact = everyday(s.model);
+    const float span = compact ? (front ? .38f : .31f) : (front ? .48f : .39f);
+    const float width = s.bike ? .018f : compact ? .026f : .032f;
+    const float slot = s.bike ? .005f : .016f;
+    const float depth = s.bike ? .033f : .048f;
     const auto section = [&](float station) {
         const V2 d = dir(span * station);
         const auto p = [&](float r, float y) { return V3{r * d.x, y, r * d.y}; };
@@ -567,25 +575,20 @@ void uprights(Geo g, const Vehicle& v, const Spec& s) {
     if (s.model==Model::Halcyon || s.model==Model::Relay ||
         s.model==Model::Meridian || s.model==Model::Parallax) return;
     const Mat finish{s.caliper, .32f, .46f};
-    // Use the wheel builder's exact steering and suspension pose in body
-    // coordinates, with no rotation of the casting around the axle.
-    Vehicle local{.model = s.model, .steerAngle = v.steerAngle, .wheels = v.wheels};
     for (int i = 0; i < 4; i += s.bike ? 2 : 1) {
-        local.wheels[i].spin = 0;
-        const Geo hub = g.local(wheelFrame(local, i));
+        const Geo hub = g.local(localWheelCarrier(v, i));
         const bool front = i < 2;
-        const float radius = s.brakeDiscRadius(front);
         if (s.rimBrakes()) {
-            caliper(hub, front ? -.056f : .067f, radius, front, s.bike, finish);
+            caliper(hub, front ? -.056f : .067f, s, front, finish);
         } else if (s.bike) {
             if (front) {
                 for (float side : {-1.f, 1.f})
-                    caliper(hub, side * .052f, radius, front, s.bike, finish);
+                    caliper(hub, side * .052f, s, front, finish);
             } else {
-                caliper(hub, .066f, radius, front, s.bike, finish);
+                caliper(hub, .066f, s, front, finish);
             }
         } else {
-            caliper(hub, i % 2 ? .030f : -.030f, radius, front, s.bike, finish);
+            caliper(hub, i % 2 ? .030f : -.030f, s, front, finish);
         }
     }
 }
@@ -658,6 +661,9 @@ static void tailpipes(Geo body, const Spec& s, const Jet& jet) {
         for (float side:{-1.f,1.f})
             jet(body.local(s.tailpipe+V3{.012f,side*.045f,-.088f}),{.023f,.023f},{},.4f,side*2.f);
         break;
+    case Model::Civic:
+    case Model::Alder: rightCan(0); break;
+    case Model::Vale: rightCan(-.30f); break;
     case Model::H2R: rightCan(-.51f,-.14f); break;
     case Model::M1000RR: rightCan(-.49f,-.10f); break;
     case Model::R1M: rightCan(-.73f,-.13f); break;
@@ -796,7 +802,7 @@ void nitroStream(Mesh& out, const Frame& f, V2 bore, const Frame& eye, float hea
 
 // An electric car has no pipes, so its two jets sit low at the tail.
 void nitroJet(Tile& out, const Vehicle& v, const Frame& eye, double time) {
-    if (v.burn <= 0 || v.overboard || len2(v.p-eye.origin) > 400.f*400.f) return;
+    if (v.burn <= 0 || everyday(v.model) || v.overboard || len2(v.p-eye.origin) > 400.f*400.f) return;
     const Spec& s = spec(v.model);
     const Geo body{out.mesh,v.body()};
     const float heat = smooth(0,1,v.burn);

@@ -41,12 +41,13 @@ The last column gives maximum lift-off retardation in m/s² at closed throttle.
 | Wraith | Electric | 0 | 250 | 5600 / 15800 | 1 | 7.20 | .18 | 1.40 |
 
 Include Kite's primary reduction in the final factor and compute shaft rpm from mean driven wheel speed per axle weighted by drive share.
-For combustion and hybrid drives interpolate torque fractions 0.55, 0.82, 1.00 and 0.86 at idle, half peak rpm, peak rpm and limit, with idle at 1100 rpm for cars and 1600 for Kite.
-Slip the launch clutch below idle, sampling at idle and transmitting the ramped throttle demand even at zero road speed.
-Hold electric torque to base rpm then scale by base rpm divided by current rpm.
-Multiply by throttle, both ratios and 0.93 efficiency, slew to demand over the listed rise time, cut on overrun at the limit and resume below 97%.
-Upshift at 96% of limit in 75 ms (45 ms on Kite), keeping 70% of the torque through two clutches or none on SVJ and the sport bikes, holding the new gear for at least 0.35 s.
-Downshift below 48% of limit or above 70% throttle if the lower gear yields at least 10% more wheel torque and stays below 90% of limit.
+Interpolate the five torque samples from the vehicle catalog over normalized shaft speed.
+While the clutch slips, raise the shaft speed from idle toward 46% of redline with throttle demand.
+Use a driveline efficiency of 0.93 for performance cars and bikes.
+Everyday cars use 0.81 for front drive, 0.80 for all-wheel drive and 0.82 for the single-motor EV.
+A full pedal shifts a stepped gearbox up at 96% of redline.
+At light load, shift earlier for quiet cruising and change down for passing when there is room below the rev ceiling.
+The Civic, Vale and Alder adjust a continuous ratio between their lowest and tallest reductions.
 Require the rpm guard on every downshift and hold gear during ABS intervention or driven wheelspin.
 While a car leans on another one, shift by rpm alone and bring every driven wheel exactly to its slip peak instead of letting it spin on the spot.
 Use the [direction interlock](driving.md#controls) below 0.5 m/s with brake held and throttle released.
@@ -55,7 +56,8 @@ These estimates describe the game and do not establish the real car's electronic
 The [GT-R](https://usa.nissannews.com/en-US/releases/release-7cbe21246a278271e35b71171c0103cc), [LFA](https://www.carmanualsonline.info/lexus-lfa-2012-technical-information-lexus-2012-lfa-inside-the-lfa/12), [911 GT3 RS](https://download.newsroom.porsche.com/dam/jcr%3A1d390f77-93c3-49c0-89c7-634f5f02b26a/S22_3515_en.pdf#page=2), [F40](https://manualzz.com/doc/55811640/ferrari-1992-f40--f40-technical-manual), [Aventador SVJ](https://wearemotordriven.com/auto-exotica/ae-inside-lane/lamborghini-aventador-svj-the-pinnacle-of-lamborghini-v12-super-sports-cars/) and [AMG ONE](https://media.mercedes-benz.com/en/article/f2612158-3abe-409c-8b75-6581489ee0f2) use their listed reverse reductions.
 The [Ford GT](https://www.drom.ru/catalog/ford/gt/418170/) and [P1](https://www.4enthusiasts.com/1-car-specs-data/2015-mclaren-p1) reductions come from secondary sources.
 The Stingray uses [2.63 in reverse](https://www.corvette-mag.com/issues/135/articles/two-clutches-no-waiting) and the [observed 31 mph ceiling](https://www.corvetteblogger.com/2020/03/30/video-the-stradman-tests-the-top-speed-of-the-2020-corvette-in-both-forward-and-reverse-gears/).
-Use an estimated 23 mph when a combustion car has no reverse data.
+Use an estimated 23 mph when a performance car has no reverse data.
+Use lower parking governors for everyday cars, ranging from 7 to 9 m/s.
 Use 32 km/h for Alba and about 40 km/h for the other electric cars, informed by [two measured EVs](https://origin.carexpert.com.au/car-videos/watch/how-fast-can-an-ev-go-in-reverse-is-there-a-speed-limit-blKsqul2).
 Give every motorcycle powered reverse, at 10 mph for combustion models and 15 mph for electric ones, because walking one back like a real rider takes too long.
 On any bike the rider can shift weight over the fork or rear tire and adjust pitch in flight.
@@ -63,12 +65,15 @@ On any bike the rider can shift weight over the fork or rear tire and adjust pit
 ## Contact, pitch and roll
 
 Sweep each suspension axis against resident roads, reject normals over 60° from road up and clear all contact forces on a miss.
-For corner mass M from static load, use k = M(2πf)² and c = 2ζ√(kM) with ζ = 0.44 in bump and 0.70 in rebound for cars and 0.68 for bikes.
-Measure compression x from full extension, set static compression x₀ = 0.090 m for cars or 0.037 m for bikes and allow another 0.085 m of bump travel.
-Compute normal load as `max(0, Mg + k(x−x₀) + c ẋ + 4k b²/0.020)` with b = clamp(x−x₀−0.065, 0, 0.034) for cars and at most 0.020 for bikes, deriving compression speed from relative patch velocity.
+For corner mass M from static load, use k = M(2πf)² and c = 2ζ√(kM).
+Use compression and rebound damping ratios of 0.43 and 0.72 on performance cars, 0.46 and 0.78 on everyday cars, and 0.68 in both directions for bikes.
+From static ride height, allow 90 mm of droop and 85 mm of bump on performance cars, 115 mm in both directions on everyday cars and 37 mm of droop on bikes.
+Bring in the progressive bump stops at 90 mm of compression on everyday cars and 65 mm on the others.
+Reduce preload toward full extension to let the tire unload smoothly.
 On the Speedway, once a wheel has used up its travel and the bump stop, let the frame carry the rest of the climb, without giving the tire more grip.
 On any bank outside the city, count the height of the mass square to the road when the game takes away part of a car's tipping, so full steering lock cannot roll it over.
-Carry 30% of longitudinal load transfer through the links instead of the springs, but only 6% on a braking bike so its fork dives.
+Carry 26% of longitudinal load transfer through the links on everyday cars and 5.5% to 20% on performance cars depending on front ride frequency.
+Use 6% on a braking bike so its fork dives.
 For grounded car pairs add `clamp(Kbar(xL−xR), −FzL, FzR)` to left load and subtract it from right load.
 Apply each full patch force at its contact position and sum `τ = Σ(r × force)` about the mass center.
 Advance body angular velocity by `dt I⁻¹(τ − ω × Iω)`, then integrate and normalize orientation, with positive X rotation rolling left and positive Y pitching nose down.
@@ -98,19 +103,15 @@ At 80 mph a cone then costs a car about 2 mph, a sign 3 and a street lamp 8.
 
 ## Steering and assists
 
-At the default setting of 100, double the drive torque and vary braking assistance with speed.
-The car grip curve is tuned for game feel so drivers can take tight city turns and still adjust their line at highway speeds.
-Multiply lateral tire grip by 1.11 and the [`fastBite`](../../Source/Nightspan/Drive/NSDynamics.cpp) factor.
-In town let the car turn faster as it slows to about 35 mph, then let steering lock limit the turn at parking speeds.
-For horizontal speed `v` in m/s and `u = v / 20.5`, use `max(.9, 4.7 × u / (1 + u⁴)^(1/4))` for the town factor.
-Blend it into the highway factor over the whole range from 0 to 85 m/s with weight `t² × (3 - 2t)`, where `t = clamp(v / 85, 0, 1)`.
-The highway factor is `3 × HighwayTurn × (1 + hypot(d, w)) / (1 + d)`, with `HighwayTurn = .8`.
-Here `d` is the car's own downforce as a fraction of its weight.
-For `w` use the Jesko Attack's wing loads of 1,000 kg at 275 km/h on 1,480 kg, increasing with speed squared up to 1,400 kg.
-This extra lateral grip lets cars steer at 200 mph.
-For tighter turns between 50 and 150 mph, multiply the blended factor by `1 + .36 × smooth(6, 33, v) × smooth(92, 60, v)`.
-The tires and the estimate of cornering speed use the same curve.
-With the handbrake fully on or in reverse keep the factor at least 2.4 so a car can turn around in town.
+Keep 100 at the center of the saved handling controls.
+At that setting use drive and brake gains of 1.0 and 1.0 on everyday cars, 1.4 and 1.5 on performance cars and 2.0 and 2.5 on bikes.
+The brake gain sets the base pressure before speed assistance on performance cars and bikes.
+Class D has no extra launch, highway cornering, burnout or nitro assistance.
+Use the same [cornering function](../../Source/Nightspan/Drive/NSDynamics.cpp) for the tires and the computer driver's estimate.
+For performance cars, blend the parking factor of 0.90 into a road factor that goes from 2.54 to 2.43 between 14 and 36 m/s.
+Divide this by the square root of the ratio of loaded to static weight so the benefit of each car's own downforce grows progressively.
+Bring the grip factor up to at least 2.4 in reverse or with the handbrake fully applied on performance cars.
+In stunt parks, give the short approaches to the walled tracks their original drive gain and the tracks extra surface grip.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
 Between 10 and 30 m/s, reduce the rear tires' peak slip angle and increase yaw damping to keep small corrections predictable.
@@ -123,8 +124,8 @@ So on a fast road full steering is the tightest line, and too much speed is what
 A tap makes a small correction and a held key brings the front tires up to peak grip.
 Under power, compensate for the load leaving the front axle when steering, while keeping the tires' straight-line grip unchanged.
 When the front tires run wide, keep limiting torque according to the turn requested so a drop in yaw rate cannot make the problem worse.
-As the driver lifts off the gas, increase lateral grip on both axles over .3 s and ease it back over .2 s on the gas.
-Add 30% through the middle speeds and taper to 19% between 44 and 86 m/s.
+When a performance car coasts, blend in up to 28% more lateral grip over 0.3 seconds and ease it back out on the gas.
+Reduce that extra margin under braking as the tires take on the work of slowing the car.
 To keep the rear planted as the weight moves forward, give the rear tires up to 14% more lateral grip between 15 and 33 m/s while preserving their longitudinal grip.
 Fade it out in a slide, in reverse, or as the brake pedal goes from half to full travel.
 When coasting around a bend, take up to 40% off engine braking and limit the speed lost to lateral tire scrub to .08 g at full assistance.

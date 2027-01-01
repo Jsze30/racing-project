@@ -14,6 +14,8 @@ std::string raceSplit(float finish,float reference);
 namespace {
 constexpr std::string_view Title="Nightspan records 1", Won="Won", Place="Place", Catch="Catch", Escape="Escape", Caught="Endless chase", Lasted="Endless escape";
 constexpr std::string_view Scored="Score", Former="Mark";
+// One handling generation across releases. Older builds keep the extra field as an unknown row.
+constexpr std::string_view RoadHandling="Road 2";
 
 // The five levels of a Former row and the ones as hard today, where the same names can mean another level.
 constexpr std::pair<std::string_view,int> FormerLevels[]{{"Rookie",0},{"Club",1},{"Sport",2},{"Expert",2},{"Elite",3}};
@@ -26,8 +28,14 @@ template<class... Part> std::string row(const Part&... part) {
     return out;
 }
 
-std::string runKey(const Course& course,Model car,Traffic::Density traffic) {
+std::string originalKey(const Course& course,Model car,Traffic::Density traffic) {
     return row(course.name,spec(car).name,Game::densities[int(traffic)]);
+}
+
+// The same key names the splits, lap and ghost. Bikes still use their original files.
+std::string runKey(const Course& course,Model car,Traffic::Density traffic) {
+    const auto key=originalKey(course,car,traffic);
+    return spec(car).bike ? key : row(key,RoadHandling);
 }
 
 std::string markKey(std::string_view name,int level) {return row(name,Race::levels[std::clamp(level,0,int(Race::levels.size())-1)]);}
@@ -71,6 +79,15 @@ bool replaceFile(const std::string& path,std::string_view content) {
 std::string readFile(const std::string& path) {
     std::ifstream in(path,std::ios::binary);
     return {std::istreambuf_iterator<char>(in),{}};
+}
+
+// A missing file can be started from scratch. A partial read must never replace the original.
+bool readForUpdate(const std::string& path,std::string& text) {
+    std::error_code error;
+    const auto size=std::filesystem::file_size(path,error);
+    if (error) return error==std::errc::no_such_file_or_directory;
+    text=readFile(path);
+    return text.size()==size;
 }
 
 // The path of a run takes a byte or two for each number: how much its change has changed since the last beat,
@@ -189,6 +206,12 @@ const Records::Run* Records::best(const Course& course,Model car,Traffic::Densit
     return run==runs.end() || !whole(course,run->second) ? nullptr : &run->second;
 }
 
+const Records::Run* Records::earlier(const Course& course,Model car,Traffic::Density traffic) const {
+    if (spec(car).bike) return nullptr;
+    const auto run=runs.find(originalKey(course,car,traffic));
+    return run==runs.end() || !whole(course,run->second) ? nullptr : &run->second;
+}
+
 int Records::place(const Course& course,int level) const {
     return marks.contains(row(Won,course.name,Race::levels[level])) ? 1 : int(score(row(Place,course.name),level));
 }
@@ -199,14 +222,14 @@ float Records::score(std::string_view name,int level) const {
 }
 
 void Records::finished(const Course& course,Model car,Traffic::Density traffic,const Run& run) {
-    Run& kept=runs[runKey(course,car,traffic)];
+    const auto key=runKey(course,car,traffic);
+    Run& kept=runs[key];
     if (!whole(course,kept)) kept.time=0;
     const bool lap=run.lap>0 && better(run.lap,kept.lap,true),time=better(run.time,kept.time,true);
     if (!lap && !time) return;
     const float quickest=lap ? run.lap : kept.lap;
     if (time) {
-        const std::string name=pathFile(folder,runKey(course,car,traffic));
-        if (!folder.empty()) replaceFile(name,writePath(run.path,run.time));
+        if (!folder.empty()) replaceFile(pathFile(folder,key),writePath(run.path,run.time));
         kept.time=run.time;
         kept.gates=run.gates;
     }
@@ -218,6 +241,12 @@ Records::Path Records::ghost(const Course& course,Model car,Traffic::Density tra
     const Run* run=best(course,car,traffic);
     if (!run || folder.empty()) return {};
     return readPath(readFile(pathFile(folder,runKey(course,car,traffic))),run->time);
+}
+
+Records::Path Records::earlierGhost(const Course& course,Model car,Traffic::Density traffic) const {
+    const Run* run=earlier(course,car,traffic);
+    if (!run || folder.empty()) return {};
+    return readPath(readFile(pathFile(folder,originalKey(course,car,traffic))),run->time);
 }
 
 void Records::won(const Course& course,int level) {
@@ -244,9 +273,8 @@ void Records::log(std::string& entry,std::string line) const {
     line+='\n';
     if (folder.empty() || line==entry) return;
     const std::string path=folder+"/Races.txt";
-    std::string text=readFile(path);
-    std::error_code missing;
-    if (const auto size=std::filesystem::file_size(path,missing);!missing && size!=text.size()) return; // Unreadable right now. Leave the old races alone.
+    std::string text;
+    if (!readForUpdate(path,text)) return;
     if (text.empty()) text=columns;
     if (text.back()!='\n') text+='\n';
     if (!entry.empty() && text.ends_with(entry)) text.resize(text.size()-entry.size());
@@ -264,7 +292,7 @@ void Records::drove(const std::string& date,const Run& run) const {
     const std::string place=folder+"/Races";
     std::error_code error;
     fs::create_directories(place,error);
-    replaceFile(pathFile(place,date),writePath(run.path,run.time));
+    if (error || !replaceFile(pathFile(place,date),writePath(run.path,run.time))) return;
     std::vector<fs::path> paths; // By date, the way they are named.
     for (const auto& file:fs::directory_iterator(place,error)) if (file.path().extension()==".path") paths.push_back(file.path());
     std::ranges::sort(paths);
@@ -272,10 +300,13 @@ void Records::drove(const std::string& date,const Run& run) const {
 }
 
 void Records::open(const std::string& place) {
+    runs.clear();
+    marks.clear();
+    later.clear();
     std::error_code error;
     std::filesystem::create_directories(place,error);
-    folder=place;
-    load();
+    folder=error ? std::string{} : place;
+    if (!folder.empty()) load();
 }
 
 bool Records::read(std::string_view line) {
@@ -283,14 +314,18 @@ bool Records::read(std::string_view line) {
     if (end==line.npos || checksum(line.substr(0,end))!=line.substr(end+1)) return false;
     line=line.substr(0,end);
     const auto parts=split(line,'\t');
-    Run run;
-    if (parts.size()==7 && parts[0]=="Run" && seconds(parts[4],run.time) && seconds(parts[5],run.lap) && run.time>0) {
-        for (const auto gate:split(parts[6],' ')) {
+    const bool road=parts.size()==8 && parts[4]==RoadHandling;
+    if (parts[0]=="Run" && (parts.size()==7 || road)) {
+        Run run;
+        const auto result=std::span{parts}.last<3>();
+        if (!seconds(result[0],run.time) || !seconds(result[1],run.lap) || run.time<=0) return false;
+        if (!result[2].empty()) for (const auto gate:split(result[2],' ')) {
             float at=0;
             if (!seconds(gate,at)) return false;
             run.gates.push_back(at);
         }
-        Run& kept=runs[row(parts[1],parts[2],parts[3])];
+        const auto key=row(parts[1],parts[2],parts[3]);
+        Run& kept=runs[road ? row(key,RoadHandling) : key];
         const float lap=run.lap>0 && better(run.lap,kept.lap,true) ? run.lap : kept.lap;
         if (better(run.time,kept.time,true)) kept=std::move(run);
         kept.lap=lap;
@@ -312,15 +347,23 @@ bool Records::read(std::string_view line) {
 }
 
 void Records::load() {
-    const std::string text=readFile(file());
+    std::string text;
+    if (!readForUpdate(file(),text)) return folder.clear();
     if (text.empty()) return;
-    bool whole=true,first=true;
-    for (const auto line:split(text,'\n')) {
-        if (std::exchange(first,false)) whole=line==Title;
-        else if (!line.empty()) whole=read(line) && whole;
+    const auto lines=split(text,'\n');
+    if (lines.front()!=Title) return folder.clear();
+    bool whole=true;
+    for (const auto line:std::span{lines}.subspan(1)) if (!line.empty() && !read(line)) whole=false;
+    if (!whole) {
+        // Keep the original before saving recovered rows, even if an older backup is still here.
+        std::error_code error;
+        std::string backup=file()+".damaged";
+        if (std::filesystem::exists(backup,error)) {
+            if (readFile(backup)==text) return;
+            backup+="."+checksum(text);
+        }
+        if (!std::filesystem::copy_file(file(),backup,error) && readFile(backup)!=text) folder.clear();
     }
-    std::error_code error;
-    if (!whole) std::filesystem::copy_file(file(),file()+".damaged",std::filesystem::copy_options::overwrite_existing,error);
 }
 
 void Records::save() {
@@ -338,31 +381,37 @@ void Records::save() {
 }
 
 // What a Chase is measured by.
-static std::string score(const Race& race) {
+static std::string score(const Race& race,bool earlier=false) {
     const bool chase=race.mode==Race::Mode::Chase;
-    const std::string name{race.endless() ? (chase ? Caught : Lasted) : chase ? Catch : Escape};
+    std::string name{race.endless() ? (chase ? Caught : Lasted) : chase ? Catch : Escape};
     const float head=race.head>0 ? race.head : race.usualHead();
     // Keep the original default and whole-second keys readable by older builds.
-    if (head==1.25f) return name;
-    if (head!=int(head)) return name+" "+std::to_string(std::lround(head*1000))+"ms";
-    return name+" "+std::to_string(int(head));
+    if (head!=1.25f) name+=" "+(head!=int(head) ? std::to_string(std::lround(head*1000))+"ms" : std::to_string(int(head)));
+    // Legacy scores did not say whether the driver used a bike or a car.
+    // Do not overwrite them, even when the motorcycle physics is unchanged.
+    if (earlier) return name;
+    return row(name,spec(race.choice).bike ? "Bikes" : everyday(race.choice) ? "Everyday" : RoadHandling);
 }
 
-float Game::chaseBest() const {return records.score(score(race),race.skill);}
+float Game::chaseBest(bool earlier) const {return records.score(score(race,earlier),race.skill);}
 
 void Game::raceMark() {
     race.quietest=race.density();
     race.best=0;
     race.cuts=room.cuts;
     if (race.event) return;
-    if (race.tag()) race.best=chaseBest();
-    else if (const auto* run=records.best(city->courses[race.course],race.choice,race.quietest)) {
-        race.best=run->time;
-        if (!race.ghost.on) return;
-        auto& ghost=race.ghost;
-        ghost.path=records.ghost(city->courses[race.course],race.choice,race.quietest);
-        ghost.car=ghost.previous=player;
+    if (race.tag()) {
+        race.best=chaseBest();
+        return;
     }
+    const Course& course=city->courses[race.course];
+    if (const auto* run=records.best(course,race.choice,race.quietest)) race.best=run->time;
+    auto& ghost=race.ghost;
+    if (!ghost.on) return;
+    ghost.earlier=ghost.earlier && records.earlier(course,race.choice,race.quietest);
+    ghost.path=ghost.earlier ? records.earlierGhost(course,race.choice,race.quietest)
+                             : records.ghost(course,race.choice,race.quietest);
+    ghost.car=ghost.previous=player;
 }
 
 void Game::raceTrace() {
@@ -408,7 +457,8 @@ void Game::raceGate(float clock) {
     if (race.event) return;
     const Course& course=city->courses[race.course];
     const std::size_t all=course.checkpoints.size()*std::size_t(course.laps);
-    const auto* run=records.best(course,race.choice,race.quietest);
+    const auto* run=race.ghost.earlier ? records.earlier(course,race.choice,race.quietest)
+                                       : records.best(course,race.choice,race.quietest);
     if (!run || run->gates.size()!=all || gates.size()>=all) return; // The result speaks for the finish.
     moment(Moment::Split,clock-run->gates[gates.size()-1]);
     race.splitTime=race.splitTime>0 ? .9f*Race::Split : Race::Split; // Already open when gates come quickly.

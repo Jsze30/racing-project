@@ -1,11 +1,17 @@
 #pragma once
 #include "../Drive/NSSkyport.h"
+#include "../Drive/NSVehicle.h"
 #include <cstdint>
 #include <vector>
 
 // Sounds made in code instead of from a recording. Mono at 48 kHz.
 namespace night::host::synth {
 using Sound = std::vector<std::int16_t>;
+struct RoadEngine {
+    Sound low, high;
+    int lowRpm, highRpm;
+};
+RoadEngine roadEngine(Model model);
 Sound nitro(); // Low combustion roar and the faster rotating stage mix independently.
 Sound compressor(bool electric);
 Sound turbine(); // Exhaust pressure, pitched separately from the intake.

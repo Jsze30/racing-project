@@ -99,7 +99,7 @@ float regained(const Vehicle& v,float most) {return v.rider.off() ? std::min(mos
 constexpr float Refill=.3f;
 void goOn(const Race& race,Vehicle& v,const Wreck& wreck,float most) {
     goOn(v,wreck,most);
-    if (!race.tag()) v.nitro=std::max(v.nitro,Refill);
+    if (!race.tag() && !everyday(v.model)) v.nitro=std::max(v.nitro,Refill);
 }
 
 // Puts a driver back on the road with the car as new, if there is room. After a wreck it flashes, so it needs none.
@@ -110,7 +110,7 @@ bool rejoin(Game& game,Race::Rival& r,const Spawn& spawn,float most=20) {
     Damage damage=r.car.damage;
     damage.repair();
     r.car=spawnVehicle(r.car.model,spawn);
-    r.car.nitro=charge;
+    if (!everyday(r.car.model)) r.car.nitro=charge;
     r.car.damage=damage;
     if (wreck.out()) goOn(game.race,r.car,wreck,most);
     else {
@@ -118,7 +118,7 @@ bool rejoin(Game& game,Race::Rival& r,const Spawn& spawn,float most=20) {
         if (speed>0) roll(r.car,speed);
     }
     ++r.cuts;
-    integrateVehicle(r.car,{},*game.city,FixedDt,game.weather.wet);
+    integrateVehicle(r.car,{},*game.city,FixedDt,game.weather.wet,game.tuning());
     r.previous=r.car;
     r.speed=speed;
     r.remainder=0;
@@ -223,7 +223,7 @@ namespace {
 void slideOn(Game& game,Race::Rival& r,float dt) {
     V3 from=r.car.freeMotion() ? r.car.body().origin : r.car.p;
     if (r.car.freeMotion() || !r.car.wreck.out()) advanceFlight(r.car,*game.city,{},dt);
-    else integrateVehicle(r.car,{.brake=.5f,.analog=true},*game.city,dt,game.weather.wet); // A wreck that still stands on its wheels.
+    else integrateVehicle(r.car,{.brake=.5f,.analog=true},*game.city,dt,game.weather.wet,game.tuning()); // A wreck that still stands on its wheels.
     if (!r.car.freeMotion()) from.z=r.car.p.z-r.car.velocity.z*dt;
     constrainVehicle(r.car,*game.city,from,dt,&game.traffic.broken);
 }
@@ -569,6 +569,7 @@ Race Race::fresh() const {
 
 Race Race::anew() const {
     Race next=fresh();
+    next.ghost.earlier=ghost.earlier;
     next.mode=mode;
     next.craft=craft;
     next.origin=origin;
@@ -582,8 +583,13 @@ Race Race::anew() const {
 int Game::courseBeside(int step) const {
     const auto courses=race.craft ? craftCourses() : std::span<const Course>(city->courses);
     std::vector<int> order;
-    for (int i=0;i<int(courses.size());++i)
-        if (!race.craft || (courses[i].pursuit>0)==race.tag()) order.push_back(i);
+    for (int i=0;i<int(courses.size());++i) {
+        if (race.craft && (courses[i].pursuit>0)!=race.tag()) continue;
+        // While browsing, show the entire calendar. Next after a finish
+        // must lead to a course the same vehicle can actually complete.
+        if (!race.craft && race.finished() && !Race::canRace(courses[i],race.choice)) continue;
+        order.push_back(i);
+    }
     if (order.empty()) return race.course;
     std::ranges::stable_sort(order,{},[&](int i) {return courses[i].rating;});
     const int count=int(order.size()),at=int(std::ranges::find(order,race.course)-order.begin());
@@ -648,7 +654,8 @@ Controls Game::rollOut(const Vehicle& car) const {
         const float behind=-dot(gap,forward);
         if (behind>0 && behind<14 && std::abs(cross(forward,gap))<2) slowing=0; // Not in front of the player's nose.
     }
-    c.brake=sat(slowing/(shape.bike ? 10.f : 12.f));
+    const float brakes=shape.bike ? 10.f : std::max(1.f,brakeLimit(shape,tuning(),speed,weather.wet));
+    c.brake=sat(slowing/brakes);
 
     const Hit here=city->sample(car.p,car.road);
     if (!here.valid() || speed<1) return c;
@@ -658,7 +665,7 @@ Controls Game::rollOut(const Vehicle& car) const {
     if (std::abs(along)<.7f) return c;
     // Stop before the road ends at a crossing or a barricade.
     const float left=straightOn(*city,here.road,here.s,along>0,500,nullptr,race.fenced(*city))-shape.nose-12;
-    c.brake=std::max(c.brake,sat(.5f*speed*speed/std::max(1.f,left)/(shape.bike ? 10.f : 12.f)));
+    c.brake=std::max(c.brake,sat(.5f*speed*speed/std::max(1.f,left)/brakes));
     const float travel=along>0 ? 1.f : -1.f,reach=8+.6f*speed;
     const float edge=std::max(0.f,road.halfWidth-.5f*shape.width-.6f);
     const float station=here.s+travel*reach,s=clamp(station,0,road.length());
@@ -672,6 +679,10 @@ void Game::startRace(bool intro) {
     if (race.craft) return startCraftRace(intro);
     if (!race.tag() && (race.course<0 || race.course>=int(city->courses.size()) ||
                         city->courses[race.course].checkpoints.empty())) return;
+    if (race.needsLaunchCar(*city)) {
+        notify("Jump races need class C or higher.");
+        return;
+    }
     // A shared rematch cannot silently turn into a solo run after the last friend leaves.
     if (race.event) {
         notify("Friends left. Exit to set up another event.");
@@ -698,13 +709,15 @@ std::vector<Model> Game::opponents(int course,Model model,int skill) const {
     std::vector<std::pair<float,Model>> all,near,left; // Best time over that of this car.
     for (int j=1;j<ModelCount;++j) {
         const auto other=Model((j+int(model))%ModelCount);
-        if (spec(other).bike==spec(model).bike) all.push_back({best(other)/mine,other});
+        if (everyday(other)==everyday(model) && spec(other).bike==spec(model).bike) all.push_back({best(other)/mine,other});
     }
     std::ranges::sort(all,{},[](const auto& entry) {return std::abs(entry.first-1);});
     // A much quicker car could not crawl slowly enough for a beginner, a slower one not keep up. With nobody near, this car races its own kind.
     // On a race track whoever cannot hold the pace never comes back.
     const float slowest=city->courses[course].closed() ? std::min(1.12f,Race::par(skill,Race::Field-2)) : 1.12f;
     for (const auto& entry:all) if (near.size()<race.rivals.size() && entry.first>.85f && entry.first<slowest) near.push_back(entry);
+    // Even the quickest everyday car needs a second model to fill eight places in distinct paints.
+    if (everyday(model) && near.empty() && !all.empty()) near.push_back(all.front());
     while (near.size()<2) near.push_back({1.f,model});
     for (std::size_t i=0;i<race.rivals.size();++i) left.push_back(near[(std::size_t(course)*3+i)%near.size()]);
     std::vector<Model> grid;
@@ -715,6 +728,16 @@ std::vector<Model> Game::opponents(int course,Model model,int skill) const {
         left.erase(next);
     }
     return grid;
+}
+
+// The host and the local grid both reserve the players' paints before filling repeated models.
+int gridFinish(Model model,int course,int place,std::array<bool,FinishCount>& used) {
+    int paint=(course+place*3+1)%FinishCount;
+    if (everyday(model)) {
+        for (int n=0;n<FinishCount && used[paint];++n) paint=(paint+1)%FinishCount;
+        used[paint]=true;
+    }
+    return paint;
 }
 
 void Game::lineUp(Race next,const Spawn& box,bool late) {
@@ -742,7 +765,7 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         race.line=startLine(*city,runner.model,running || runner.road<0 ? race.origin : Spawn{runner.p,runner.yaw,runner.road});
         for (auto& r:race.rivals) {
             if (!r.here || r.feed.time>=0) continue;
-            integrateVehicle(r.car,{},*city,FixedDt,weather.wet);
+            integrateVehicle(r.car,{},*city,FixedDt,weather.wet,tuning());
             r.previous=r.car;
         }
         return;
@@ -752,13 +775,13 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         auto& rival=race.rivals[0];
         const int seed=std::max(0,race.origin.road)+race.skill;
         // Both sides get the same drivetrain and gearing in a one-on-one.
-        rival.finish=rivalFinish(model,finish(),seed);
+        rival.finish=rivalFinish(model,eventPaint(race),seed);
         rival.reaction=.08f+.06f*std::max(0,3-race.skill)+race.headStart()-race.launch();
-        const auto grid=chaseGrid();
+        const auto grid=chaseGrid(race.origin,model,model);
         race.line=startLine(*city,model,grid[0]);
         setVehicle(model,grid[0]);
         rival.car=spawnVehicle(model,grid[1]);
-        integrateVehicle(rival.car,{},*city,FixedDt,weather.wet);
+        integrateVehicle(rival.car,{},*city,FixedDt,weather.wet,tuning());
         rival.previous=rival.car;
         raceMark();
         return;
@@ -793,12 +816,20 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     // Beginners start harder than they can keep up, as far as their car allows, and fade. The time stays the same.
     // So they are caught all the way to the line instead of right after GO. The better a driver, the more even the race.
     const float Fade=.06f*clamp(1-.2f*float(race.skill),0.f,1.f);
-    // The whole field plans against the same car it will drive with. Only
-    // the body, line, reaction, grid position and skill vary by opponent.
-    const Spec mine=race.performance();
-    if (!weather.fixed) for (float wet:{0.f,1.f}) limitsOf(mine,rules,wet); // So that nobody has to find them out when the rain comes.
+    // The player's car (or the room's quickest) sets the target time. Everyday cars
+    // solve for that time with their own drivetrain and tires, up to their own limit.
+    const Spec& mine=race.performance();
     // From the first box. Those behind it need longer in step with the distance.
-    Paces paces{[&](float pace) {return levelSeconds(c,mine,rules,race.wet,pace,place(0),race.skill);}};
+    std::map<Model,Paces> field;
+    const auto estimates=[&](Model car) -> Paces& {
+        const auto [at,first]=field.try_emplace(car);
+        if (first) {
+            if (!weather.fixed) for (float wet:{0.f,1.f}) limitsOf(spec(car),rules,wet);
+            at->second.run=[&,car](float pace) {return levelSeconds(c,spec(car),rules,race.wet,pace,place(0),race.skill);};
+        }
+        return at->second;
+    };
+    Paces& paces=estimates(mine.model);
     const float best=levelSeconds(c,mine,rules,race.wet,Race::Perfect,place(Race::Field-1),race.skill);
     // A level is the time of somebody who loses it in the bends and stays on the gas in between, as people do and as on a race track. How a rival in the streets gets to that time is their own thing.
     // Where most streets are narrow, whoever starts last loses seconds in the queue at the first corner, and there is no room for a mistake. Legend leaves less for one.
@@ -811,6 +842,8 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
     // In a room the host has already chosen.
     const auto entries=race.event || race.skill<=Race::Off ? std::vector<Model>{} : opponents(id,model,race.skill);
     std::array<Race::Rival*,Race::Field> grid{};
+    std::array<std::array<bool,FinishCount>,ModelCount> used{};
+    used[int(model)][finish()]=true;
     for (int slot=0;slot<int(race.rivals.size());++slot) {
         auto& r=race.rivals[slot];
         if (r.progress.distance>Race::OffCourse) grid[race.grid[slot]]=&r;
@@ -827,19 +860,22 @@ void Game::lineUp(Race next,const Spawn& box,bool late) {
         const float time=best*par-reaction-(best-paces.seconds(Race::Perfect))*(place(0)-place(stand))/(place(0)-place(Race::Field-1));
         // Near the limit more pace saves hardly any time. Whoever fades from there loses it too late and beats the plan, so only the best may.
         // Where a slow driver loses hardly any time either, the fading ends early in the same way.
-        const float fade=clamp(std::min(1-paces.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,paces.seconds(.1f)/time-1),0.f,Fade);
-        const float pace=paces.of(time*(1-fade)),finish=paces.of(time*(1+fade));
+        const Model other=!grid[stand] ? mine.model : race.event ? grid[stand]->car.model : entries[i];
+        Paces& available=everyday(other) ? estimates(other) : paces;
+        const float fade=clamp(std::min(1-available.seconds(race.skill>=3 ? Race::Perfect : 1.2f)/time,available.seconds(.1f)/time-1),0.f,Fade);
+        const float pace=available.of(time*(1-fade)),finish=available.of(time*(1+fade));
         if (!grid[stand]) continue;
         auto& r=*grid[stand];
-        const Model other=race.event ? r.car.model : entries[i];
-        if (!race.event) r.finish=(id+i*3+1)%FinishCount;
+        if (!race.event) r.finish=gridFinish(other,id,i,used[int(other)]);
         r.offset=lane(stand);
         r.progress.distance=place(stand);
         r.reaction=reaction;
         r.pace=pace;
         r.late=finish;
+        // Calibrate each visible body's suspension before the lights go out.
+        if (r.driver!=Race::Rival::Driver::Friend && !spec(other).bike) limitsOf(spec(other),rules,0);
         r.car=spawnVehicle(other,gridPoint(*city,c,r.progress.distance,r.offset));
-        integrateVehicle(r.car,{},*city,FixedDt,weather.wet);
+        integrateVehicle(r.car,{},*city,FixedDt,weather.wet,rules);
         r.previous=r.car;
     }
     rank(race);
@@ -912,11 +948,11 @@ void Game::chaseStep(float dt) {
         else if (race.finished() || rival.progress.finish>0) {
             // Both vehicles keep their solved velocity and angular impulse from
             // the contact, then pull up.
-            integrateVehicle(rival.car,rollOut(rival.car),*city,dt,weather.wet);
+            integrateVehicle(rival.car,rollOut(rival.car),*city,dt,weather.wet,tuning());
             constrainVehicle(rival.car,*city,rival.previous.p,dt);
         } else {
             advanceChase(rival,dt);
-            rival.car.velocity+=V3{unit(rival.car.velocity.xy())*(slipstream(*this,rival.car)*dt),0};
+            if (!everyday(rival.car.model)) rival.car.velocity+=V3{unit(rival.car.velocity.xy())*(slipstream(*this,rival.car)*dt),0};
         }
     }
     raceContacts(previous.freeMotion() ? previous.body().origin : previous.p,dt);
@@ -1083,7 +1119,7 @@ void Game::raceStep(float dt) {
             r.progress.launched=leftRamp(*c.jump,r.car);
             if (!r.progress.launched) r.speed=0;
         }
-        if (race.elapsed>=r.reaction && race.elapsed-dt<r.reaction) r.car.nitro+=startNitro(r.reaction);
+        if (!everyday(r.car.model) && race.elapsed>=r.reaction && race.elapsed-dt<r.reaction) r.car.nitro+=startNitro(r.reaction);
         earnNitro(*this,r.car,r.previous,dt);
         recoverRival(*this,r,dt);
         auto& p=r.progress;

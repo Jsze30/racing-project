@@ -35,7 +35,8 @@ constexpr bool mapEvent(Action kind) {
 constexpr float GarageWidth=348.f, RaceWidth=400.f, ResultHead=112.f;
 constexpr float garageInset(float width) { return .04f*width; }
 constexpr int GarageShortcuts = int(Action::Pick9) - int(Action::Pick1) + 1;
-constexpr std::array<std::string_view,4> GarageClasses{"C","B","A","S"};
+constexpr std::array<std::string_view,5> GarageClasses{"D","C","B","A","S"};
+constexpr auto RankedClasses=std::span{GarageClasses}.subspan<1>();
 // The key of every action on the keyboard and on the gamepad. The host, the menus and the instruments all ask here. NSKeys.cpp.
 struct Keys {
     enum Device : std::uint8_t { Keyboard, Gamepad };
@@ -298,7 +299,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=24; // Raise whenever a message, a road or a course changes. Only equal versions meet.
+    static constexpr std::uint32_t Version=25; // Raise whenever a message, a road or a course changes. Only equal versions meet.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -453,6 +454,8 @@ struct Records {
     const Run* best(const Course& course,Model car,Traffic::Density traffic)const; // Null before the first finish.
     int place(const Course& course,int level)const; // The best one there, or zero before the first finish.
     Path ghost(const Course& course,Model car,Traffic::Density traffic)const; // How the best run was driven, if it is known.
+    const Run* earlier(const Course& course,Model car,Traffic::Density traffic)const;
+    Path earlierGhost(const Course& course,Model car,Traffic::Density traffic)const;
     float score(std::string_view name,int level)const; // Of Chase, say the quickest catch. Zero before the first.
     // Better results replace what is there and are on disk when these return.
     void finished(const Course& course,Model car,Traffic::Density traffic,const Run& run);
@@ -520,6 +523,12 @@ struct Race {
     Mode mode=Mode::Circuit;
     const Course* craft=nullptr; // Selected from the current craft's courses, which live for the whole game.
     bool tag()const{return mode!=Mode::Circuit;}
+    // These three start grids end in an open gap. Everyday drivetrains
+    // cannot use the induction strip needed to reach the receiving road.
+    static bool canRace(const Course& track,Model model) {return !track.jump || !everyday(model);}
+    bool needsLaunchCar(const City& city)const {
+        return !craft && !tag() && course>=0 && course<int(city.courses.size()) && !canRace(city.courses[course],choice);
+    }
     // Slots other drivers can take, all seven other seats while in a room. Skip any that is not here.
     // None in a race of the player's own, which is the same as without a room.
     int company=0;
@@ -648,7 +657,7 @@ struct Race {
     int home=-1; // Rivals across the line when the log was last written.
     std::string facts{},entry{}; // What the log says of the player, and the whole line.
     struct {
-        bool on=true; // Chosen in the setup.
+        bool on=true,earlier=false; // The previous handling is an optional reference only.
         Records::Path path; // Of the best run, empty without one or with anybody else on the course.
         Vehicle car{},previous{};
     } ghost{};
@@ -847,7 +856,7 @@ struct Game {
     void chaseStep(float dt);
     void chaseRecover();
     void endlessStep(); // NSEndless.cpp
-    std::array<Spawn,2> chaseGrid()const;
+    std::array<Spawn,2> chaseGrid(const Spawn& origin,Model first,Model second)const;
     std::vector<Spawn> chasePack(const std::array<Spawn,2>& front,V3 line,std::span<const Model> models)const;
     Controls rollOut(const Vehicle& car)const;
     void exitRace();
@@ -860,7 +869,7 @@ struct Game {
     void raceMoments(float dt); // Finds out about places won and lost and the final lap.
     // NSRecords.cpp. Nothing is kept or compared in an event with friends, where the cars are evened out.
     void raceMark(); // What the player has to beat.
-    float chaseBest()const; // The best result so far in a Chase like the one set up.
+    float chaseBest(bool earlier=false)const; // Earlier results covered both cars and bikes.
     void raceGate(float clock); // One gate further.
     void raceTrace(); // One step further, for the player's path and the ghost.
     void raceRecord(); // The result.
@@ -1074,6 +1083,7 @@ struct Game {
     Model ownModel=Model::Kestrel; // The player's vehicle outside of events, which only a garage changes.
     std::array<int,ModelCount> finishes{};
     int previewFinish=0;
+    int everydayPick=-1,everydayFinish=0; // Restore the preview when returning from a tab without D.
     // The garage menu. Rows are models on the road, else planes or boats by their place in the menu.
     int garagePick()const {return craftMenu()!=Mode::Road ? craftIndex[int(craftMenu())] : selection;}
     Model garageModel()const {return choosing() ? page().choice : player.model;} // The one that is out, or in the setup.
@@ -1242,6 +1252,8 @@ void rank(Race& race); // Finds out the place of the player.
 bool chaseLane(Game& game,Race::Rival& r,V3 middle,int reach,const std::function<float(const Spawn&)>& cost,const std::function<bool(const Spawn&)>& fits={});
 V2 rivalRoom(const Course& course,bool bike,float distance);
 float straightOn(const City& city,int road,float s,bool along,float most,Spawn* end=nullptr,const Course* fenced=nullptr); // Metres before everybody has to turn off, or a barricade of that course stands, up to this many. Also the lane there.
+const City& trialPad(); // The garage and the computer drivers measure on the same level pavement.
+int gridFinish(Model model,int course,int place,std::array<bool,FinishCount>& used);
 // What a car really does, so that the computer drivers use all of it and no more. cornerLimit() and the like are estimates,
 // so it goes round an empty pad once, with the same physics as in the player's hands.
 struct CarLimits {

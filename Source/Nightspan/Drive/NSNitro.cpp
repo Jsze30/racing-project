@@ -105,7 +105,7 @@ void nearMisses(Game& game,Vehicle& car,const Vehicle& before) {
 
 // Air dragged along by a car ahead lets the next one through more easily.
 float slipstream(const Game& game,const Vehicle& car) {
-    if (!canDraft(game)) return 0;
+    if (everyday(car.model) || !canDraft(game)) return 0;
     const float calm=wake(game,car);
     if (calm==0) return 0;
     const Spec s=game.race.active ? game.race.performance() : spec(car.model);
@@ -127,6 +127,11 @@ bool burnBottle(float& charge,float& burn,bool& spent,bool held,float dt,float c
 }
 
 float burnNitro(Vehicle& v,const Spec& s,bool held,float dt,bool grounded) {
+    if (everyday(v.model)) {
+        v.nitro=v.burn=0;
+        v.spent=false;
+        return 0;
+    }
     if (v.damage.exploded()) {
         v.burn=0;
         return 0;
@@ -136,6 +141,7 @@ float burnNitro(Vehicle& v,const Spec& s,bool held,float dt,bool grounded) {
 }
 
 float nitroPush(const Vehicle& v,const Spec& s) {
+    if (everyday(v.model)) return 0;
     const float top=s.maxSpeed>0 ? s.maxSpeed : 105.f;
     return Push*v.burn*smooth(Reach*top,top,v.speed());
 }
@@ -148,7 +154,8 @@ void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt) {
     auto& owed=car.earning;
     const bool touched=car.clean==0;
     car.clean=std::min(60.f,car.clean+dt);
-    if (!game.race.active && car.nitro<1) car.nitro=std::min(1.f,car.nitro+freeRefill(game,car)*dt);
+    const bool equipped=!everyday(car.model);
+    if (equipped && !game.race.active && car.nitro<1) car.nitro=std::min(1.f,car.nitro+freeRefill(game,car)*dt);
     if (car.overboard || car.tumbling) {
         owed={};
         return;
@@ -156,7 +163,8 @@ void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt) {
     const float speed=len(car.velocity.xy()),hang=std::abs(car.tail());
 
     // A drift counts from the handbrake letting the tail go until the tires bite. A touch or a spin costs all of it.
-    if (car.driftTime>0) {
+    if (!equipped) owed.drift=0;
+    else if (car.driftTime>0) {
         if (touched || hang>1.4f) owed.drift=-1;
         else if (owed.drift>=0 && hang>.25f && hang<1.2f)
             owed.drift=std::min(1.f,owed.drift+dt*DriftPay*lerp(.6f,1.3f,smooth(.25f,.9f,hang))*smooth(.6f*Quick,1.4f*Quick,speed));
@@ -165,7 +173,7 @@ void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt) {
         owed.drift=0;
     }
 
-    if (touched || !canDraft(game)) owed.wake=0;
+    if (!equipped || touched || !canDraft(game)) owed.wake=0;
     else {
         const float calm=wake(game,car);
         if (calm>.3f) owed.wake+=dt*calm*WakePay*smooth(1.5f*Quick,5*Quick,speed);
@@ -188,17 +196,19 @@ void earnNitro(Game& game,Vehicle& car,const Vehicle& before,float dt) {
     } else {
         if (owed.air>.35f && !touched && hang<.3f) {
             car.flown={owed.air,owed.rise,len((car.p-owed.from).xy()),owed.rings};
-            pay(game,car,Moment::Air,std::min(.4f,AirPay*owed.air)+RingPay*owed.rings);
+            if (equipped) pay(game,car,Moment::Air,std::min(.4f,AirPay*owed.air)+RingPay*owed.rings);
+            else if (&car==&game.player) game.moment(Moment::Air);
         }
         owed.air=owed.rise=0;
         owed.rings=0;
     }
 
-    if (speed>Quick && car.clean>.5f) nearMisses(game,car,before);
+    if (equipped && speed>Quick && car.clean>.5f) nearMisses(game,car,before);
 }
 
 // Press the gas just as the lights go green, after having let go of it.
 void Game::watchStart(float gas,float dt) {
+    if (everyday(player.model)) return;
     auto& start=race.start;
     const float late=race.elapsed-race.launch();
     if (late>StartRoom) return;

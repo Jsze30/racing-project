@@ -1314,16 +1314,18 @@ void nitroBar(Canvas& c, const Game& game, V2 at) {
 void speedometer(Canvas& c, const Game& game, V2 bottomRight) {
     const Vehicle& v = game.player;
     const Spec& model = spec(v.model);
-    const V2 origin = bottomRight-GaugeSize;
-    c.glass(origin,GaugeSize,21,.68f);
-    const bool upshift = v.gear > 0 && !model.electric && std::size_t(v.gear)<model.ratios.size()
+    const bool showNitro = !everyday(v.model);
+    const V2 size = showNitro ? GaugeSize : GaugeSize-V2{0,12};
+    const V2 origin = bottomRight-size;
+    c.glass(origin,size,21,.68f);
+    const bool upshift = v.gear > 0 && !model.electric && !model.cvt() && std::size_t(v.gear)<model.ratios.size()
                          && model.ratios[v.gear]>0;
     // NSDynamics shifts at 96% of redline. Single speeds and top gear run to the limiter.
     const float limit = upshift ? .96f : 1.f;
     const float revs = sat(v.rpm/model.redline);
     revCounter(c,origin,revs,limit);
 
-    const std::string gear = v.gear < 0 ? "R" : model.ratios[1] == 0 ? "D" : std::to_string(v.gear);
+    const std::string gear = v.gear < 0 ? "R" : model.ratios[1] == 0 || model.cvt() ? "D" : std::to_string(v.gear);
     const bool shift = upshift && revs >= limit-.06f;
     const RGB gearColor = shift || revs >= 1 ? 0xff7056 : v.gear < 0 ? Amber : Cyan;
     c.text(origin+V2{41,28},gear,43,gearColor,Align::Center,1,Typeface::Display);
@@ -1338,7 +1340,7 @@ void speedometer(Canvas& c, const Game& game, V2 bottomRight) {
         speed /= 10;
     }
     c.text(origin+V2{120,65},"mph",17,Silver,Align::Center,1,Typeface::Emphasis);
-    nitroBar(c,game,origin+V2{16,88});
+    if (showNitro) nitroBar(c,game,origin+V2{16,88});
 }
 
 } // namespace
@@ -2046,7 +2048,7 @@ void pauseMenu(Canvas& c, const Game& game) {
     using Binding=std::pair<std::string_view,std::string>;
     const Binding road[]{
         {"Drive / brake",gas+" / "+brake}, {"Steer",pad ? "Left stick" : key(Action::Left)+" / "+key(Action::Right)},
-        {"Handbrake",key(Action::Handbrake)}, {"Nitro","Hold "+key(Action::Nitro)},
+        {"Handbrake",key(Action::Handbrake)}, everyday(game.player.model) ? Binding{} : Binding{"Nitro","Hold "+key(Action::Nitro)},
         {"Reverse","Brake and keep holding "+brake}, {"Camera",key(Action::Camera)},
         {"Look around",pad ? "Right stick" : "Mouse"}, {"Rear view","Hold "+key(Action::LookBack)},
         {"Photo / capture",photo+" / "+std::string(game.key(Action::Confirm))}, {"Garage",key(Action::Garage)},
@@ -2112,11 +2114,13 @@ void pauseMenu(Canvas& c, const Game& game) {
     const auto heading=jumping ? "In the air" : game.pilot.active ? "While flying" : game.skipper.active ? "On the water" : "While driving";
     c.text({controls,p.y+8},heading,22,Paper,Align::Left,1,Typeface::Emphasis);
     const int firstGap=jumping ? 3 : game.pilot.active ? 7 : 5;
-    const float step = (footer+19-header-row*.5f-2*groupGap)/(std::size(bindings)-1);
+    const auto visibleBindings = std::ranges::count_if(bindings,[](const Binding& b){return !b.first.empty();});
+    const float step = (footer+19-header-row*.5f-2*groupGap)/(visibleBindings-1);
     y = p.y+header+row*.5f;
     for (int i = 0; i < int(std::size(bindings)); ++i) {
         if (i==firstGap || i==firstGap+4) y+=groupGap;
         const auto& [action,input] = bindings[i];
+        if (action.empty()) continue;
         const float height = std::clamp((edge-controls-14)/(textWidth(action,1)+textWidth(input,1)),14.f,17.f);
         const float top = y-height*.54f;
         c.text({controls,top}, action, height, Silver);

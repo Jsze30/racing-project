@@ -484,40 +484,56 @@ void settingsButton(Canvas& c,const Game& game,V2 p,float size) {
     gear(c,p+V2{.5f*size,24},25,game.selection==row ? Ink : Paper);
 }
 
-// What a car really does on a dry, straight street, driven once and remembered.
+// Default handling on dry pavement, without nitro.
 struct Figures {
     float top=0,sprint=0,stop=0,corner=0; // To 60 mph, back to rest and in a turn at 60 mph.
-    std::array<float,4> shares() const {
-        return {top/118, sprint>0 ? .68f/sprint : 0, stop>0 ? 9.1f/stop : 0, corner/1.3f};
-    }
+    std::array<float,4> shares(bool bike) const;
 };
 
-const Figures& figures(const City& city,Model model) {
+const Figures& figures(Model model) {
     static std::array<Figures,ModelCount> known{};
     Figures& f=known[int(model)];
     if (f.top>0) return f;
-    const auto street=std::find_if(city.roads.begin(),city.roads.end(),[](const Road& r) {
-        return r.deck==Deck::Ground && r.halfWidth>=8 && r.length()>200 && dot(r.tangent(20),r.tangent(180))>.99999f;
-    });
-    if (street==city.roads.end()) return f;
+    const Spec& s=spec(model);
+    const City& city=trialPad();
     const auto drive=[&](Vehicle& v,const Controls& controls) {integrateVehicle(v,controls,city,FixedDt,0);};
     constexpr float sixty=60.f*MetersPerMile/3600.f;
-    const V3 ahead=street->tangent(20);
-    Vehicle v=spawnVehicle(model,{street->at(20)+V3{right(unit(ahead.xy()))*street->laneOffset(),0},heading(ahead.xy()),int(street-city.roads.begin())});
+    Vehicle v=spawnVehicle(model,{city.roads.front().at(1000),0,0});
     for (int i=0;i<24;++i) drive(v,{.brake=1});
     for (;v.speed()<sixty && f.sprint<20;f.sprint+=FixedDt) drive(v,{.throttle=1});
     Vehicle turning=v;
-    const float limit=rackShare(spec(model),{},sixty,0,1); // As far as the tires still hold.
+    const float limit=rackShare(s,{},sixty,0,1);
     const V3 from=v.p;
     for (int i=0;i<1200 && v.speed()>.2f;++i) drive(v,{.brake=1});
     f.stop=len(v.p-from);
-    for (int i=0;i<60;++i) {
+    // Let the chassis settle after launch and hold speed through the turn.
+    const int settle=s.bike ? 24 : 60,held=s.bike ? 36 : 40;
+    for (int i=0;i<settle+held;++i) {
         const V2 before=turning.velocity.xy();
-        drive(turning,{.steer=-limit,.throttle=.5f});
-        if (i>=24) f.corner+=std::abs(cross(unit(before),turning.velocity.xy()-before))/(36*FixedDt*Gravity);
+        const float gas=s.bike ? .5f : sat(.25f+.6f*(sixty-len(before)));
+        drive(turning,{.steer=-limit,.throttle=gas});
+        if (i>=settle) f.corner+=std::abs(cross(unit(before),turning.velocity.xy()-before))/(held*FixedDt*Gravity);
     }
-    for (f.top=spec(model).maxSpeed;f.top>1 && driveLimit(spec(model),{},f.top,0)<=0;) f.top-=.2f;
+    for (f.top=s.maxSpeed;f.top>1 && driveLimit(s,{},f.top,0)<=0;) f.top-=.2f;
     return f;
+}
+
+std::array<float,4> Figures::shares(bool bike) const {
+    if (bike) return {top/118,sprint>0 ? .68f/sprint : 0,stop>0 ? 9.1f/stop : 0,corner/1.3f};
+    // Scale each car bar to the best measured result for that discipline.
+    static const Figures best=[] {
+        Figures peak=figures(Model::Kestrel);
+        for (int i=0;i<ModelCount;++i) {
+            if (spec(Model(i)).bike || everyday(Model(i))) continue;
+            const Figures& f=figures(Model(i));
+            peak.top=std::max(peak.top,f.top);
+            peak.sprint=std::min(peak.sprint,f.sprint);
+            peak.stop=std::min(peak.stop,f.stop);
+            peak.corner=std::max(peak.corner,f.corner);
+        }
+        return peak;
+    }();
+    return {top/best.top,sprint>0 ? best.sprint/sprint : 0,stop>0 ? best.stop/stop : 0,corner/best.corner};
 }
 
 struct Stat {std::string label; std::string value; RGB color=Paper;};
@@ -577,17 +593,23 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
         break;
     case Race::Setup::Skill: {
         const bool fixed=together && race.tag(),showPlaces=!race.tag() && !together;
-        const auto& course=game.city->courses[race.course];
+        const Course* course=showPlaces ? &game.city->courses[race.course] : nullptr;
         const auto value=fixed || (together && skill==Race::Off) ? "Friends only" : skill==Race::Off ? "Off" : Race::levels[skill];
         row(together ? "Rivals" : "Rival skill",value,fixed || skill==lowest,fixed || skill==top,
-            places ? PlacesRow : SetupRow,showPlaces ? placesLift(game,course) : 0);
-        if (showPlaces) bestPlaces(c,p+V2{.68f*width,-14},game,course,game.selection==index-1);
+            places ? PlacesRow : SetupRow,course ? placesLift(game,*course) : 0);
+        if (course) bestPlaces(c,p+V2{.68f*width,-14},game,*course,game.selection==index-1);
         break;
     }
-    case Race::Setup::Ghost:
+    case Race::Setup::Ghost: {
+        const Course& course=game.city->courses[race.course];
+        const auto* earlier=game.records.earlier(course,race.choice,race.density());
+        const auto* best=game.records.best(course,race.choice,race.density());
         if (together) row("Your ghost","Off",true,true);
-        else row("Your ghost",!race.ghost.on ? "Off" : game.records.best(game.city->courses[race.course],race.choice,race.density()) ? "On" : "No run yet");
+        else if (!race.ghost.on) row("Your ghost","Off");
+        else if (earlier && race.ghost.earlier) row("Your ghost","Earlier  "+raceTime(earlier->time));
+        else row("Your ghost",best ? "On" : earlier ? "New runs" : "No run yet");
         break;
+    }
     case Race::Setup::Barricades: row("Barricades",race.barricades ? "On" : "Off"); break;
     case Race::Setup::Limit:
         row("Time limit",limit==Race::Endless ? "Endless" : std::to_string(Race::minutes[limit])+(Race::minutes[limit]==1 ? " minute" : " minutes"),
@@ -637,13 +659,15 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
         if (seat>=0) keys=(game.gamepad ? "D-pad" : both(Action::Left,Action::Right))+"       "+std::string(game.key(Action::Confirm))+"   "+
             (seat==game.room.self ? "You" : game.room.name(seat))+" to "+(fleeing ? "Chase" : "Escape");
     }
-    c.text(p,keys,fit(keys,15,width-90,Typeface::Label),Silver);
+    const bool launchCar=race.needsLaunchCar(*game.city);
+    if (launchCar) keys="Jump races need class C or higher.";
+    c.text(p,keys,fit(keys,15,width-90,Typeface::Label),launchCar ? Yellow : Silver);
     c.text(p+V2{width,0},std::string(game.key(Action::Back))+"   Back",15,Silver,Align::Right);
     c.buttons.push_back({p+V2{width-90,-9},{90,32},Action::Back,-1});
     c.describe("Back");
     p.y+=38;
     if (race.joins>=0) {
-        actionButton(c,game,p,width,index,Action::JoinEvent,race.tag() ? "Join Chase" : "Join race",
+        actionButton(c,game,p,width,index,Action::JoinEvent,launchCar ? "Garage" : race.tag() ? "Join Chase" : "Join race",
                      game.selection==index ? game.key(Action::Confirm) : "");
         return;
     }
@@ -653,7 +677,7 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
         const float small=48;
         const auto first=c.items.size();
         actionButton(c,game,p,width-small-10,index,Action::StartRace,
-                     together ? "Invite & wait" : blocked ? "Friend left" : "Start solo",!blocked && game.selection==index ? key : "");
+                     launchCar ? "Garage" : together ? "Invite & wait" : blocked ? "Friend left" : "Start solo",!blocked && game.selection==index ? key : "");
         if (blocked) {
             c.buttons.back().off=true;
             for (auto i=first;i<c.items.size();++i) c.items[i].alpha*=.55f;
@@ -662,7 +686,7 @@ void setup(Canvas& c,const Game& game,V2 p,float width) {
         return;
     }
     const float split=width*.54f;
-    actionButton(c,game,p,split-5,index,Action::StartRace,"Start",game.selection==index ? key : "");
+    actionButton(c,game,p,split-5,index,Action::StartRace,launchCar ? "Garage" : "Start",game.selection==index ? key : "");
     actionButton(c,game,p+V2{split+5,0},width-split-5,race.settingsRow(),Action::Settings,"Settings",
                  game.selection==race.settingsRow() ? key : "");
 }
@@ -687,19 +711,20 @@ int Game::garageClass(int row) const {
     if (craftMenu()==Mode::Boat) return listing(Mode::Boat,row).kind;
     // Grade cars and bikes independently on the four displayed measurements.
     // Speed and launch carry most of the weight, with braking and grip counting on tighter streets.
-    static const auto grades=[this] {
+    static const auto grades=[] {
         std::array<int,ModelCount> result{};
         std::array<float,ModelCount> score{};
         for (bool bike:{false,true}) {
             std::vector<int> order;
             for (int i=0;i<ModelCount;++i) {
-                if (spec(Model(i)).bike!=bike) continue;
-                const auto [speed,launch,braking,grip]=figures(*city,Model(i)).shares();
+                if (spec(Model(i)).bike!=bike || everyday(Model(i))) continue;
+                const auto [speed,launch,braking,grip]=figures(Model(i)).shares(bike);
                 score[i]=.40f*speed+.25f*launch+.15f*braking+.20f*grip;
                 order.push_back(i);
             }
             std::stable_sort(order.begin(),order.end(),[&](int a,int b) {return score[a]<score[b];});
-            for (std::size_t i=0;i<order.size();++i) result[order[i]]=int(i*GarageClasses.size()/order.size());
+            const int first=bike ? 0 : 1; // Cars reserve index zero for D.
+            for (std::size_t i=0;i<order.size();++i) result[order[i]]=first+int(i*RankedClasses.size()/order.size());
         }
         return result;
     }();
@@ -740,11 +765,11 @@ void abilities(Canvas& c,const Game& game,const std::array<Ability,4>& list) {
 } // namespace
 
 void abilities(Canvas& c,const Game& game,Model model) {
-    const Figures& f=figures(*game.city,model);
-    const auto shares=f.shares();
+    const Figures& f=figures(model);
+    const auto shares=f.shares(spec(model).bike);
     abilities(c,game,{{{"Top speed",figure("%.0f mph",f.top*3600/MetersPerMile),shares[0]},
         {"0-60 mph",figure("%.1f s",f.sprint),shares[1]},{"60-0 mph",figure("%.0f ft",f.stop/MetersPerFoot),shares[2]},
-        {"Cornering",figure("%.1f g",f.corner),shares[3]}}});
+        {"Cornering",figure(everyday(model) ? "%.2f g" : "%.1f g",f.corner),shares[3]}}});
 }
 
 // The best of each family fills a bar.
@@ -799,10 +824,13 @@ void chaseBriefing(Canvas& c,const Game& game) {
     if (game.room.together()) menuNotice(c,game,p-V2{Inset,Inset},{RaceWidth,height});
     const bool chase=game.race.mode==Race::Mode::Chase;
     const bool endless=game.race.endless() && !game.wanting();
-    const float best=endless ? game.chaseBest() : 0.f;
-    const std::string rule=endless ? (chase ? "Every catch adds "+std::to_string(int(Race::Reward)) : "Another hunter every "+std::to_string(int(Race::Relief)))+" seconds."+
-            (best<=0 ? "" : " Your best: "+(chase ? std::to_string(int(best)) : raceTime(best)))
+    const float best=game.wanting() ? 0.f : game.chaseBest();
+    const float earlier=game.wanting() ? 0.f : game.chaseBest(true);
+    const auto score=[&](float value) {return endless && chase ? std::to_string(int(value)) : raceTime(value);};
+    std::string rule=endless ? (chase ? "Every catch adds "+std::to_string(int(Race::Reward)) : "Another hunter every "+std::to_string(int(Race::Relief)))+" seconds."
         : chase ? game.team(true).size()>1 ? "Tag everyone who escapes. They leave first." : "Tag your rival, who leaves first." : "Stay untagged. You leave first.";
+    if (best>0) rule+="   Best "+score(best);
+    if (earlier>0) rule+="   Earlier "+score(earlier);
     c.title=role(game.race);
     c.text(p-V2{0,5},c.title,44,Paper,Align::Left,1,Display);
     c.text(p+V2{0,50},rule,fit(rule,17,PanelWidth,Typeface::Label),Silver);
@@ -867,9 +895,12 @@ void briefing(Canvas& c,const Game& game,const Course& course) {
     std::snprintf(miles,sizeof(miles),"%.2f mi",course.length()*course.laps/MetersPerMile);
     p.y+=facts;
     const auto* best=game.records.best(course,race.choice,race.density());
-    statRow(c,p,PanelWidth,22,{{"Distance",miles},{"Laps",std::to_string(course.laps)},
-        {"Difficulty",difficulty(course)},
-        best ? Stat{"Your best",raceTime(best->time)} : Stat{"Your best","-:--.--",Silver}});
+    const auto* earlier=game.records.earlier(course,race.choice,race.density());
+    std::vector<Stat> factsRow{{"Distance",miles},{"Laps",std::to_string(course.laps)},{"Difficulty",difficulty(course)}};
+    if (earlier) factsRow.push_back({"Earlier best",raceTime(earlier->time)});
+    if (best) factsRow.push_back({"Your best",raceTime(best->time)});
+    else if (!earlier) factsRow.push_back({"Your best","-:--.--",Silver});
+    statRow(c,p,PanelWidth,22,std::move(factsRow));
     setup(c,game,p+V2{0,stats},PanelWidth);
     courseMap(c,game,course);
     abilities(c,game,game.race.choice);
@@ -1451,7 +1482,7 @@ V2 raceMap(Canvas& c,const Game& game,V2 bottomLeft) {
     const V2 rim{8,8},low=origin+rim,high=origin+size-rim;
     V2 car=track.project(driver.p.xy());
     car={clamp(car.x,low.x+4,high.x-4),clamp(car.y,low.y+4,high.y-4)};
-    if (!race.ghost.path.empty() && race.elapsed<race.best) {
+    if (!race.ghost.path.empty() && race.elapsed<Records::Beat*float(race.ghost.path.size()-1)) {
         V2 p=track.project(game.visibleGhost().p.xy());
         p={clamp(p.x,low.x+4,high.x-4),clamp(p.y,low.y+4,high.y-4)};
         c.rect(p-V2{4.6f,4.6f},{9.2f,9.2f},Ink,1,4.6f);

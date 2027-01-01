@@ -182,7 +182,7 @@ At 25 m behind each vehicle in a wet tunnel, the brake pattern must remain disti
 
 ## Vehicle references
 
-These are the 34 vehicles added after the original 22.
+These are the 40 vehicles added after the original 22.
 The links identify the variants used for the silhouettes, dimensions and powertrains.
 Each body, wheel and cockpit uses original geometry.
 The [catalog](../../Source/Nightspan/Drive/NSCatalog.cpp) gives the simulated setup, including estimates for the loaded mass, center of gravity, tire grip, drag and torque curve.
@@ -190,8 +190,13 @@ The [garage](../../README.md#garage) compares every vehicle on dry pavement with
 
 ### Cars
 
+Class D pairs three reference models with three original everyday cars.
+The Vale Hybrid is a midsize sedan, the Alder AWD a compact crossover and the Headland V6 a three-row SUV.
+Each has seven finishes, a cockpit with working instruments, its own wheels and lights, and a front compartment under a detachable lid.
+
 | Class | Models and references |
 | --- | --- |
+| Everyday | [Honda Civic Sport 2.0](https://www.caranddriver.com/reviews/a39599595/2022-honda-civic-sport-by-the-numbers/), [Toyota RAV4 Adventure AWD](https://www.caranddriver.com/reviews/a24734743/2019-toyota-rav4-suv-drive/), [Tesla Model 3 RWD](https://www.caranddriver.com/reviews/a68853621/2026-tesla-model-3-standard-drive/), Vale Hybrid, Alder AWD, Headland V6 |
 | Grand touring | [Lexus LFA](https://global.toyota/en/detail/308263) |
 | Hypercar | [Bugatti Chiron Super Sport](https://bugatti-newsroom.imgix.net/6673edce31d99cf64fc74087/211122_BU_Chiron%20Super%20Sport_ENG.pdf), [Koenigsegg Jesko Absolut](https://www.koenigsegg.com/technical-specifications-jesko-absolut), [Pagani Huayra BC](https://www.pagani.com/huayra-bc/), [Ferrari LaFerrari](https://cdn.ferrari.com/cms/network/media/pdf/ferrari_prospectus_-_final_version_-_14.3.2016.pdf#page=51), [Rimac Nevera](https://www.rimac-automobili.com/nevera/), [Aston Martin Valkyrie](https://www.astonmartin.com/en-gb/models/valkyrie), [Mercedes-AMG ONE](https://media.mercedes-benz.com/en/article/ef49f7a6-e738-4716-a6da-2dcf5a7fd931) |
 | Sports | [Nissan GT-R Nismo](https://usa.nissannews.com/en-US/releases/2024-nissan-gt-r-press-kit) |

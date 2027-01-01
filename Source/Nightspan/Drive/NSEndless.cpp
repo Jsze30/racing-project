@@ -36,7 +36,10 @@ bool deploy(Game& game,Race::Rival& r,float far) {
     r.car={};
     r.car.model=race.choice;
     r.car.road=player.road; // On a race track or off it, like the player.
-    r.finish=rivalFinish(r.car.model,game.finish(),int(&r-race.rivals.data()));
+    std::array<bool,FinishCount> used{};
+    for (const auto& other:race.rivals)
+        if (&other!=&r && other.here && other.car.model==r.car.model) used[other.finish]=true;
+    r.finish=rivalFinish(r.car.model,game.eventPaint(race),int(&r-race.rivals.data()),used);
     r.progress={};
     r.here=r.solid=true;
     r.reaction=hunting ? race.elapsed+.4f : Waiting;

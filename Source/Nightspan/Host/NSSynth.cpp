@@ -94,7 +94,65 @@ Wave notes(float seconds, std::initializer_list<Note> score) {
 
 // All from one chord, so tones that meet still agree.
 constexpr float A4 = 440.f, D5 = 587.33f, Fs5 = 739.99f, A5 = 880.f, D6 = 1174.66f, D4 = 293.66f;
+
+Sound carExhaust(Model model, int rpm) {
+    const bool six = model == Model::Headland, flat = model == Model::Alder;
+    const bool light = model == Model::Civic, hybrid = model == Model::Vale;
+    // Whole four-stroke cycles. The two takes of each engine share the same cylinders.
+    constexpr int seconds = 3;
+    const int cylinders = six ? 6 : 4, strokes = cylinders * rpm * seconds / 120;
+    Dice dice{0x98c321u + std::uint32_t(model)};
+    std::array<float, 6> push{};
+    for (float& force : push) force = .91f + .18f * dice();
+    const Wave breath = noise(seconds, {{570,.85f,.6f},{1250,.8f,.45f},{2750,.94f,.24f}}, dice.seed);
+    Wave pipe(breath.size());
+    const float fall = Rate * (light ? .0014f : hybrid ? .0028f : six ? .0018f : .0022f);
+    const float rise = Rate * (light ? .00016f : hybrid ? .00045f : .00026f);
+    // Balance the returning pressure wave so the firing train has no DC offset.
+    const float crossing = fall + rise * fall / (rise + fall);
+    for (int i = 0; i < strokes; ++i) {
+        // Unequal runners on the flat four group the exhaust pulses in pairs.
+        const float delay = flat && i % 4 < 2 ? .00115f * Rate : 0.f;
+        const float at = (i + .03f * dice()) * float(pipe.size()) / strokes + delay;
+        const float bank = i % 2 ? (six ? .77f : flat ? .68f : 1.f) : 1.f;
+        const float force = bank * push[i % cylinders] * (.93f + .14f * dice());
+        for (int j = int(std::ceil(at)); j - at < 10.f * fall; ++j) {
+            const float t = j - at;
+            const float pressure = (1.f - std::exp(-t / rise)) * (1.f - t / crossing) * std::exp(-t / fall);
+            const auto k = std::size_t(j) % pipe.size();
+            pipe[k] += force * pressure * (1.f + .33f * breath[k]);
+        }
+    }
+    // Keep the body and exhaust resonances fixed while the firing frequency rises.
+    const Wave out = light  ? resound(pipe,.28f,{{112,.65f,.6f},{258,.41f,1.f},{570,.53f,.78f},{1160,.62f,.39f}})
+                   : flat   ? resound(pipe,.18f,{{72,.49f,1.f},{137,.53f,.9f},{310,.38f,.66f},{760,.64f,.34f}})
+                   : hybrid ? resound(pipe,.09f,{{99,.72f,.69f},{190,.61f,1.f},{390,.66f,.34f}})
+                   : six    ? resound(pipe,.15f,{{83,.66f,1.f},{175,.5f,.94f},{354,.48f,.78f},{690,.51f,.41f}})
+                            : resound(pipe,.21f,{{94,.6f,.84f},{204,.39f,1.f},{430,.49f,.76f},{870,.58f,.35f}});
+    return finish(out,.72f);
+}
+
+Sound tractionMotor(int turnsPerSecond) {
+    Wave motor = noise(3.f, {{155,.54f,.42f},{470,.46f,.22f},{1220,.38f,.08f}});
+    for (std::size_t i = 0; i < motor.size(); ++i) {
+        const double t = 6.283185307179586 * double(i) / Rate;
+        const double shaft = turnsPerSecond * t + .016 * std::sin(3 * t);
+        const double field = 4 * shaft + .1 * std::sin(shaft);
+        motor[i] = .36f * motor[i] + float(.17 * std::sin(shaft) + .32 * std::sin(field)
+                                          + .081 * std::sin(2 * field) + .035 * std::sin(17 * shaft));
+    }
+    return finish(motor,.59f);
+}
 } // namespace
+
+RoadEngine roadEngine(Model model) {
+    if (model == Model::Model3) {
+        constexpr int low = 54, high = 160;
+        return {tractionMotor(low), tractionMotor(high), low * 60, high * 60};
+    }
+    constexpr int idle = 1200, cruise = 3600;
+    return {carExhaust(model,idle), carExhaust(model,cruise), idle, cruise};
+}
 
 Sound nitro() {
     // A turbulent burner with enough low midrange to carry on laptop speakers.

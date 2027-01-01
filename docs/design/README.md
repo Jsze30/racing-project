@@ -44,7 +44,7 @@ The network spans 5.8 by 4.65 km with 132 m of elevation change between its lowe
 
 ## Garage
 
-The seven [road garages](../../README.md#garage) offer 30 cars and 26 motorcycles.
+The seven [road garages](../../README.md#garage) offer 36 cars and 26 motorcycles.
 Choose one of 26 planes only at Skyport's [Hangar 3](../../README.md#flying) and one of 26 boats only at [West Quay Dock](../../README.md#boats).
 The [vehicle references](coachwork.md#vehicle-references) list the most recent additions by class.
 The table below covers the nine road vehicle shortcuts.

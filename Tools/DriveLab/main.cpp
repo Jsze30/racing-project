@@ -115,6 +115,14 @@ static void reverseDrive(const Game& initial, bool analog) {
     // Geared cars use rounded game measurements. Bikes reverse at 10 mph, or 15 mph for electrics.
     const auto [kmh, meters] = [&]() -> std::pair<float, float> {
         switch (s.model) {
+            // The everyday automatics have lower parking governors and
+            // build speed progressively, including on a held reverse key.
+            case Model::Civic: return {32.4f, 13.5f};
+            case Model::RAV4: return {30.6f, 13.5f};
+            case Model::Model3: return {25.2f, 13.5f};
+            case Model::Vale: return {27, 13};
+            case Model::Alder: return {28.8f, 12.5f};
+            case Model::Headland: return {27, 13};
             case Model::Alba: return {32, 20};
             case Model::Stingray: return {50, 24};
             case Model::GTR:
@@ -140,7 +148,7 @@ static void reverseDrive(const Game& initial, bool analog) {
         const V3 stopped = g.player.p;
         const V2 forward = dir(g.player.yaw);
         // Keep the launch sample even when the car needs longer to reach redline.
-        const int ticks = kmh > 50 ? 960 : 360;
+        const int ticks = kmh > 50 ? 960 : everyday(s.model) ? 600 : 360;
         float peak = 0, backwards = 0, error = 0;
         for (int i = 1; i <= ticks; ++i) {
             drive(g, reverse);

@@ -128,7 +128,7 @@ void Game::recordTireMarks() {
             continue;
         }
         const Hit hit=city->sample(point,previous.road);
-        const float width=bare ? .03f : s.bike ? section*.74f : (i<2 ? .116f : .139f);
+        const float width=bare ? .03f : s.bike ? section*.74f : .45f*(i<2 ? s.tireWidths.x : s.tireWidths.y);
         const bool road=hit.valid() && hit.distance+width<=hit.halfWidth && std::abs(hit.groundZ-point.z)<1.f;
         const bool covered=(!road || spin>0) && (city->garageCover(point)>0 || skyport::hangarDepth(point)>0);
         const bool lake=spin>0 && speedway::lakeDepth(point.xy())>0;

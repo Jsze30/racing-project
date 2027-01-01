@@ -12,9 +12,12 @@ enum class Model : std::uint8_t {
     Stingray, GoldWing,
     Chiron, Jesko, Huayra, LaFerrari, Nevera, Valkyrie, AMGOne, McLarenF1, Revuelto, FordGT, GT3RS, F40, GTR, LFA,
     H2R, Panigale, M1000RR, R1M, Fireblade, RSV4, GSXR, Hayabusa, ZX14, SuperDuke, Streetfighter, SpeedTriple,
-    Brutale, Ego, Lightning, H2SX, Diavel, Rocket, S1000XR, SuperAdventure
+    Brutale, Ego, Lightning, H2SX, Diavel, Rocket, S1000XR, SuperAdventure,
+    Civic, RAV4, Model3, Vale, Alder, Headland
 };
-constexpr int ModelCount=int(Model::SuperAdventure)+1;
+constexpr int ModelCount=int(Model::Headland)+1;
+constexpr int FinishCount=7;
+constexpr bool everyday(Model model) {return model>=Model::Civic && model<=Model::Headland;}
 struct Spec {
     Model model=Model::Kestrel;
     std::string_view name{},description{},category{};
@@ -26,6 +29,9 @@ struct Spec {
     float mu=0,slipRatio=0,frontSlip=0,rearSlip=0,drag=0,downforce=0;
     float driveFront=0,finalDrive=0,redline=0,idle=0,maxSpeed=0;
     float reverseRatio=0,reverseSpeed=0; // Positive reduction, optional speed limit in m/s.
+    constexpr bool cvt() const {return model==Model::Civic || model==Model::Vale || model==Model::Alder;}
+    constexpr float droop() const {return bike ? .037f : everyday(model) ? .115f : .090f;}
+    constexpr float compression() const {return everyday(model) ? .115f : .085f;}
     constexpr float bikeSection(bool front) const {
         if (seatHeight>0) return .5f*(front ? tireWidths.x : tireWidths.y);
         if (model==Model::GoldWing) return front ? .065f : .100f;
@@ -40,6 +46,12 @@ struct Spec {
         if (rimBrakes()) return .62f*radius;
         if (bike) return front ? .155f : .115f;
         if (model==Model::McLarenF1) return front ? .166f : .1525f;
+        if (model==Model::Civic) return front ? .141f : .130f;
+        if (model==Model::RAV4) return front ? .1525f : .1405f;
+        if (model==Model::Model3) return front ? .160f : .1675f;
+        if (model==Model::Vale) return front ? .153f : .142f;
+        if (model==Model::Alder) return front ? .147f : .137f;
+        if (model==Model::Headland) return .165f;
         return .56f*radius;
     }
     // Nominal front share under 0.7 g braking on level ground.
@@ -101,10 +113,18 @@ struct Handling {
     }};
     int& at(int i) { return this->*ranges[i].value; }
     int at(int i) const { return this->*ranges[i].value; }
-    float gain(int i) const {
+    float gain(int i, float center) const {
         const auto& r=ranges[i];
         const float t=clamp(at(i)*.01f,0.f,2.f);
-        return (t<=1 ? lerp(r.low,r.normal,t) : lerp(r.normal,r.high,t-1))*(i==GripRow ? tread : 1.f);
+        return (t<=1 ? lerp(r.low,center,t) : lerp(center,r.high,t-1))*(i==GripRow ? tread : 1.f);
+    }
+    float gain(int i) const {return gain(i,ranges[i].normal);}
+    float gain(int i, const Spec& s) const {
+        // Saved values are driver preferences. Only the center of each pedal
+        // changes between a motorcycle, a performance car and a daily driver.
+        if (!s.bike && i==AccelerationRow) return gain(i,everyday(s.model) ? 1.f : 1.4f);
+        if (!s.bike && i==BrakingRow) return gain(i,everyday(s.model) ? 1.f : 1.5f);
+        return gain(i);
     }
     bool operator==(const Handling&) const = default;
 };

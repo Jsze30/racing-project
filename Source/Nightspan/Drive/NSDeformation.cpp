@@ -883,7 +883,7 @@ void crumple(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world
     if (off) for (int i = 0; i < 4; ++i) {
         if (!damage.detached(Damage::Corner+i)) continue;
         const V3 hub = Damage::pivot(s,Damage::Corner+i), axle{0,i%2 ? 1.f : -1.f,0};
-        const float radius = .55f*hub.z;
+        const float radius = everyday(s.model) ? s.brakeDiscRadius(i<2) : .55f*hub.z;
         Geo g{mesh};
         g.cone(hub-.05f*axle,hub,radius,radius,steel(0x8c8781,.42f),20);
         g.cone(hub,hub+.05f*axle,.075f,.06f,steel(0x3a3836,.6f),12);

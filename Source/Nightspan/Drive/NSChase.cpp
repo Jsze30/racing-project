@@ -162,7 +162,8 @@ struct Limits {
     static constexpr float Every=5.f;
     std::array<float,25> corners{},pulls{}; // By speed.
     float braking=0; // Over a whole stop from the current speed.
-    Limits(const Spec& s,const Handling& handling,float speed,float wet,float corner,float brake) {
+    const Spec& car;
+    Limits(const Spec& s,const Handling& handling,float speed,float wet,float corner,float brake) : car(s) {
         const CarLimits& real=limitsOf(s,handling,wet);
         for (int i=0;i<int(corners.size());++i) {
             // Even a careful driver turns the wheel at walking pace, or a tight corner takes so long that it counts as being stuck.
@@ -187,7 +188,15 @@ struct Limits {
     float carry(float radius) const { // Speed squared through a bend.
         float square=corner(30)*radius;
         for (int i=0;i<4;++i) square=corner(std::sqrt(square))*radius;
-        return square;
+        // Where grip drops with speed the estimates can alternate. Never take
+        // the fast answer without checking that the tires can actually hold it.
+        if (square<=corner(std::sqrt(square))*radius) return square;
+        float low=0,high=square;
+        for (int i=0;i<10;++i) {
+            const float mid=.5f*(low+high);
+            (mid<=corner(std::sqrt(mid))*radius ? low : high)=mid;
+        }
+        return low;
     }
     // How far ahead to steer at, and how long the tires take to answer the wheel.
     static float reach(float speed) {return 4.f+.45f*speed;}
@@ -206,7 +215,11 @@ struct Corner { float distance,carried; };
 
 // Honest time to the last of these corners, starting this far behind here. Whoever dives there brakes for all but the last.
 float timeTo(const std::vector<Corner>& corners,float behind,float speed,const Limits& limits,float nitro,bool dive) {
-    constexpr float Step=20,NitroPush=8;
+    constexpr float Step=20;
+    thread_local Vehicle flame;
+    flame.model=limits.car.model;
+    flame.burn=1;
+    flame.yaw=0;
     std::array<float,16> caps;
     const int n=std::min(int(corners.size()),int(caps.size()));
     for (int i=n-1;i>=0;--i) {
@@ -215,11 +228,21 @@ float timeTo(const std::vector<Corner>& corners,float behind,float speed,const L
     }
     float at=-behind,v=std::max(1.f,speed),seconds=0;
     for (int i=0;i<n;++i) for (int part=0;part<1000 && at<corners[i].distance;++part) {
-        const float step=std::min(Step,corners[i].distance-at),rest=corners[i].distance-at-step;
-        const float next=std::sqrt(std::min(v*v+2*(std::max(.5f,limits.pull(v))+(nitro>0 ? NitroPush : 0.f))*step,std::max(1.f,caps[i]+2*limits.braking*rest)));
+        float step=std::min(Step,corners[i].distance-at);
+        flame.velocity={v,0,0};
+        const float boost=nitro>0 ? nitroPush(flame,limits.car) : 0.f;
+        const float push=limits.pull(v)+boost;
+        // End a step when the bottle runs out. Starting from low speed the
+        // distance it covers includes the acceleration during the burn.
+        if (boost>0) {
+            const float burn=nitro*NitroSeconds;
+            step=std::min(step,(v+.5f*push*burn)*burn);
+        }
+        const float rest=corners[i].distance-at-step;
+        const float next=std::sqrt(std::min(v*v+2*push*step,std::max(1.f,caps[i]+2*limits.braking*rest)));
         const float took=2*step/(v+next);
         seconds+=took;
-        nitro-=took/NitroSeconds;
+        nitro=nitro*NitroSeconds<=took+1.e-5f ? 0.f : nitro-took/NitroSeconds;
         v=next;
         at+=step;
     }
@@ -325,7 +348,8 @@ Route escapeRoute(const City& city,Hit here,V2 forward,float speed,Limits limits
                 on.corners.push_back({way.distance,std::max(9.f,carried)});
                 if (mind.wits>0 && lead>-8.f && on.corners.size()<16) {
                     const float mine=timeTo(on.corners,0,speed,limits,nitro,false);
-                    const float theirs=wait+timeTo(on.corners,std::max(0.f,lead),std::max(0.f,pursuit),limits,player.nitro+(wait>0 ? .4f : 0.f),true); // They may start well, too.
+                    const float charge=everyday(player.model) ? 0.f : player.nitro+(wait>0 ? startNitro(0) : 0.f);
+                    const float theirs=wait+timeTo(on.corners,std::max(0.f,lead),std::max(0.f,pursuit),limits,charge,true);
                     on.margin=std::min(on.margin,theirs-mine-5.f/std::sqrt(on.corners.back().carried));
                 }
                 on.distance+=road.length();
@@ -536,7 +560,7 @@ float journey(const Ground& ground,const Route& plan,float speed,const Limits& l
     float seconds=0,v=speed;
     if (clock) clock->assign(1,0.f);
     for (int i=0;i<n;++i) {
-        const float pull=std::max(.5f,.9f*limits.pull(v)*legs[i].hold);
+        const float pull=.9f*limits.pull(v)*legs[i].hold;
         const float next=std::sqrt(std::min(legs[i].carried,v*v+2*pull*legs[i].length));
         seconds+=2*legs[i].length/std::max(2.f,v+next);
         v=next;
@@ -832,7 +856,8 @@ void threadTraffic(Game& game,Race::Rival& rival,const Limits& limits,float skil
     swerve=0;
     const float speed=std::max(0.f,car.speed()),half=.5f*s.width+(s.bike ? .15f : 0.f);
     const int steps=int(lerp(11.f,float(Steps),skill)+.5f);
-    const float vision=Tick*float(steps),reach=speed*vision+4.f*vision*vision;
+    const float vision=Tick*float(steps);
+    const float reach=speed*vision+.5f*limits.pull(speed)*vision*vision;
     std::array<Movement,Traffic::Capacity> others;
     int count=0;
     for (const TrafficCar& other:game.traffic.cars) {
@@ -1506,6 +1531,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     const Mind mind{rank.eye,rank.wits,rank.art};
     const Handling& tuning=game.tuning();
     const Spec& s=spec(car.model);
+    const bool equipped=!everyday(s.model);
     const float skill=lerp(rank.craft,rank.wild,sat(driveLimit(s,tuning,50,wet)/cornerLimit(s,tuning,20,wet)-.5f));
     const float speed=std::max(0.f,car.speed());
     const V2 forward=dir(car.yaw);
@@ -1614,7 +1640,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         const int next=line.empty() || route.nodes.empty() ? -1 : at==route.nodes.end() ? route.nodes.front() : at+1==route.nodes.end() ? -1 : *(at+1);
         const bool pressed=keep && next>=0 && mind.art>0 && dot(gap.xy(),forward)<0 && range<20.f+2.5f*len(player.velocity.xy());
         Route plan;
-        if (!hunting && (!keep || pressed)) plan=escapeRoute(city,start,forward,speed,limits,player,skill,mind,car.nitro,std::max(0.f,race.headStart()-race.elapsed),next);
+        if (!hunting && (!keep || pressed)) plan=escapeRoute(city,start,forward,speed,limits,player,skill,mind,equipped ? car.nitro : 0.f,std::max(0.f,race.headStart()-race.elapsed),next);
         if (pressed) keep=plan.nodes.empty() || plan.nodes.front()==next;
         if (!hunting) goal=keep ? line.back() : plan.line.back();
         const auto streets=keep ? route.nodes : plan.nodes;
@@ -1732,7 +1758,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
         // Work back from the furthest bend. Tires already busy cornering have less left to brake with.
         for (int i=int(bends.size())-1;i>=0;--i) {
             limit=std::min(limit,bends[i].y);
-            const float used=.9f*nerve*limit/bends[i].y;
+            const float used=sat(nerve*limit/bends[i].y);
             // Braking is over before the driver has to turn the wheel.
             const float lead=1.f+.3f*speed,run=std::max(0.f,bends[i].x-lead)-(i ? std::max(0.f,bends[i-1].x-lead) : 0.f);
             limit+=2*limits.braking*bends[i].z*std::sqrt(1-used*used)*run;
@@ -1994,13 +2020,13 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     }
     // The first press releases the parking brake. Count the time off the gas
     // from the countdown and judge the press against this driver's own GO.
-    if (!race.event && car.parking && input.throttle>.5f) {
+    if (equipped && !race.event && car.parking && input.throttle>.5f) {
         const float go=hunting ? race.headStart() : 0.f;
         car.nitro=std::min(1.f,car.nitro+startNitro(race.elapsed-go));
     }
     // Nitro where the way stays open for a while. The better the driver, the less it waits for a full bottle.
     const bool charged=car.nitro>=lerp(range<50.f ? .1f : lerp(1.f,.3f,skill),NitroMinimum,mind.eye);
-    input.nitro=!reverse && input.throttle>.95f && std::abs(input.steer)<.35f &&
+    input.nitro=equipped && !reverse && input.throttle>.95f && std::abs(input.steer)<.35f &&
                 (limit>=cruise*cruise || error>(car.burn>0 ? 4.f : 14.f)) && (car.burn>0 || charged);
     const V3 from=car.p;
     integrateVehicle(car,input,city,dt,wet,tuning);

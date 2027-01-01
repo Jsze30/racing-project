@@ -167,19 +167,25 @@ float tapDuringBurst(float at,float to,float rate,float dt,float ramp=0) {
 }
 
 // How far the hands have moved the stick and the pedals. A key builds up, so that a tap is a small correction.
-void hands(Pilot& pilot,const Controls& input,float dt) {
+void hands(Pilot& pilot,const Controls& input,float flying,float dt) {
     const auto follow=[&](float& at,float to,float quick) {
         to=clamp(to,-1,1);
         const bool back=to*at<=0 || std::abs(to)<std::abs(at);
         at=approach(at,to,(back ? 10.f : input.analog ? 14.f : quick)*dt);
     };
+    const float pitch=pilot.stick.y;
     if (input.fire && !input.analog) {
         pilot.stick.x=tapDuringBurst(pilot.stick.x,input.steer,5,dt);
-        pilot.stick.y=tapDuringBurst(pilot.stick.y,input.pitch,4.5f,dt);
+        pilot.stick.y=tapDuringBurst(pitch,input.pitch,4.5f,dt);
     } else {
         follow(pilot.stick.x,input.steer,8);
         follow(pilot.stick.y,input.pitch,9);
     }
+    // At speed a small correction starts now, but a full pull takes about .3 s.
+    // Return to centre twice as fast, including the first half of a reversal.
+    const float target=clamp(input.pitch,-1,1);
+    const float rate=pitch*(target-pitch)<0 ? 6.5f : 3.5f;
+    pilot.stick.y=lerp(pilot.stick.y,approach(pitch,target,rate*dt),flying);
     if (input.fire && !input.stick) pilot.stick.z=tapDuringBurst(pilot.stick.z,input.rudder,5.5f,dt);
     else follow(pilot.stick.z,input.rudder,8);
 }
@@ -392,11 +398,13 @@ void fly(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     const float jets=std::sin(p.tilt); // Share of the weight that tilted engines can carry.
     pilot.stall=jets<.2f && pressure<(pilot.stall ? .76f : .58f);
 
-    hands(pilot,input,dt);
+    const float height=p.p.z-help.ground;
+    const float settled=std::max(smooth(6,11,pilot.aloft),smooth(200,420,height));
+    const float flying=settled*smooth(.8f,1.5f,pressure);
+    hands(pilot,input,flying,dt);
     const float elevator=eased(pilot.stick.y),rudder=eased(pilot.stick.z);
     const bool idle=input.steer==0 && input.rudder==0;
     const float quick=std::sqrt(type.agility);
-    const float height=p.p.z-help.ground;
     const float horizontal2=std::max(0.f,1-along.z*along.z);
     const float maximum=std::max(1.6f*jets,strongest(type,pressure));
 
@@ -439,7 +447,7 @@ void fly(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     }
 
     // Off the runway a held key first gives a steady climb, and the whole stick a few seconds later.
-    const float settled=std::max(smooth(6,11,pilot.aloft),smooth(200,420,height)),steep=radians(lerp(6.f,13.f,smooth(0,4,pilot.aloft)));
+    const float steep=radians(lerp(6.f,13.f,smooth(0,4,pilot.aloft)));
     if (pull>0 && upright>0) pull*=lerp(1-smooth(.5f*steep,steep,std::asin(clamp(along.z,-1,1))),1.f,settled);
     // It leaves the ground with a light pull that grows over the first seconds.
     pull=std::min(pull,(.15f+.15f*pilot.aloft*pilot.aloft)*Gravity/std::max(1.f,speed));
@@ -472,8 +480,10 @@ void fly(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     const float turnLoad=std::min(maximum,horizontal2/support);
     const float unloaded=std::max(0.f,turnLoad-pilot.lift)*horizonAssist(upright)*(1-spinning);
     const V3 wing=liftAxis*pilot.lift+across*(dot(liftAxis,across)*unloaded);
-    // The nose leads a pull, so that the plane answers at once.
-    const float alpha=(incidenceFor(pilot.load,pressure)+.08f*elevator*smooth(0,4,pilot.aloft))*flow;
+    // At speed the flight path already turns quickly. Show only a little of
+    // the extra incidence so the nose doesn't whip back when the stick centres.
+    const float lead=incidenceFor(pilot.load,pressure)+.08f*elevator*smooth(0,4,pilot.aloft);
+    const float alpha=lerp(lead,incidenceFor(1,pressure),.8f*flying)*flow;
     const float down=dot(body.z,along);
     const float incidence=down>0 ? std::atan2(-down,dot(body.z,pitchDownAxis(along,normal))) :
         std::asin(clamp(dot(body.x,normal),-1,1));

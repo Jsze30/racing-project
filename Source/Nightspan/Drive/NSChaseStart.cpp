@@ -68,15 +68,11 @@ std::vector<Spawn> Game::chasePack(const std::array<Spawn,2>& front,V3 line,std:
 
 // Line both cars up side by side on the nearest straight, facing the way the
 // player was. The player takes the first place.
-std::array<Spawn,2> Game::chaseGrid() const {
-    const Spawn& origin=race.origin;
+std::array<Spawn,2> Game::chaseGrid(const Spawn& origin,Model first,Model second) const {
     const V2 forward=dir(origin.yaw);
-    const Model model=race.choice;
-    const Spec& vehicle=spec(model);
-    const float setback=vehicle.nose+.8f;
+    const float width=std::max(spec(first).width,spec(second).width);
+    const float setback=std::max(spec(first).nose,spec(second).nose)+.8f;
     constexpr float Open=400;
-
-    const auto clear=[&](const Spawn& spawn) {return parks(*city,model,spawn,weather.wet);};
 
     struct Place {float score; int road; float s,travel;};
     std::vector<Place> places;
@@ -117,15 +113,15 @@ std::array<Spawn,2> Game::chaseGrid() const {
             // Take the two lanes of a wide road, or both sides of a narrow one.
             const bool lanes=road.lanes>1 && !road.oneWay;
             const float center=lanes ? .5f*(road.laneOffset(0)+road.laneOffset(1)) : 0.f;
-            const float half=std::min(1.9f,road.halfWidth-center-.5f*vehicle.width-.35f);
-            if (2*half<vehicle.width+.7f) continue;
-            const auto spot=[&](float side) {
-                const float s=place.s-place.travel*setback;
+            const float half=std::min(1.9f,road.halfWidth-center-.5f*width-.35f);
+            if (2*half<width+.7f) continue;
+            const auto spot=[&](float side,Model model) {
+                const float s=place.s-place.travel*(spec(model).nose+.8f);
                 return Spawn{road.surface(s,place.travel*(center+side*half)),
                              heading(road.tangent(s).xy()*place.travel),place.road};
             };
-            const std::array<Spawn,2> pair{spot(-1),spot(1)};
-            if (clear(pair[0]) && clear(pair[1])) return pair;
+            const std::array<Spawn,2> pair{spot(-1,first),spot(1,second)};
+            if (parks(*city,first,pair[0],weather.wet) && parks(*city,second,pair[1],weather.wet)) return pair;
         }
     }
     return {city->garage,city->garage};

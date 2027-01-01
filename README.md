@@ -3,7 +3,7 @@
 [![Drive through Port Sable in The Racing Project](Site/poster.jpg)](https://the-racing-project.vercel.app/)
 
 The Racing Project is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
-Drive 30 cars and 26 motorcycles through [Port Sable, 2096](docs/design/port-sable.md), fly [26 planes, 30 drones and 24 helicopters](#flying) or head out on the water in [26 boats](#boats).
+Drive 36 cars and 26 motorcycles through [Port Sable, 2096](docs/design/port-sable.md), fly [26 planes, 30 drones and 24 helicopters](#flying) or head out on the water in [26 boats](#boats).
 Explore ten districts and about 168 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
 **[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/The-Racing-Project-Mac.dmg)** · Apple silicon · macOS 14 or later.
@@ -73,6 +73,8 @@ In solo races on **Cinder Sweep** and **Small Change**, you start sixth.
 You start from the same spot against the clock.
 Older ghosts on these two courses still start at the back.
 With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
+Your first run with the revised car handling starts a new personal best.
+Choose **Earlier** to race a saved ghost from the previous handling.
 The game keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are without playing a sound.
 You face eight cars or eight motorcycles to match your vehicle.
 Computer rivals keep their own bodywork and use your vehicle’s performance.
@@ -862,8 +864,13 @@ Only Hangar 3 has **Planes** (**F**), **Drones** (**U**) and **Helicopters** (**
 Only the dock has **Boats** (**F**).
 Switch tabs with **X** on Xbox or **Square** on PlayStation.
 Use **A / D**, the controller bumpers or a click to choose a class.
-Cars and bikes have the classes **C**, **B**, **A** and **S**, [planes](#flying) have **Jets**, **Stunt**, **Props** and **Big**, and [boats](#boats) have **Sport**, **Race**, **Yacht** and **Work**.
-Cars and bikes are each graded based on top speed, acceleration, braking and cornering, with **S** at the top.
+Choose **D** for six everyday cars, or **C**, **B**, **A** and **S** for the performance cars and motorcycles.
+The [planes](#flying) have **Jets**, **Stunt**, **Props** and **Big**, and [boats](#boats) have **Sport**, **Race**, **Yacht** and **Work**.
+The garage grades performance cars and bikes separately on top speed, acceleration, braking and cornering.
+Class **D** includes the Honda Civic Sport, Toyota RAV4 Adventure, Tesla Model 3 RWD, Vale Hybrid, Alder AWD and Headland V6.
+These cars use ordinary road tires, softer suspension and their own power without nitro.
+Pick one for free drive, street races, Speedway or Chase.
+The three jump races require a vehicle in **C** through **S**.
 A small **R** marks vehicles designed for The Racing Project.
 Use **W / S** or D-pad up / down to browse and **Q / E** or D-pad left / right to preview colors.
 Cars and bikes have seven paint finishes, and aircraft and boats have five liveries.
@@ -877,7 +884,7 @@ The game also remembers your last plane and boat and their liveries.
 The setup of a race or Chase opens the same menu without taking you to a garage.
 **Choose** takes the car or bike and its color for that event and leads back to the setup, and you return to your own vehicle afterwards.
 
-See the [additional cars and motorcycles by class](docs/design/coachwork.md#vehicle-references) for all 34 additions and their sources.
+See the [additional cars and motorcycles by class](docs/design/coachwork.md#vehicle-references) for all 40 additions and their sources.
 Performance figures describe the simulation and can differ from published road tests.
 
 | Vehicle | What to try |
@@ -1001,6 +1008,9 @@ Damaged traffic and broken props recover once you leave them out of view.
 Choose **Traffic** in the pause menu to switch between Off, Light, Moderate and Busy.
 Under **Handling**, set acceleration, braking, steering, crash damage, tire grip, stability assist and body roll from 0 to 200.
 All seven start at 100.
+At that setting each car uses its own suspension, pedal response and grip.
+Ease off the gas to tighten a bend or brake gently on the way in.
+Hard braking leaves the front tires less grip to turn.
 Zero disables damage or stability assist, while the other controls keep a minimum drivable response.
 A higher steering setting makes the wheel follow your keys sooner, but only more tire grip lets you turn harder.
 At walking speed the front fork turns and the bike stays upright.

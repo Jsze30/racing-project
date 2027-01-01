@@ -91,14 +91,18 @@ public:
         bind(owner, samples.RightChop(firstSample * sizeof(int16)), false, 0, reverberate);
     }
 
+    static TConstArrayView<uint8> samples(const synth::Sound& sound) {
+        return TConstArrayView<uint8>(reinterpret_cast<const uint8*>(sound.data()), int32(sound.size() * sizeof(int16)));
+    }
+
     void make(AActor* owner, const synth::Sound& sound, bool spatial = false) {
-        storage = TArray<uint8>(reinterpret_cast<const uint8*>(sound.data()), int32(sound.size() * sizeof(int16)));
+        storage = TArray<uint8>(samples(sound));
         bind(owner, storage, spatial, 0);
     }
 
     // Another sound for a voice that release() has let go.
     void remake(const synth::Sound& sound) {
-        TArray<uint8> fresh(reinterpret_cast<const uint8*>(sound.data()), int32(sound.size() * sizeof(int16)));
+        TArray<uint8> fresh(samples(sound));
         source(fresh, 0);
         storage = MoveTemp(fresh);
     }
@@ -224,6 +228,10 @@ float courseRevs(const Vehicle& car, int& gear) {
     const Spec& s = spec(car.model);
     const float shaft = len(car.velocity.xy()) * s.finalDrive * 60.f / Tau *
                         lerp(1.f / s.rearRadius, 1.f / s.frontRadius, s.driveFront);
+    if (s.cvt()) {
+        const float demand = lerp(.28f,.92f,sat(car.accelDemand));
+        return clamp(std::min(shaft*s.ratios.front(),s.redline*demand),s.idle,s.redline);
+    }
     while (gear + 1 < int(s.ratios.size()) && s.ratios[gear + 1] > 0.f &&
            shaft * s.ratios[gear] > .95f * s.redline) ++gear;
     while (gear > 0 && shaft * s.ratios[gear - 1] < .78f * s.redline) --gear;
@@ -249,6 +257,10 @@ class DriveAudio final : public Audio {
     Track torqueBed, ten, six, twin, four, straight, induction;
     Track headers, growl, field, grid, go;
     Track pulse, flux, reduction, belt, regeneration, shift, blip, overrun, bypass;
+    // A single pair of player voices. Rivals can read the same immutable samples at another pitch.
+    std::array<synth::RoadEngine, int(Model::Headland) - int(Model::Civic) + 1> engines{};
+    Track lowEngine, highEngine;
+    float ignition = 0.f;
     Track tap, chassis, crunch, wreck, glassBreak, post, jet, fire, scrape, flat, blowout;
     Track tires, skid, harbor, rain, wind, suspension;
     // The loudest plane in earshot. Keep a nearby friend's rotors audible over runway traffic.
@@ -307,7 +319,8 @@ class DriveAudio final : public Audio {
     auto roadLoops() {
         return std::array{&idle,&rumble,&intake,&eight,&boost,&flatSix,&lug,&v12,&moto,&race,
                           &torqueBed,&ten,&six,&twin,&four,&straight,&induction,&headers,&growl,&field,
-                          &pulse,&flux,&reduction,&belt,&regeneration,&jet,&fire,&scrape,&flat,&tires,&skid};
+                          &pulse,&flux,&reduction,&belt,&regeneration,&lowEngine,&highEngine,
+                          &jet,&fire,&scrape,&flat,&tires,&skid};
     }
 
     void acoustics(float depth) {
@@ -494,13 +507,55 @@ class DriveAudio final : public Audio {
         }
     }
 
+    void everydayDrive(const Vehicle& v, const Spec& s, float load, float motor, float dt, bool changed) {
+        const auto& engine = engines[int(v.model) - int(Model::Civic)];
+        if (changed) {
+            lowEngine.source(Track::samples(engine.low), 0);
+            highEngine.source(Track::samples(engine.high), 0);
+        }
+        const bool hybrid = v.model == Model::Vale;
+        const float speed = std::abs(v.speed());
+        const float revs = sat((v.rpm - s.idle) / (s.redline - s.idle));
+        // The hybrid rolls away on its motor. Let combustion join under load and fade on overrun.
+        const float firing = v.rpm <= 0.f || s.electric ? 0.f : hybrid ?
+            std::max(smooth(.18f,.46f,load), smooth(8.f,18.f,speed)*smooth(.02f,.16f,load)) : 1.f;
+        ignition = changed ? firing : damp(ignition,firing,firing > ignition ? 10.f : 5.f,dt);
+        const float passing = smooth(.36f,.94f,load);
+        const float voice = ignition * (hybrid ? .74f : v.model == Model::Headland ? 1.08f : 1.f) *
+                            (.095f + .12f*revs + .11f*load + .15f*passing);
+        const float cutoff = lerp(1350.f,5200.f,passing) * (1.f - .45f*cabin);
+        const float turning = s.electric ? smooth(0.f,.065f,revs) : smooth(0.f,2.5f,speed);
+        const float recovery = turning * v.regeneration;
+        const float pull = turning * (.16f + .84f*load) * (1.f - v.regeneration);
+        const float level = s.electric ? .19f*pull : voice;
+        // Both takes follow the same crank or shaft through the mixer's usable pitch overlap.
+        const float upper = smooth(.52f*engine.highRpm, 1.92f*engine.lowRpm, v.rpm);
+        lowEngine.loop(level*std::sqrt(1.f-upper),clamp(v.rpm/engine.lowRpm,.52f,1.94f),motor,dt,cutoff);
+        highEngine.loop(level*std::sqrt(upper),clamp(v.rpm/engine.highRpm,.52f,1.94f),motor,dt,cutoff);
+        intake.loop(voice*(.08f + .32f*passing),.63f + 1.04f*revs,motor,dt,cutoff);
+
+        // The hybrid's motor follows road speed even when the petrol engine is stopped.
+        const float shaft = hybrid ? sat(speed/s.maxSpeed) : revs;
+        pulse.loop(hybrid ? .105f*pull : 0.f,.57f + .94f*shaft,motor,dt,2100.f);
+        reduction.loop((hybrid ? .067f : s.electric ? .093f : 0.f)*pull,.55f + 1.15f*shaft,motor,dt,2800.f);
+        regeneration.loop((hybrid ? .086f : s.electric ? .15f : 0.f)*recovery,
+                          (hybrid ? .54f : .68f) + .97f*shaft,motor,dt,2600.f);
+        if (!paused && !changed && shifting && !v.shifting() && v.shiftTime > 0.f)
+            shift.hit(.45f,(.035f + .06f*passing)*motor,.88f,1650.f);
+        shifting = !paused && !s.cvt() && !s.electric && v.shifting();
+    }
+
     void drivetrain(const Vehicle& v, const Spec& s, float gas, float dt, float duck, bool changed) {
-        const float rpm=sat((v.rpm-s.idle)/(s.redline-s.idle));
         // The driver's foot stays down at the limiter. Track sustained
         // engine load, leaving the combustion texture intact through a cut.
-        const float load=sat(gas)*(v.shifting() ? .45f : 1.f);
+        const float load=sat(gas)*(v.shifting() && !s.cvt() ? .45f : 1.f);
         const float drive=v.damage.exploded() ? 0.f : master;
         const float motor=drive*duck*(1.f-.14f*cabin);
+        if (everyday(v.model)) {
+            everydayDrive(v,s,load,motor,dt,changed);
+            return;
+        }
+        const float rpm=sat((v.rpm-s.idle)/(s.redline-s.idle));
         const float muffler=lerp(18000.f,3600.f,cabin);
         const auto [mix, tune]=voicing(v.model);
         const bool svj=mix==Model::SVJ, monarch=mix==Model::Monarch;
@@ -645,18 +700,22 @@ class DriveAudio final : public Audio {
     }
 
     // An opponent's own engine recording and the engine speed of that take.
-    std::pair<const Track*, float> engineOf(Model id) const {
+    std::pair<TConstArrayView<uint8>, float> engineOf(Model id) const {
+        if (everyday(id)) {
+            const auto& engine = engines[int(id) - int(Model::Civic)];
+            return {Track::samples(engine.high),float(engine.highRpm)};
+        }
         switch (id) {
         case Model::Kestrel: case Model::P1: case Model::Gannet: case Model::Tern: case Model::Stingray:
-            return {&headers, 5350.f};
-        case Model::Vesper: case Model::SVJ: case Model::Monarch: return {&v12, 5826.f};
-        case Model::Peregrine: return {&ten, 5810.f};
-        case Model::Caldera: return {&boost, 5964.f};
-        case Model::MissionS: case Model::GoldWing: return {&flatSix, 5430.f};
-        case Model::Kite: return {&race, 11850.f};
-        case Model::SpeedTriple: return {&four, 5400.f};
-        case Model::Brontide: return {&moto, 8700.f};
-        default: return {&field, 0.f};
+            return {headers.samples(), 5350.f};
+        case Model::Vesper: case Model::SVJ: case Model::Monarch: return {v12.samples(), 5826.f};
+        case Model::Peregrine: return {ten.samples(), 5810.f};
+        case Model::Caldera: return {boost.samples(), 5964.f};
+        case Model::MissionS: case Model::GoldWing: return {flatSix.samples(), 5430.f};
+        case Model::Kite: return {race.samples(), 11850.f};
+        case Model::SpeedTriple: return {four.samples(), 5400.f};
+        case Model::Brontide: return {moto.samples(), 8700.f};
+        default: return {field.samples(), 0.f};
         }
     }
 
@@ -738,7 +797,7 @@ class DriveAudio final : public Audio {
         for (const Passing& car : nearest) {
             if (!car.id) break;
             const auto [mix, tune] = car.rival ? voicing(car.rival->model) : std::pair<Model, float>{};
-            const auto [engine, anchor] = car.rival ? engineOf(mix) : std::pair<const Track*, float>{};
+            const auto [bank, anchor] = car.rival ? engineOf(mix) : std::pair{TConstArrayView<uint8>(trafficPCM), 0.f};
             auto slot = std::find(assigned.begin(), assigned.end(), car.id);
             if (slot == assigned.end()) {
                 if (occupied >= limit) continue;
@@ -746,11 +805,11 @@ class DriveAudio final : public Audio {
                 *slot = car.id;
                 ++occupied;
                 const int index = int(slot - assigned.begin());
-                const TConstArrayView<uint8> bank = engine ? engine->samples() : TConstArrayView<uint8>(trafficPCM);
-                traffic[index].source(bank, index * (bank.Num() / TrafficVoices / int32(sizeof(int16)) * int32(sizeof(int16))));
                 gears[index] = 0;
             }
             const int index = int(slot - assigned.begin());
+            // A friend can change cars without leaving the same seat.
+            traffic[index].source(bank, index * (bank.Num() / TrafficVoices / int32(sizeof(int16)) * int32(sizeof(int16))));
             // The lens hangs behind the car. Hear whoever is alongside from the driver's seat, fully to one side.
             const V3 seat = car.p - v.p;
             const float beside = smooth(14.f, 4.f, len(seat));
@@ -775,10 +834,14 @@ class DriveAudio final : public Audio {
                 const float effort = .2f * car.rival->accelDemand + .3f * revs;
                 // Leave room for Doppler below the engine's pitch ceiling of two.
                 const float reference = mix == s.model ? anchor : std::max(anchor, s.redline * tune / 1.66f);
-                rate = s.electric ? tune * (.55f + 1.05f * revs) : clamp(rpm * tune / reference, .52f, 1.66f);
+                rate = s.electric && !everyday(mix) ? tune * (.55f + 1.05f * revs) : clamp(rpm * tune / reference, .52f, 1.66f);
                 gain = (s.electric ? 1.4f * effort * smooth(0.f, .05f, revs) : rpm > 0.f ? .5f + effort : 0.f) *
                        .42f * (6.f / std::max(6.f, distance)) * sat((140.f - distance) / 40.f) *
                        (1.f + .35f * beside) * (1.f + .5f * car.rival->burn);
+                if (everyday(mix)) {
+                    gain *= s.electric ? .38f : .58f;
+                    if (mix == Model::Vale) gain *= smooth(.05f,.42f,car.rival->accelDemand);
+                }
                 air = std::min(cutoff, lerp(18000.f, 5000.f, sat(distance / 140.f)));
             }
             Track& voice = traffic[index];
@@ -1291,6 +1354,10 @@ public:
         if (!device.IsValid()) return;
         tunnel.Reset(NewObject<UReverbEffect>());
         tunnel->DecayTime = 1.2f;
+        for (int i = 0; i < int(engines.size()); ++i)
+            engines[i] = synth::roadEngine(Model(int(Model::Civic) + i));
+        lowEngine.bind(owner, Track::samples(engines.front().low), false, 0, true);
+        highEngine.bind(owner, Track::samples(engines.front().high), false, 0, true);
         idle.load(owner, TEXT("EightIdle.wav"));
         rumble.load(owner, TEXT("Rumble.wav"));
         intake.load(owner, TEXT("Intake.wav"));
@@ -1408,6 +1475,10 @@ public:
         const City& city = *game.city;
         const float depth = away ? 0.f : city.tunnelDepth(v.p, v.road);
         acoustics(depth);
+        if (!away && (switched || model != v.model) && (everyday(model) || everyday(v.model))) {
+            for (Track* track : roadLoops()) track->release(0.f, dt);
+            for (Track* track : {&nitro,&compressor,&inverter}) track->release(0.f, dt);
+        }
         if (switched) {
             // Park the old voices once. The burner and inverter serve both sets of engines.
             for (Track* track : {&nitro,&inverter}) track->release(0.f, dt);
@@ -1532,7 +1603,10 @@ public:
         const float tread = (.22f + .22f * pace) * roll * outside * lerp(.7f, 1.f, wet);
         const float tireCutoff = lerp(lerp(2200.f, 1500.f, cabin), cutoff, wet);
         tires.loop(tread, .73f + .56f * pace + .24f * fast, master, dt, tireCutoff);
-        skid.loop(.31f * slide * (1.f - .28f * cabin), .86f + .2f * pace + .09f * slide, master, dt);
+        // A low scrub on turn-in opens into the full squeal as the contact patch lets go.
+        const float squeal = smooth(.12f, .72f, slide);
+        skid.loop(.31f * slide * (1.f - .28f * cabin), .82f + .2f * pace + .13f * squeal, master, dt,
+                  lerp(1700.f, 12000.f, squeal) * (1.f - .32f * cabin));
 
         const Deck deck = std::size_t(v.road) < city.roads.size() ? city.roads[v.road].deck : Deck::Ground;
         const bool bridge = deck == Deck::HighBridge || deck == Deck::LowBridge;

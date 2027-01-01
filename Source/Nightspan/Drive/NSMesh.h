@@ -499,6 +499,18 @@ void s1000XR(Geo g,const Spec& s);
 void s1000XRLamps(Geo g,Mat brake,bool reversing);
 void superAdventure(Geo g,const Spec& s);
 void superAdventureLamps(Geo g,Mat brake,bool reversing);
+void civic(Geo g,const Spec& s,Mesh* hood=nullptr);
+void civicLamps(Geo g,Mat brake,bool reversing);
+void rav4(Geo g,const Spec& s,Mesh* hood=nullptr);
+void rav4Lamps(Geo g,Mat brake,bool reversing);
+void model3(Geo g,const Spec& s,Mesh* hood=nullptr);
+void model3Lamps(Geo g,Mat brake,bool reversing);
+void vale(Geo g,const Spec& s,Mesh* hood=nullptr);
+void valeLamps(Geo g,Mat brake,bool reversing);
+void alder(Geo g,const Spec& s,Mesh* hood=nullptr);
+void alderLamps(Geo g,Mat brake,bool reversing);
+void headland(Geo g,const Spec& s,Mesh* hood=nullptr);
+void headlandLamps(Geo g,Mat brake,bool reversing);
 void kestrel(Geo g,const Spec& s,Mesh* hood=nullptr);
 void alba(Geo g,const Spec& s,Mesh* hood=nullptr);
 void vesper(Geo g,const Spec& s,Mesh* hood=nullptr);
@@ -588,11 +600,11 @@ struct FleetMesh {
     std::array<Mesh,4> wheels;
     std::array<Mesh,4> rings;
 };
-constexpr int FinishCount=7;
 RGB paintColor(Model model,int finish);
-int rivalFinish(Model model,int finish,int pick); // A paint that nobody takes for this one.
+int rivalFinish(Model model,int finish,int pick,const std::array<bool,FinishCount>& used={});
 // If supplied, return the lifted front lid separately and expose its bay. Every further car of a model has a number of its own.
 FleetMesh vehicleMesh(Model model,int finish=0,Mesh* hood=nullptr,int further=0);
+Frame localWheelCarrier(const Vehicle& vehicle,int wheelIndex); // Upright in body coordinates, before spin.
 Frame wheelCarrier(const Vehicle& vehicle,int wheelIndex);
 Frame wheelFrame(const Vehicle& vehicle,int wheelIndex);
 void contactPatch(Geo g,const City& city,float length,float width,const Vehicle* car=nullptr); // The shade below it, in level body frame.
