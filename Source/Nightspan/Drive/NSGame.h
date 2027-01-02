@@ -76,14 +76,7 @@ struct Lens {
     bool hideCar=false;
     V3 shift{}; // How far the ride shakes the lens out of that place, only for the picture.
 };
-inline constexpr float MirrorFov=86.f, MirrorAspect=4.f;
 inline constexpr float SideMirrorFov=54.f, SideMirrorAngle=20.f;
-inline Lens mirrorLens(const Vehicle& car) {
-    const Spec& s=spec(car.model);
-    const float vertical=2*std::atan(std::tan(.5f*radians(MirrorFov))/MirrorAspect);
-    return {car.body().point({-.48f*s.length,0,.8f*s.height}),car.yaw+Pi,-car.pitch-radians(3.f),
-            -car.roll,degrees(vertical)};
-}
 // Each glass looks back along its own flank, with the car at the inboard edge.
 // Compose in the car frame to keep both horizons aligned even on a bank.
 inline Lens sideMirrorLens(const Vehicle& car,int side) {
@@ -104,6 +97,7 @@ struct Rig {
     V3 other{};
     float meet=0,meetYaw=0,meetRate=0,meetReach=0,meetAim=0;
     V3 lag{},lagRate{};
+    float chaseDrop=0,chaseDropRate=0; // Speed response of the chase boom, independent of lens widening.
     float pull=0,pullRate=0; // How far the car has run ahead of the lens under power, or back toward it on the brakes.
     float rush=0,rushRate=0; // Follows the nitro, which opens the view and leaves the lens further behind.
     float brace=0; // Draws the view in toward GO, from 0 to 1.

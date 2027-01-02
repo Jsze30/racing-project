@@ -736,10 +736,6 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     const float orbit = rig.orbit - rig.side * reveal * radians(148.f + drift);
     float distance = (rear ? (s.bike ? 4.5f : 6.f) : (s.bike ? 4.f : 5.45f) + (s.bike ? .7f : .95f) * reveal)
                    + axle + 2.8f * roof + .15f * s.length * air;
-    const float open = forwardOpening(rig, v, dt, false);
-    // Close the gap as the lens widens. Keep the long boom for jumps and special shots.
-    const float low = rear ? 0.f : smooth(0.f, 1.65f, rig.lag.y) * (1.f - air) * (1.f - reveal);
-    distance -= (s.bike ? .56f : .83f) * low;
     // The car runs ahead of the lens under power and comes back to it on the
     // brakes. The spring is too slow to follow a gear change.
     const float pull = rear || flying ? 0.f : .5f * clamp(v.ax / (2.f * Gravity), -.7f, 1.f) * (1.f - reveal);
@@ -756,10 +752,19 @@ void chase(Rig& rig, const Vehicle& v, const City& city, float dt, bool rear) {
     }
     const float meet = rear ? 0.f : rig.meet;
     distance = lerp(distance, (s.bike ? 6.5f : 8.f) + axle + 2.8f * roof, meet);
-    // Ease the aim up with the lowering boom, keeping room above the roof or helmet.
-    const float trailing = rear ? 2.4f : s.bike ? 2.36f - .42f * low : 2.21f - .61f * low;
+    const float open = forwardOpening(rig, v, dt, false);
+    // Keep the boom's gentler drop independent of the wider lens and its acceleration lead.
+    const float speed = v.groundSpeed();
+    const float pace = .3f * smooth(3.f, 22.f, speed) + .8f * smooth(20.f, 40.f, speed)
+                     + .7f * smooth(38.f, 95.f, speed) - .5f * rig.brace;
+    if (rig.cut) {
+        rig.chaseDrop = pace;
+        rig.chaseDropRate = 0;
+    } else spring(rig.chaseDrop, rig.chaseDropRate, pace, 12, dt);
+    const float trailing = rear ? 2.4f : (s.bike ? 2.36f : 2.21f - .2f * sat(rig.chaseDrop))
+                                      - .14f * smooth(.6f, 1.7f, rig.chaseDrop);
     const float rise = lerp(lerp(trailing + 1.9f * roof, .8f * s.height, reveal), 2.7f + 1.9f * roof, meet);
-    const float angle = rear ? (s.bike ? 14.f : 11.f) : (s.bike ? 13.8f : 8.8f) - 2.f * low;
+    const float angle = rear ? (s.bike ? 14.f : 11.f) : (s.bike ? 13.8f : 8.8f);
     const float down = lerp(lerp(angle + 4.f * roof, 1.f, reveal), 7.5f, meet);
     const float pitch = -radians(down) + (rear ? 0.f : rig.tilt);
     const float fov = rear ? 60.f : lerp(lerp(55.f + 14.f * open + 6.5f * rig.rush, 40.f, reveal), 48.f, meet);

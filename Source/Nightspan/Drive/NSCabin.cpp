@@ -1751,42 +1751,6 @@ void console(Geo deck,const Spec& s,float floorZ) {
     g.text({.102f,0,-.42f},rightAxis,forwardAxis,"DRIVE",.014f,dialInk);
 }
 
-constexpr Mat mirrorFeed{0xffffff,.34f,0,.45f,Surface::Display};
-
-void rearViewMirror(Geo deck,const Spec& s,float header) {
-    const bool open=s.model==Model::Tern;
-    const float reach=everyday(s.model)?(highSeat(s)?.354f:.318f):.254f;
-    const float height=.047f+.32f*header, drop=header-height;
-    Geo mount=open?deck.local({.776f,-.056f,-.134f},.29f,-.12f)
-                  :deck.local({reach,s.eye.y+(everyday(s.model)?reach*.354f:.09f),height});
-    if (open) {
-        padded(mount,gunmetal,{{-.144f,.023f,.027f,.074f},{-.107f,.019f,.021f,.061f},
-                               {-.037f,.010f,.010f,.028f},{-.018f,.006f,.008f,.019f}},12,.42f);
-    } else {
-        padded(mount,hide,{{.012f,.005f,.004f,.008f},{.017f,.005f,.003f,.005f},
-                           {drop-.005f,.004f,.004f,.006f},{drop-.003f,.003f,.007f,.013f},
-                           {drop+.002f,.003f,.008f,.014f}},10,.4f);
-        mount.tube({.005f,0,.016f},{.005f,0,.018f},.0055f,graphite,12);
-    }
-    Geo mirror=open?mount:mount.local(V3{},.04f,.06f);
-    const float w=open?.109f:everyday(s.model)?reach*.189f:.048f,h=w*.25f;
-    const int steps=yoke(s)?1:3;
-    const Mat trim{mixColor(graphite.color,cabinTrim(s),.44f),.31f,.63f,.23f};
-    auto point=[&](int i,int j) {
-        constexpr float depth[]={.011f,.008f,.002f,.0005f};
-        constexpr float radius[]={.0025f,.0045f,.0045f,.0032f};
-        const int corner=i/(steps+1);
-        const V2 d=dir((corner+float(i%(steps+1))/steps)*Pi*.5f);
-        return V3{depth[j],(corner<2?1:-1)*(w-.001f)+radius[j]*d.y,
-                           (corner==0 || corner==3?1:-1)*(h-.001f)+radius[j]*d.x};
-    };
-    ringSurface(mirror,4*(steps+1),4,point,[&](int,int j) {
-        return j==3?screen:j==2?trim:suede;
-    },true,-forwardAxis,-forwardAxis);
-    ink(mirror,{0,w-.01f,-h-.0013f},.003f,.0008f,aqua);
-    mirror.panel({0,-w,h},{0,w,h},{0,w,-h},{0,-w,-h},mirrorFeed,{1,0},{0,0},{0,1},{1,1});
-}
-
 // The exterior shell is hidden in first person. Carry the door caps around
 // the footwells and up to the header, leaving an open aperture for the road.
 float cabinFloor(const Spec& s) {
@@ -2104,7 +2068,6 @@ void windshieldTrim(Geo deck,const Spec& s,float width) {
     }
     if (everyday(s.model)) everydayLining(deck,s,width,brow,rise);
     else sportLining(deck,s,width,brow,rise,back);
-    rearViewMirror(deck,s,rise-.0225f);
     for (float side : {-1.f,1.f}) {
         doorShoulder(deck,s,width,side,back);
         V3 foot{.966f,side*(width+.012f),-.266f};
@@ -3653,6 +3616,7 @@ void cabinMirrorPod(Geo deck,const Spec& s,int finish,int side,bool wing) {
         return contour(i,x[j],margin[j]);
     };
     ringSurface(pod,count,5,seal,[&](int,int j){return j<2?trim:screen;},false);
+    constexpr Mat mirrorFeed{0xffffff,.34f,0,.45f,Surface::Display};
     const auto hub=pod.vertex({},-forwardAxis,{.5f,.5f},mirrorFeed);
     for (int i=0;i<count;++i) {
         const V3 p=contour(i,0,0);

@@ -43,7 +43,8 @@ Press **C**, **RB** or **R1** to cycle to the cockpit.
 Move the mouse or right stick to look over either shoulder in a car or on a bike.
 The view starts to center itself after 2.5 seconds at rest or 0.6 seconds at speed.
 Use the hood and fenders to judge the width of the car.
-Check the center mirror for traffic behind you and the side mirrors for cars pulling alongside.
+Check both side mirrors for cars pulling alongside.
+To look directly behind you, hold **R** or press and hold the **left stick**.
 If a hit breaks a side mirror in free drive, press **Q**, **Y** or **Triangle** to repair it.
 Braking tips you forward and [nitro](#nitro) presses you back into the seat until the boost fades.
 
@@ -1035,7 +1036,8 @@ Both drop to 10 FPS while another app is in front.
 Core lowers 3D resolution, shadow detail and reflections.
 The view starts widening as you pull away and opens wider still on nitro.
 As you pick up speed, the roadside blurs, dust flies past and the wind grows louder.
-In chase view the camera moves lower and closer, and the road trembles while the vehicle stays sharp.
+Chase view stays high enough to see over the roof or helmet.
+The road trembles while the vehicle stays sharp.
 Each full-power upshift sends the car ahead of the camera for a moment.
 Both presets keep the instruments at display resolution and use the same city, traffic and handling.
 

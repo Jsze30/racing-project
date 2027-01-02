@@ -527,7 +527,7 @@ Sight Game::sight() const {
     const float y=std::tan(.5f*radians(lens.fov));
     Sight shown{{pose(lens.p,lens.yaw,lens.pitch,lens.roll),y*aspect,y,1.e6f}};
     if (cockpitView() && !spec(player.model).bike) {
-        // Keep traffic in all three mirrors using one conservative rear view
+        // Keep traffic in both side mirrors using one conservative rear view
         // for local visibility and for the room host. Start ahead of the doors.
         const Vehicle car=visible();
         const Spec& s=spec(car.model);

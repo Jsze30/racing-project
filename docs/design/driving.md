@@ -172,7 +172,8 @@ Advance the shared [camera](../research/experience.md) at 120 Hz and interpolate
 In chase, measure from the axle midpoint projected onto the road at static ride height, following chassis translation in the air.
 Start the chase view high enough to see over the roof or helmet.
 Widen the chase, cockpit and nose views from city speeds through highway speeds, and widen them further on nitro.
-Move the chase camera lower and closer as the view widens, leaving more room for jumps.
+As speed builds, lower the chase camera slightly while keeping the same following distance and aim relative to the road.
+Leave more room for jumps.
 Let the car pull ahead of the camera under acceleration and come closer on the brakes.
 Give each full-power upshift a brief extra pull.
 Build up roadside blur, dust, wind and tire noise with speed.
@@ -192,7 +193,7 @@ In chase, let every jump that a wall gives the lens run out as a glide, no close
 When a rider comes off, move on from the wheels of the motorcycle to the rider within 0.4 s, and stay above the water.
 Start 47 mm behind each [car's](../research/vehicles.md) eye point with 67° of vertical coverage.
 Widen the view on narrow screens to keep the side mirrors in sight.
-Show traffic behind the car in the center mirror and approaching on either side in the side mirrors.
+Show approaching traffic in both side mirrors and keep the top center of the windshield clear.
 If a side impact breaks a mirror, stop its view until the car is repaired.
 Follow suspension travel as the driver leans forward under braking and sideways in a turn.
 Press the driver back and slightly down as nitro pushes the car, then ease back to the usual position.
