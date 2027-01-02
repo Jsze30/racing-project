@@ -314,13 +314,17 @@ void Airfield::tick(std::span<const V3> cars,float dt,const Flight* guest,const 
         if (decide) {
             const float stop=f.speed*f.speed/8;
             const bool crossing=f.stage==Stage::Away && sweeping(f,c);
+            const bool stopping=f.limit<=f.s;
             f.limit=f.airborne() || f.stage==Stage::Parked ? 1e9f
                   : f.s+clearRun(flights,i,cars,f.stage==Stage::Push ? c.push-f.s+60 : std::max(70.f,stop+f.speed+50));
             if (f.stage==Stage::Away && f.s>c.gate-60 && !crossing &&
                 (f.s<c.gate-25 || clearRun(flights,i,cars,c.end-f.s+20,true)<c.end-f.s+10)) f.limit=std::min(f.limit,c.gate);
-            // Wait beside the runway for a guest. One that already stands on it leaves at once.
+            // Braking can carry the nose over the edge. Keep yielding while clear of the
+            // guest's path, but let a departure already on the centre line get away.
             if (f.stage==Stage::LineUp && claimed.near) {
-                if (f.p.y+skyport::airframe(f.craft).nose<Centre-.5f*skyport::Runway::width) f.limit=f.s;
+                const bool outside=f.p.y+skyport::airframe(f.craft).nose<Centre-.5f*skyport::Runway::width;
+                const float gap=Centre-middle(f,f.p.xy(),dir(f.yaw)).y;
+                if (outside || (stopping && gap>reach(f)+reach(*guest)+3)) f.limit=f.s;
                 else f.wait=0;
             }
             const bool landing=f.stage==Stage::Away && f.s>c.lift;

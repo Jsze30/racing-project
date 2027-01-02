@@ -253,8 +253,9 @@ The climb starts gently and steepens as you gain speed.
 Release **W** or center the stick at the angle you want.
 Shallow climbs level out on their own.
 
-In normal flight, releasing **Space** or the right trigger brings most planes back to cruise power.
-The **F-22**, **Scythe**, **Wisp** and **Corona** go to idle instead.
+In normal flight, release **Space** or the right trigger for idle on any plane.
+Hold **Shift**, **LT** or **L2** for the airbrake.
+This brings the engine down to idle even at full throttle unless the afterburner is firing.
 Hold **V**, **A** or **Cross** for the afterburner to shorten the takeoff run or fly past normal top speed.
 The four banks of amber marks show how much charge remains.
 A full burn lasts about four seconds, and the charge returns over about 16 seconds.
@@ -275,13 +276,14 @@ A full burn lasts about four seconds, and the charge returns over about 16 secon
 | Find Hangar 3 | G | Click right stick | Click right stick |
 
 Both **A / D** and **Q / E** steer on the ground.
-In the air, bank with **A / D** or the left stick, then release the key or center the stick to hold a steep bank.
+In flight, use **Q / E** or the bumpers for heading corrections while holding roughly the same bank.
+Roll with **A / D** or move the left stick sideways, then release the key or center the stick to hold a steep bank.
 At 90° the wings still turn the plane because lift points sideways, while gravity pulls you down.
 Past 90°, the plane keeps turning in the same direction and loses height as you roll toward inverted flight.
 Roll back toward level to stop losing height.
 Pull back or hold **W** to tighten a turn at the cost of speed.
 Add airbrake to tighten it further.
-Use **Q / E** or the bumpers for small heading corrections.
+On planes that can't hover, airbrake drag fades as you slow to approach speed.
 In the cockpit, move the mouse or right stick to look back over either wing.
 Flight controls leave your saved road bindings unchanged.
 You can also fly with a [phone](#phone-controller) or a [RadioMaster Pocket](#rc-transmitter).
@@ -323,10 +325,13 @@ The **DHC-2 Beaver** and **Petrel** can also land on open water and take off fro
 
 Choose a destination in the atlas when you want a heading on the mini-map.
 When you see **Let go to land**, you're lined up well enough.
-Let go of everything, and the plane slows down, lowers its gear, follows the runway and touches down by itself.
+Release all controls, including the airbrake, to let the plane line up, lower its gear and touch down.
+Only a hands-off runway approach adds a little power if you get too slow.
+If you fly with a [transmitter](#rc-transmitter), you control the throttle through touchdown.
 Steer, pull or push at any time to correct it, and give gas to fly on.
-To land by hand, line up, level the wings, hold the airbrake and begin a gentle descent.
-The gear comes out by itself near the ground, unless you climb away or use the afterburner.
+To land by hand, line up, level the wings and use the airbrake as needed in a gentle descent.
+Watch your speed and release the brake before adding power.
+Unless you climb away or use the afterburner, the gear lowers automatically near the ground without adding power.
 After touchdown the plane brakes to taxi speed on its own.
 Hold **S** or use the airbrake control to apply the wheel brakes and stop sooner.
 The wheel brakes gain grip as the wings stop carrying the weight of the plane.
@@ -652,7 +657,7 @@ On the runway, **Nose up** gives takeoff power.
 The phone has no button for the afterburner, so use **V** on the keyboard.
 Hold **Gas** and tilt or slide to steer.
 At takeoff speed, add **Nose up** to lift off.
-Release **Gas** for the same idle or cruise power as on the keyboard, or hold **Brake** to slow down.
+In flight, release **Gas** for idle or hold **Brake** to slow down.
 
 In a [boat](#boats), **Gas** goes ahead and **Brake** slows down, then goes astern.
 Hold **Slide** to let the stern go or **Nitro** for a push.
@@ -709,6 +714,7 @@ To [fly a plane](#flying) with [Mode 2 sticks](docs/radiomaster.md#mode-2-sticks
 At takeoff speed, pull the right stick back to lift off.
 Push it forward to lower the nose.
 Move the right stick sideways to steer or bank and the left stick sideways to yaw.
+Lower the left stick all the way for idle.
 Hold the handbrake switch for the airbrake and press the nitro switch to turn the afterburner on or off.
 The USB Pocket defaults use CH5 and CH6 for these switches, and the detected stock layout uses **SE** and **SD**.
 

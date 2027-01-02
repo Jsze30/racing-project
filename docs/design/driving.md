@@ -117,20 +117,28 @@ Apply each plane's thrust and roll rate consistently across input devices.
 Wait for the pilot to release the menu controls before using them as [flight controls](../../README.md#flying).
 Hold Space for takeoff power or squeeze the right trigger most of the way while lined up on the runway.
 In flight, use Space for full thrust or the trigger for variable thrust.
-When the pilot releases the throttle in normal flight, keep cruise power on most planes.
-Allow idle on planes with thrust vectoring and on any plane flown with a transmitter.
+In normal flight, let the engine return to idle on every plane when the pilot releases the throttle.
 Use Shift, the down arrow, the left trigger or the [RadioMaster handbrake switch](../radiomaster.md#take-off-and-brake) to brake.
 Hold V, A on Xbox or Cross on PlayStation for the afterburner.
-With the afterburner off, let the brake override the throttle and help hold approach speed on a normal landing.
+Unless the afterburner is firing, let the airbrake override the throttle and bring the engine down to idle.
+Add up to a quarter of normal full thrust only on a hands-off runway approach if the plane gets too slow.
+Keep the pilot in charge of thrust with a transmitter, even on approach.
+Lowering the gear or holding the brake alone never adds power.
 
-Steer with A / D or the left stick on the ground and bank into a coordinated turn with the same controls in flight.
-Use Q / E or the left and right shoulder buttons to yaw left or right.
-These also steer the nose wheel on the ground.
+Use A / D or the left stick to steer on the ground and roll in flight.
+Use Q / E or the bumpers to steer on the ground and yaw in flight.
+In normal flight, keep the plane close to its chosen bank as the nose turns.
+In a hover, A / D turn the Harrow and Corona and Q / E slide them sideways.
+On a hands-off runway approach, continue the descent through the switch to hover while forward speed stays above taxi speed.
 Show the plane's takeoff speed beside the gear indicator.
 For a runway takeoff, lift off once the plane reaches takeoff speed and the pilot holds W or pulls the left stick back.
-S or a forward push lowers the nose.
-Once the plane is flying at speed, build up to a full pitch input over about 0.29 seconds and return to neutral in about 0.15 seconds.
-Keep small corrections immediate and let a powered climb steepen with speed according to the [plane](../../Source/Nightspan/Drive/NSSkyport.h).
+In flight, press W or pull the left stick back to raise the nose, and press S or push forward to lower it.
+In steady flight, use a tap for a small correction or hold W or S for about 0.36 s to reach full pitch input.
+On release, return from full input to neutral in about 0.17 s.
+Switching directly between W and S takes about 0.13 s from full input to center, even while firing.
+At flying speed, allow about 0.29 s to reach full input and 0.15 s to return on a controller.
+Use the quicker response for high-angle pitch-ups on the keyboard too.
+Let a powered climb steepen with speed according to the [plane](../../Source/Nightspan/Drive/NSSkyport.h).
 Level out shallow climbs and dives when the pilot releases the pitch control.
 Hold a steep bank when the pilot stops rolling.
 At 90° lift still turns the plane, but gravity pulls it down.
@@ -142,7 +150,7 @@ In a near-vertical climb, let the four planes with thrust vectoring, the Extra 3
 Let speed, lift, drag and gravity determine the path through both maneuvers.
 Restore normal flight as the nose lines up with the direction of travel.
 
-On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), use the left stick's vertical position for thrust and its horizontal position for yaw.
+On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), lower the left stick fully for idle, raise it for thrust and move it sideways for yaw.
 The right stick controls bank and pitch.
 Use the handbrake switch to brake and the nitro switch for the afterburner.
 On a [phone](../../README.md#phone-controller), tilt or slide to steer and hold **Gas** for thrust.
