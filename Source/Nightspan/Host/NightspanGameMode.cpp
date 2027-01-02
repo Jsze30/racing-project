@@ -1290,12 +1290,12 @@ void ANightspanPawn::BeginPlay() {
                 }
                 const auto Platform = Slate.GetPlatformApplication();
                 const auto focused = [&] {
-                    return Platform && Runtime->started && (!Runtime->scene || Runtime->scene->ready()) &&
-                           Slate.IsActive() && !Slate.GetActiveModalWindow() &&
+                    return Platform && Runtime->started && Slate.IsActive() && !Slate.GetActiveModalWindow() &&
                            gameWindowActive(GetWorld()->GetGameViewport());
                 };
+                const bool ready = !Runtime->scene || Runtime->scene->ready();
                 // Drain driving events before the world tick, then recheck focus in case the window changed.
-                if (!Runtime->game.paused() && focused())
+                if (ready && !Runtime->game.paused() && focused())
                     Platform->ProcessDeferredEvents(Slate.GetDeltaTime());
                 if (!Runtime) return;
                 // Focus can leave and return between polls. Drop that queue before accepting menu or driving input.
@@ -1303,7 +1303,8 @@ void ANightspanPawn::BeginPlay() {
                     Runtime->transmitter.updateGamepad(Runtime->game, false, false);
                 const bool sampling = focused();
                 if (!sampling) Runtime->discardPadInput = true;
-                Runtime->transmitter.updateGamepad(Runtime->game, sampling, Platform && Platform->IsGamepadAttached());
+                // Keep a reporting Nano connected while the streets load, without forwarding its input.
+                Runtime->transmitter.updateGamepad(Runtime->game, sampling, Platform && Platform->IsGamepadAttached(), !ready);
                 // The default UE slot can still carry the last PlayStation controller's descriptor.
                 if (Runtime->transmitter.gamepad()) Runtime->game.playstation = false;
             });
@@ -1461,7 +1462,7 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
                 Input.gasTrigger = (Connected || State.isDrivingReplay()) && !Game.paused() && !Game.pilot.active &&
                     ((Gas == EKeys::Gamepad_RightTrigger && !State.menuKeys.Contains(EKeys::Gamepad_RightTriggerAxis)) ||
                      (Gas == EKeys::Gamepad_LeftTrigger && !State.menuKeys.Contains(EKeys::Gamepad_LeftTriggerAxis)));
-                // The Nano reader closes while unfocused or loading. Only a focused poll can confirm removal.
+                // The Nano reader closes while unfocused. Only a focused poll can confirm removal.
                 if (!State.discardPadInput) {
                     if (!Connected && !State.isDrivingReplay()) State.padAxes = {};
                     if (State.pad && !Connected) {

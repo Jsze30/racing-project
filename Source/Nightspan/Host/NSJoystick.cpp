@@ -219,6 +219,7 @@ struct XboxPad {
     std::array<bool,inputs.size()> masked{};
     std::array<bool,Sticks+8> down{};
     std::array<float,Hat> axes{}, sent{};
+    bool resync = false;
     bool needsAccess = false, explained = false, announced = false, prompted = false;
     uint64_t pending = 0, opened = 0;
     int attempts = 0;
@@ -341,6 +342,7 @@ struct XboxPad {
         }
         if (hid.arrivals) IOObjectRelease(std::exchange(hid.arrivals,0));
         if (!keepNotice) opened = 0;
+        resync = false;
         needsAccess = false;
         pending = 0;
     }
@@ -358,7 +360,7 @@ struct XboxPad {
     void release();
     void snapshot(bool sync);
     bool present() const { return hid.device || pending; }
-    void read(double now, XboxPad* previous = nullptr);
+    void read(double now, bool loading, XboxPad* previous = nullptr);
 };
 
 void XboxPad::button(int index,bool pressed) {
@@ -437,7 +439,7 @@ void XboxPad::snapshot(bool sync) {
     }
 }
 
-void XboxPad::read(double now, XboxPad* previous) {
+void XboxPad::read(double now, bool loading, XboxPad* previous) {
     if (!hid.device) search(now);
     if (!hid.device) return;
     if (hid.gone || (now>=checkAt && !approved())) {
@@ -446,6 +448,10 @@ void XboxPad::read(double now, XboxPad* previous) {
     }
     if (now>=checkAt) checkAt = now+1;
 
+    // Release once, then drain through the first ready poll. A held control must rest before it can act again.
+    if (loading && !resync) release();
+    const bool sync = loading || resync;
+    resync = loading;
     int count = 0;
     while (count<HidJoystick::QueueDepth) {
         const auto value = IOHIDQueueCopyNextValue(hid.changes);
@@ -455,13 +461,13 @@ void XboxPad::read(double now, XboxPad* previous) {
             // Release the previous controls before sending the first wired input.
             if (!hid.reported && previous) previous->close();
             hid.reported = true;
-            receive(int(found-hid.elements.begin()),int(IOHIDValueGetIntegerValue(value)),false);
+            receive(int(found-hid.elements.begin()),int(IOHIDValueGetIntegerValue(value)),sync);
         }
         CFRelease(value);
         ++count;
     }
-    if (count==HidJoystick::QueueDepth && hid.reported) snapshot(false);
-    if (count && hid.reported) sendAxes();
+    if ((sync && !loading) || (count==HidJoystick::QueueDepth && hid.reported)) snapshot(sync);
+    if (!sync && count && hid.reported) sendAxes();
 }
 
 TransmitterReader::TransmitterReader()
@@ -473,8 +479,9 @@ bool TransmitterReader::gamepad() const {
     return wired->hid.reported || wireless->hid.reported;
 }
 
-void TransmitterReader::updateGamepad(Game& game,bool focused,bool native) {
-    if (!focused || native || ((wired->present() || wireless->present()) && [GCController controllers].count)) {
+void TransmitterReader::updateGamepad(Game& game,bool focused,bool native,bool loading) {
+    if (!focused || native || (loading && !gamepad()) ||
+        ((wired->present() || wireless->present()) && [GCController controllers].count)) {
         // Don't repeat the connection notice on each trip out of the game and back.
         wired->close(true);
         wireless->close(true);
@@ -483,8 +490,9 @@ void TransmitterReader::updateGamepad(Game& game,bool focused,bool native) {
     const double now = FPlatformTime::Seconds();
     if (wired->hid.device || wireless->hid.device) CFRunLoopRunInMode(HidJoystick::Mode,0,false);
     // macOS can keep a silent Bluetooth service when the cable is plugged in.
-    wired->read(now,wireless.get());
-    if (!wired->hid.reported) wireless->read(now);
+    wired->read(now,loading,wireless.get());
+    if (!wired->hid.reported) wireless->read(now,loading);
+    if (loading) return;
     auto& pad = wired->present() && !wireless->hid.reported ? *wired : *wireless;
     const bool visible = game.screen==Screen::Drive || game.screen==Screen::Pause || game.screen==Screen::Controls;
     if (game.noticeTime>0) {
@@ -585,7 +593,7 @@ struct HidJoystick {};
 struct XboxPad {};
 TransmitterReader::TransmitterReader() = default;
 TransmitterReader::~TransmitterReader() = default;
-void TransmitterReader::updateGamepad(Game&,bool,bool) {}
+void TransmitterReader::updateGamepad(Game&,bool,bool,bool) {}
 bool TransmitterReader::gamepad() const { return false; }
 void TransmitterReader::update(Game&, Controls&, bool, float) {}
 #endif

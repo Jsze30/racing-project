@@ -12,7 +12,7 @@ class TransmitterReader {
 public:
     TransmitterReader();
     ~TransmitterReader();
-    void updateGamepad(Game& game,bool focused,bool native);
+    void updateGamepad(Game& game,bool focused,bool native,bool loading = false);
     bool gamepad() const;
     void update(Game& game,Controls& input,bool focused,float dt);
 };
