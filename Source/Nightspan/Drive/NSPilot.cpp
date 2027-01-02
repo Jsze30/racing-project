@@ -83,7 +83,7 @@ void turnBack(Game& game) {
     pilot.bankRate=pilot.pitchRate=pilot.yawRate=pilot.outside=0;
     pilot.load=pilot.lift=1;
     pilot.stick={};
-    pilot.stall=pilot.bankLimited=pilot.grounded=false;
+    pilot.stall=pilot.grounded=false;
     pilot.highAlpha=pilot.stuntLatched=false;
     game.cutToCraft();
     game.notify("Back in the flight area");
@@ -466,7 +466,6 @@ void highAlpha(Pilot& pilot,const Controls& input,float dt) {
     pilot.lift=damp(pilot.lift,lift,14,dt);
     pilot.load=felt(pilot.lift,type.pull);
     pilot.stall=pressure<.58f || sweep<.45f;
-    pilot.bankLimited=false;
     const float drag=dragAt(type,speed,density,pilot.lift*pilot.lift+rudder*rudder,p.stow)+
                      density*speed*speed*(.0056f*broadside+.0018f*std::max(0.f,-axial))+
                      airbrakeDrag(speed,pilot.brake)*flow;
@@ -550,7 +549,13 @@ void fly(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
         demand=clamp(wrapAngle(Pilot::turnBank(type)*input.steer+help.bank*smooth(.3f,.1f,std::abs(input.steer))-bank)*5*quick,-available,available);
     // Without a hand on the stick it keeps its bank, and only a small one levels itself.
     else if (idle && pilot.landing && std::abs(bank)<radians(100)) demand=clamp((help.bank-bank)*2.5f,-std::min(1.f,available),std::min(1.f,available));
-    else if (idle) demand=clamp((help.bank-bank)*3,-.4f,.4f)*smooth(radians(16),radians(9),std::abs(bank))*smooth(.5f,.8f,horizontal2);
+    else if (idle) {
+        const bool inverted=normal.z<0 && !pilot.landing && jets<.2f && !pilot.stall;
+        const float error=inverted ? std::copysign(Pi,bank)-bank : help.bank-bank;
+        const float level=inverted ? smooth(45,120,height)*smooth(.85f,.98f,horizontal2)*smooth(.15f,.02f,std::abs(elevator)) :
+                                    smooth(.5f,.8f,horizontal2);
+        demand=clamp(error*3,-.4f,.4f)*smooth(radians(16),radians(9),std::abs(error))*level;
+    }
     // Never put a wing into the ground on the runway.
     const V3 tip=wingTip(p.craft);
     if (help.clearance<1.5f*tip.y) {
@@ -605,18 +610,19 @@ void fly(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     const float away=pilot.aloft<20 && pilot.throttle>.5f && help.sink==0 ? 3*smooth(60,30,height) : 0.f;
     const float hold=clamp((away-help.sink-p.velocity.z)*recovery,-26*strength,32*strength)*settle*(1-smooth(.02f,.12f,std::abs(elevator)));
     const float level=Gravity*horizontal2+(pilot.stall ? 0.f : hold);
-    const float support=std::max(std::cos(Pilot::turnBank(type)),upright);
-    // Holding a bank asks the pilot to keep turning. At 90 degrees lift
-    // bends the path sideways, while gravity still pulls the aircraft down.
-    // Blend out beyond knife edge and while rolling through it.
+    // Banks mirrored across 90 degrees carry the same turn load. The wing
+    // points down past knife edge, so the pilot still gives up height.
+    const float support=std::max(std::cos(Pilot::turnBank(type)),std::abs(upright));
     const float turnLoad=std::min(maximum,horizontal2/support);
-    const float stable=smooth(-.39f,-.035f,upright)*smooth(.02f,.35f,horizontal2)*(1-spinning);
-    const float bankLift=lerp(Gravity*turnLoad,level/support,smooth(.04f,.23f,upright));
-    const float trim=lerp(Gravity*upright,bankLift,stable);
-    // In a steep climb the lift axis is nearly horizontal even with the wings level.
-    // Compare bank and available lift against the same flight path used for trim.
-    pilot.bankLimited=std::abs(elevator)<.05f && !pilot.stall && spinning<.1f && jets<.2f && upright>0 && upright<.92f*std::sqrt(horizontal2) &&
-                      maximum*upright<horizontal2*(pilot.bankLimited ? 1.08f : 1.f);
+    const float stable=smooth(.02f,.35f,horizontal2)*(1-spinning);
+    // Ease back to negative lift near inverted level flight. Only an
+    // upright wing can use the descent correction to hold altitude.
+    const float bankCos=upright/std::sqrt(std::max(.02f,horizontal2));
+    // Beyond the sustainable bank, altitude hold would mostly add sideways force.
+    const float supported=turnLoad*upright/std::max(.02f,horizontal2);
+    const float assist=pilot.landing ? 1.f : smooth(.85f,1.f,supported);
+    const float bankLift=lerp(Gravity*turnLoad,level/support,smooth(.04f,.23f,upright)*assist);
+    const float trim=lerp(Gravity*upright,bankLift,stable*smooth(-1.f,-.65f,bankCos));
     // At flying speed the wing gives whatever the stick asks for. Near the stall it cannot.
     const float reach=std::max(maximum,pressure*lerp(1.5f,9.f,smooth(.7f,1.35f,pressure)));
     const float response=type.kind==skyport::Kind::Big ? type.agility : quick;
@@ -625,7 +631,7 @@ void fly(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     // Keep the bank's level-turn force when unloading. Only correct across
     // the track so pitch, gravity and the return to level keep their vertical response.
     const V3 across=unit(cross(Up,along));
-    const float unloaded=std::max(0.f,turnLoad-pilot.lift)*horizonAssist(upright)*(1-spinning);
+    const float unloaded=std::max(0.f,turnLoad-pilot.lift)*horizonAssist(std::abs(upright))*stable;
     const V3 wing=liftAxis*pilot.lift+across*(dot(liftAxis,across)*unloaded);
     // At speed the flight path already turns quickly. Show only a little of
     // the extra incidence so the nose doesn't whip back when the stick centres.
@@ -658,9 +664,17 @@ void fly(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     const V3 next=unit(p.velocity,along);
     const V3 rightWing=unit(cross(liftAxis,next),side);
     Frame attitude{p.p,next,rightWing,cross(next,rightWing)};
+    // Transport alone banks the plane back toward knife edge as it turns
+    // downhill. Hold the selected bank against the horizon in a steady turn,
+    // fading out for a loop, a rapid roll or near-vertical travel.
+    const float steady=stable*smooth(.35f,.8f,horizontal2)*smooth(.15f,.02f,std::max(std::abs(elevator),std::abs(rudder)));
+    if (steady>0) {
+        const float carried=std::atan2(-rightWing.z,attitude.z.z);
+        attitude=attitude.compose(pose({},0,0,wrapAngle(bank+bankStep-carried)*steady));
+    }
     if (nextAngle<0) {
         attitude.x=next*std::cos(nextAngle)+pitchDownAxis(next,attitude.z)*std::sin(nextAngle);
-        attitude.z=unit(cross(attitude.x,rightWing),attitude.z);
+        attitude.z=unit(cross(attitude.x,attitude.y),attitude.z);
         attitude.y=cross(attitude.z,attitude.x);
     }
     const auto angles=frameAngles(attitude.compose(pose({},pilot.yawRate*YawLead,std::max(0.f,nextAngle))));
@@ -690,7 +704,7 @@ void hover(Pilot& pilot,const Controls& input,const Approach& help,float dt) {
     p.climb=p.velocity.z;
     pilot.load=pilot.lift=damp(pilot.load,1+up/Gravity,12,dt);
     pilot.stick={};
-    pilot.stall=pilot.bankLimited=false;
+    pilot.stall=false;
     const float before=p.roll;
     p.pitch=damp(p.pitch,clamp(-.012f*push+.05f*lift,-.2f,.2f),6,dt);
     p.roll=damp(p.roll,clamp(.33f*steer*(.4f+.6f*sat(std::abs(v)/25))+.018f*shove,-.42f,.42f),6,dt);
@@ -874,7 +888,7 @@ void fall(Pilot& pilot,float dt) {
     auto& p=pilot.plane;
     const bool rotor=skyport::rotorcraft(p.craft);
     pilot.stick={};
-    pilot.inReach=pilot.landing=pilot.bankLimited=pilot.stall=false;
+    pilot.inReach=pilot.landing=pilot.stall=false;
     pilot.load=pilot.lift=pilot.throttle=pilot.brake=0;
     p.power=damp(p.power,0,5,dt);
     p.tilt=damp(p.tilt,0,4,dt);
@@ -955,7 +969,7 @@ bool touchdown(Game& game,float dt) {
     p.velocity.z=p.climb=0;
     if (!type.hover) p.yaw=heading(unit(p.velocity.xy(),dir(p.yaw)));
     p.speed=len(p.velocity);
-    pilot.stall=pilot.bankLimited=false;
+    pilot.stall=false;
     pilot.grounded=true;
     pilot.highAlpha=pilot.stuntLatched=false;
     pilot.pitchRate=pilot.bankRate=pilot.yawRate=0;

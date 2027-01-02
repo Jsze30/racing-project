@@ -304,7 +304,6 @@ void groundTips(Canvas& c,const Game& game,V2 top,bool atHangar,bool returning) 
 
 bool flightWarning(Canvas& c,V2 top,const Airfield::Pilot& pilot,const Airfield::Flight& plane) {
     using Pilot=Airfield::Pilot;
-    const bool crash=pilot.impact>0;
     const V2 toCity=Pilot::Center-plane.p.xy();
     const V2 travel=plane.velocity.xy();
     // Allow for the pilot's reaction and the roll into a coordinated turn.
@@ -317,24 +316,25 @@ bool flightWarning(Canvas& c,V2 top,const Airfield::Pilot& pilot,const Airfield:
     const bool nearTop=plane.climb>0 && plane.p.z+plane.climb*(1.5f+plane.climb/(8*Gravity))>=Pilot::Ceiling;
     const bool high=plane.p.z>Pilot::Ceiling;
     const bool outside=pilot.outside>0 || pilot.beyond();
-    if (!crash && outside) {
+    if (outside) {
         turnBackCard(c,top,Pilot::Grace-pilot.outside,Pilot::Grace,high ? V2{} : toCity,plane.yaw);
         top.y+=62;
-    } else if (!crash && (nearEdge || nearTop)) {
+    } else if (nearEdge || nearTop) {
         c.glass(top-V2{113,0},{226,42},14,.72f);
         if (!nearTop) courseArrow(c,top+V2{-89,21},toCity,plane.yaw,FlightAmber);
         c.text(top+V2{nearTop ? 0.f : 12.f,10},nearTop ? "Approaching ceiling" : "Turn toward the city",
                18,FlightAmber,Align::Center,1,Typeface::Emphasis);
         top.y+=50;
     }
-    if (!crash && plane.damage>=1) {
+    if (plane.damage>=1) {
         craftMessage(c,top,"Engine disabled",FlightRed);
         return true;
     }
-    if (!crash && !pilot.stall && !pilot.bankLimited) return outside || nearEdge || nearTop;
-    const auto message=crash ? "CRASH   Resetting" : pilot.stall ? "STALL   Lower nose" : "Level wings";
-    craftMessage(c,top,message,FlightAmber);
-    return true;
+    if (pilot.stall) {
+        craftMessage(c,top,"STALL   Lower nose",FlightAmber);
+        return true;
+    }
+    return outside || nearEdge || nearTop;
 }
 } // namespace
 
@@ -372,15 +372,15 @@ static void gunsight(Canvas& c,const Game& game) {
 
 void flightHud(Canvas& c,const Game& game) {
     const auto& pilot=game.pilot;
+    if (pilot.impact>0) return;
     const auto plane=game.visiblePlane();
     const bool atHangar=game.nearbyGarage()==HangarPad;
     if (atHangar) c.offer(Action::Garage,-1,"Garage",{},true);
     const V2 top{c.width*.5f,c.height*.05f};
-    const bool show=game.hud && pilot.impact<=0;
     // Share the space below the compass so the runway and cockpit stay clear.
-    const V2 message=top+V2{0,show ? 58.f : 0.f};
+    const V2 message=top+V2{0,game.hud ? 58.f : 0.f};
     const bool warning=flightWarning(c,message,pilot,plane);
-    if (!show) return;
+    if (!game.hud) return;
     compass(c,top,plane.yaw);
     const V2 panel=V2{c.width,c.height}*.95f-Instruments;
     const auto& own=pilot.plane;

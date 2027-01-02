@@ -275,7 +275,8 @@ A full burn lasts about four seconds, and the charge returns over about 16 secon
 Both **A / D** and **Q / E** steer on the ground.
 In the air, bank with **A / D** or the left stick, then release the key or center the stick to hold a steep bank.
 At 90° the wings still turn the plane because lift points sideways, while gravity pulls you down.
-Roll back toward level to stop losing height, especially if you see **Level wings**.
+Past 90°, the plane keeps turning in the same direction and loses height as you roll toward inverted flight.
+Roll back toward level to stop losing height.
 Pull back or hold **W** to tighten a turn at the cost of speed.
 Add airbrake to tighten it further.
 Use **Q / E** or the bumpers for small heading corrections.

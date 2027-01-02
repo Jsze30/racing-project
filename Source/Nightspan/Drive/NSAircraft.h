@@ -160,7 +160,7 @@ struct Airfield {
     // This flight responds to controls instead of running on the airport timetable.
     struct Pilot {
         Flight plane{},last{};
-        bool active=false,grounded=true,stall=false,bankLimited=false;
+        bool active=false,grounded=true,stall=false;
         float throttle=0,bankRate=0,pitchRate=0,yawRate=0;
         float nitro=1,boost=0;
         bool spent=false;
