@@ -76,7 +76,14 @@ struct Lens {
     bool hideCar=false;
     V3 shift{}; // How far the ride shakes the lens out of that place, only for the picture.
 };
+inline constexpr float MirrorFov=86.f, MirrorAspect=4.f;
 inline constexpr float SideMirrorFov=54.f, SideMirrorAngle=20.f;
+inline Lens mirrorLens(const Vehicle& car) {
+    const Spec& s=spec(car.model);
+    const float vertical=2*std::atan(std::tan(.5f*radians(MirrorFov))/MirrorAspect);
+    return {car.body().point({-.48f*s.length,0,.8f*s.height}),car.yaw+Pi,-car.pitch-radians(3.f),
+            -car.roll,degrees(vertical)};
+}
 // Each glass looks back along its own flank, with the car at the inboard edge.
 // Compose in the car frame to keep both horizons aligned even on a bank.
 inline Lens sideMirrorLens(const Vehicle& car,int side) {

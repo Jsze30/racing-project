@@ -192,9 +192,10 @@ Ease extension over 0.35 s and hide obstructing player meshes if the camera is f
 In chase, let every jump that a wall gives the lens run out as a glide, no closer than 0.075 m to anything solid.
 When a rider comes off, move on from the wheels of the motorcycle to the rider within 0.4 s, and stay above the water.
 Start 47 mm behind each [car's](../research/vehicles.md) eye point with 67° of vertical coverage.
-Widen the view on narrow screens to keep the side mirrors in sight.
-Show approaching traffic in both side mirrors and keep the top center of the windshield clear.
-If a side impact breaks a mirror, stop its view until the car is repaired.
+Mount the rearview mirror high on the windshield, or on a low stand in the open Tern R.
+Show each side view only in its outside mirror, including on the McLaren F1.
+Widen the view on narrow screens and let the driver turn toward either mirror with the mouse or right stick.
+If a side impact breaks an outside mirror, stop its view until the car is repaired.
 Follow suspension travel as the driver leans forward under braking and sideways in a turn.
 Press the driver back and slightly down as nitro pushes the car, then ease back to the usual position.
 On motorcycles raise the eye by 60 mm and allow room for the grips as the bike leans.

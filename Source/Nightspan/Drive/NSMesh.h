@@ -529,7 +529,7 @@ void soot(Mesh& wheel); // Of a car that burnt out.
 void missionS(Geo g,const Spec& s,Mesh* hood=nullptr);
 void svj(Geo g,const Spec& s,Mesh* hood=nullptr);
 void cabin(Geo g,const Spec& s,bool open=false);
-Mesh sideMirror(Model model,int finish,int side,bool intact=true); // Broken wings leave the inboard monitor in place.
+Mesh sideMirror(Model model,int finish,int side,bool intact=true);
 void occupied(Geo g,const Spec& s,int finish); // The same car as one sees it through the windows, with somebody at the wheel.
 void liveCabin(Geo g,const Vehicle& v,bool cockpit);
 void steeringGlove(Geo g); // Right hand around a vertical grip at the origin.

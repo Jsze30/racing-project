@@ -43,7 +43,8 @@ Press **C**, **RB** or **R1** to cycle to the cockpit.
 Move the mouse or right stick to look over either shoulder in a car or on a bike.
 The view starts to center itself after 2.5 seconds at rest or 0.6 seconds at speed.
 Use the hood and fenders to judge the width of the car.
-Check both side mirrors for cars pulling alongside.
+Check the rearview mirror for traffic behind you and the two outside mirrors for cars pulling alongside.
+Move the mouse or right stick toward the passenger side to see the far mirror.
 To look directly behind you, hold **R** or press and hold the **left stick**.
 If a hit breaks a side mirror in free drive, press **Q**, **Y** or **Triangle** to repair it.
 Braking tips you forward and [nitro](#nitro) presses you back into the seat until the boost fades.

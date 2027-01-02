@@ -133,12 +133,12 @@ public:
     }
 };
 
-// The driver can look around independently of the side cameras.
+// The driver can look around independently of the three body-mounted cameras.
 class RearCamera {
     USceneCaptureComponent2D* camera = nullptr;
     double next = -1;
 
-    void install(UProceduralMeshComponent* screen,bool high) {
+    void install(UProceduralMeshComponent* screen,UProceduralMeshComponent* body,bool high,int side) {
         if (!camera) {
             camera = NewObject<USceneCaptureComponent2D>(screen->GetOwner(),NAME_None,RF_Transient);
             camera->SetMobility(EComponentMobility::Movable);
@@ -146,23 +146,24 @@ class RearCamera {
             camera->bCaptureEveryFrame = false;
             camera->bCaptureOnMovement = false;
             camera->CaptureSource = SCS_SceneColorHDRNoAlpha;
-            camera->FOVAngle = SideMirrorFov;
+            camera->FOVAngle = side ? SideMirrorFov : MirrorFov;
             camera->SetShowFlagSettings({
                 {TEXT("PostProcessing"),false}, {TEXT("DynamicShadows"),false},
                 {TEXT("ScreenSpaceReflections"),false}, {TEXT("VolumetricFog"),false}, {TEXT("MotionBlur"),false}
             });
+            if (!side) camera->HideComponent(body);
             camera->TextureTarget = NewObject<UTextureRenderTarget2D>(camera,NAME_None,RF_Transient);
             camera->RegisterComponent();
         }
         auto* target = camera->TextureTarget.Get();
-        const int32 width = high ? 256 : 160;
-        const int32 height = width*9/16;
+        const int32 width = side ? (high ? 256 : 160) : (high ? 640 : 320);
+        const int32 height = side ? width*9/16 : width/int32(MirrorAspect);
         if (target->SizeX != width) {
             target->ClearColor = FLinearColor::Black;
             target->InitCustomFormat(width,height,PF_FloatRGBA,true);
             target->UpdateResourceImmediate(true);
         }
-        camera->MaxViewDistanceOverride = high ? 15000.f : 9000.f;
+        camera->MaxViewDistanceOverride = side ? (high ? 15000.f : 9000.f) : (high ? 22000.f : 13000.f);
         constexpr int32 slot = int32(Surface::Display);
         auto* display = Cast<UMaterialInstanceDynamic>(screen->GetMaterial(slot));
         if (!display) display = screen->CreateDynamicMaterialInstance(slot);
@@ -182,15 +183,16 @@ public:
     void refresh() { if (next>=0) next=0; }
     bool due(double time) const { return time + 1.e-5 >= next; }
 
-    void capture(UProceduralMeshComponent* screen,const Vehicle& car,Quality quality,double time,int side) {
+    void capture(UProceduralMeshComponent* screen,UProceduralMeshComponent* body,
+                 const Vehicle& car,Quality quality,double time,int side) {
         const bool high = quality == Quality::High;
-        if (next < 0) install(screen,high);
-        const Lens mirror = sideMirrorLens(car,side);
+        if (next < 0) install(screen,body,high,side);
+        const Lens mirror = side ? sideMirrorLens(car,side) : mirrorLens(car);
         const V3 eye = mirror.p;
         const FRotator rotation(degrees(mirror.pitch),degrees(mirror.yaw),degrees(mirror.roll));
         camera->SetWorldLocationAndRotation(FVector(eye.x,eye.y,eye.z)*100.,rotation);
         camera->CaptureSceneDeferred();
-        next = time + 1. / (high ? 15 : 10);
+        next = time + 1. / (side ? (high ? 15 : 10) : (high ? 30 : 15));
     }
 };
 
@@ -203,6 +205,7 @@ class StreamedScene final : public Scene {
     std::vector<Backdrop> skyline;
     std::size_t skylineReserve = 0;
     StreetReflection reflection;
+    RearCamera rear;
     std::array<RearCamera,2> sideCameras;
     std::array<UProceduralMeshComponent*,2> mirrors{};
     std::array<std::optional<bool>,2> mirrorIntact{};
@@ -1635,6 +1638,7 @@ class StreamedScene final : public Scene {
     }
 
     void invalidateMirrors() {
+        rear.invalidate(cabin);
         for (int i=0;i<2;++i) sideCameras[i].invalidate(mirrors[i]);
     }
 
@@ -1659,16 +1663,17 @@ class StreamedScene final : public Scene {
                 sideCameras[i].invalidate(screen);
                 mirrorIntact[i]=intact;
             }
-            // A broken wing may still have a monitor frame in the dashboard.
-            screen->SetVisibility(screen->GetNumSections()>0);
-            if (screen->IsVisible()) upload->place(screen,car.body());
+            screen->SetVisibility(intact);
+            if (intact) upload->place(screen,car.body());
             flank |= intact;
         }
         return flank;
     }
 
     void updateMirrors(const Game& game,const Vehicle& car,const Lens& lens) {
-        if (!warmed || spec(model).bike || !cabin->IsVisible()) {
+        const bool cockpit = cabin->IsVisible();
+        const bool rehearse = !ready() && game.shown()==Mode::Road;
+        if (!warmed || spec(model).bike || (!cockpit && !rehearse)) {
             invalidateMirrors();
             return;
         }
@@ -1677,16 +1682,22 @@ class StreamedScene final : public Scene {
         const float wide = driverCamera ? std::tan(radians(.5f*driverCamera->FieldOfView)) : std::tan(radians(.5f*lens.fov))*game.aspect;
         const float aspect = driverCamera ? driverCamera->AspectRatio : game.aspect;
         const Sight view{{pose(lens.p,lens.yaw,lens.pitch,lens.roll),wide,wide/aspect,10.f}};
-        const auto visibleGlass = [&](UProceduralMeshComponent* screen) {
-            if (!screen || !screen->IsVisible()) return false;
+        const auto visibleGlass = [&](UProceduralMeshComponent* screen,bool warmup=false) {
+            if (!screen || (!warmup && !screen->IsVisible())) return false;
             const auto* glass=screen->GetProcMeshSection(slot);
             if (!glass || glass->ProcIndexBuffer.IsEmpty()) return false;
             const FBox& box = glass->SectionLocalBox;
             const FVector local = box.GetCenter()*.01;
             const V3 at = car.body().point({float(local.X),float(local.Y),float(local.Z)});
             const float margin = float(box.GetExtent().Size())*.01f+.12f;
-            return view.sees(at,margin);
+            return warmup || view.sees(at,margin);
         };
+        if (!visibleGlass(cabin,rehearse)) rear.invalidate(cabin);
+        else if (rear.due(game.seconds)) rear.capture(cabin,body,car,quality,game.seconds,0);
+        if (!cockpit) {
+            for (int i=0;i<2;++i) sideCameras[i].invalidate(mirrors[i]);
+            return;
+        }
 
         // Pad the glass bounds so a quick glance starts the feed just before it enters the frame.
         int draw = -1;
@@ -1697,7 +1708,7 @@ class StreamedScene final : public Scene {
         }
         // At most one side per frame, even on a cut with both mirrors in view.
         if (draw >= 0) {
-            sideCameras[draw].capture(mirrors[draw],car,quality,game.seconds,2*draw-1);
+            sideCameras[draw].capture(mirrors[draw],body,car,quality,game.seconds,2*draw-1);
             nextSide = 1-draw;
         }
     }
@@ -1737,6 +1748,7 @@ class StreamedScene final : public Scene {
             openBay = {};
             blown.fill(255);
             upload->set(cabin, fleet.cockpit);
+            rear.invalidate(cabin);
             openCabin = false;
             mirrorIntact = {};
             if (!spec(model).bike) {
@@ -1790,6 +1802,7 @@ class StreamedScene final : public Scene {
             shedPieces(shed,wreck.Get().off,car.damage);
             if (car.damage.open() && !wreck.Get().cockpit.empty()) {
                 upload->set(cabin,wreck.Get().cockpit);
+                rear.invalidate(cabin);
                 openCabin=true;
             }
             wreck={};
@@ -1800,9 +1813,11 @@ class StreamedScene final : public Scene {
             shape.color = paintColor(model,finish);
             night::cabin({fixed},shape);
             upload->set(cabin,fixed);
+            rear.invalidate(cabin);
             openCabin=false;
         }
-        if (interior && (bent || newShape) && game.seconds == lastSeconds) invalidateMirrors();
+        if (interior && (bent || newShape) && game.seconds == lastSeconds)
+            for (int i=0;i<2;++i) sideCameras[i].invalidate(mirrors[i]);
         if (damageRevision && !wreck.IsValid() && (newShape || bentRevision != damageRevision)) {
             bentRevision=damageRevision;
             wreck=build([clean=undamaged,bay=openBay,id=model,paint=finish,damage=car.damage] {
@@ -2063,6 +2078,7 @@ public:
         } else if (sceneryChanged && game.seconds==lastSeconds) {
             // The city can finish streaming with the clock paused. In motion
             // the regular capture cadence already picks up each new tile.
+            rear.refresh();
             for (auto& camera : sideCameras) camera.refresh();
         }
         sceneryChanged=false;
