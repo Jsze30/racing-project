@@ -2228,9 +2228,7 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
         const float balance=lerp(.62f*smooth(3.1f,7.5f,v),1.f,smooth(4.4f,9.f,v));
         const float lean=balance*std::atan(car.ay*std::tan(s.bikeLean)/full);
         const float roll=clamp(lean,bank-s.bikeLean,bank+s.bikeLean);
-        const float quick=std::sqrt(rules.gain(Handling::SteeringRow)/Handling::ranges[Handling::SteeringRow].normal);
-        const float rate=s.bikeRollRate*quick*lerp(1.f,.82f,smooth(20.f,65.f,v));
-        car.rollRate=clamp(12.f*quick*(roll-car.roll),-rate,rate);
+        car.rollRate=bikeTargetRollRate(s,v,rules.gain(Handling::SteeringRow),roll-car.roll);
         // Translate load transfer into spring travel at each end. The links
         // carry part of the moment, especially on the Gold Wing's wishbones.
         const float antiDive=s.model==Model::GoldWing ? .60f : s.model==Model::SuperAdventure ? .23f : .06f;

@@ -1221,6 +1221,7 @@ class StreamedScene final : public Scene {
                 while (plane.parts.size()<meshes.size()) plane.parts.push_back(upload->createBackdrop(true));
                 for (std::size_t part=0;part<meshes.size();++part) {
                     upload->set(plane.parts[part],meshes[part]);
+                    plane.parts[part]->SetRenderCustomDepth(local);
                     plane.parts[part]->SetCastShadow(plane.next<2 && (!local || part+1<meshes.size()));
                 }
                 for (std::size_t part=meshes.size();part<plane.parts.size();++part) plane.parts[part]->SetVisibility(false);
@@ -1236,15 +1237,19 @@ class StreamedScene final : public Scene {
             // Ducts, control surfaces and propellers, which the pilot sees move as well.
             const auto placeMovable=[&](std::size_t part,bool inside) {
                 for (const auto& fan : plane.fans) {
+                    const Frame hub=frame.compose(ductFrame(fan,flight->tilt));
                     plane.parts[part]->SetVisibility(true);
-                    upload->place(plane.parts[part++],frame.compose(ductFrame(fan,flight->tilt)));
+                    upload->place(plane.parts[part++],hub);
+                    if (local || company) {
+                        // In flight the player's blades need the same exposure mask as the duct.
+                        const bool maskBlades=local && game.pilot.active && !game.pilot.grounded && !game.paused();
+                        rotor({maskBlades ? parts : motion.mesh,hub},fan.radius,std::copysign(1.f,fan.hub.y)*flight->spin);
+                    }
                 }
                 for (const auto& hinged : plane.hinged) {
                     plane.parts[part]->SetVisibility(!inside || hinged.travel.gear==0); // The visor of the Concorde would fill the windscreen.
                     upload->place(plane.parts[part++],frame.compose(partFrame(hinged,*flight)));
                 }
-                if (local || company) for (const auto& fan : plane.fans)
-                    rotor({motion.mesh,frame.compose(ductFrame(fan,flight->tilt))},fan.radius,std::copysign(1.f,fan.hub.y)*flight->spin);
                 const bool rotating=flight && skyport::rotorcraft(flight->craft) && !inside && flight->power>.08f && range<230.f;
                 const V3 light=rotating ? airLight(*city,frame.origin,daylight) : V3{};
                 for (const auto& prop : plane.props) {
@@ -1265,7 +1270,10 @@ class StreamedScene final : public Scene {
                     if (inside) {
                         upload->place(plane.parts[cockpit],frame);
                         // Work in the cockpit's own frame, even miles offshore.
-                        if (!instruments) instruments=upload->create(false);
+                        if (!instruments) {
+                            instruments=upload->create(false);
+                            instruments->SetRenderCustomDepth(true);
+                        }
                         readouts.vertices.clear();
                         readouts.indices.clear();
                         planeInstruments(readouts,*flight,game.pilot);
@@ -1335,6 +1343,7 @@ class StreamedScene final : public Scene {
             while (craft.parts.size()<meshes.size()) craft.parts.push_back(upload->createBackdrop(true));
             for (std::size_t i=0;i<meshes.size();++i) {
                 upload->set(craft.parts[i],meshes[i]);
+                craft.parts[i]->SetRenderCustomDepth(local);
                 craft.parts[i]->SetCastShadow(craft.next<2);
             }
             craft.moves=std::move(fresh.parts);
@@ -1975,6 +1984,11 @@ class StreamedScene final : public Scene {
         // Use the same reflection as the body on active aero and suspension.
         // Traffic and street furniture never inherit the player's environment.
         if (car.damage.revision && exterior) deform(parts,car,true);
+        // Duct blades keep the shadow and reflection settings of the moving scenery.
+        if (!parts.empty()) {
+            hardware->SetCastShadow(!showPlane);
+            hardware->SetHiddenInSceneCapture(!showPlane);
+        }
         upload->set(hardware,parts,car.p,body->GetMaterial(int32(Surface::Paint)));
         // Almost everything in here stands still, so its origin does too.
         upload->set(moving,motion.mesh);

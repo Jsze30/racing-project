@@ -135,6 +135,18 @@ struct Handling {
     }
     bool operator==(const Handling&) const = default;
 };
+
+// Keep the rider and the visible race bikes on the same roll response.
+constexpr float BikeLeanPace=1.5f;
+constexpr float riderPace(float speed) {
+    return lerp(1.f,BikeLeanPace,smooth(3.1f,7.5f,speed));
+}
+inline float bikeTargetRollRate(const Spec& s,float speed,float steering,float error) {
+    const float quick=riderPace(speed)*std::sqrt(steering/Handling::ranges[Handling::SteeringRow].normal);
+    const float limit=s.bikeRollRate*quick*lerp(1.f,.82f,smooth(20.f,65.f,speed));
+    return clamp(12.f*quick*error,-limit,limit);
+}
+
 struct Controls {
     float steer=0,throttle=0,brake=0;
     bool handbrake=false,nitro=false,analog=false,lookBack=false,reset=false;

@@ -17,6 +17,8 @@
 #include "Engine/TextureCube.h"
 #include "Engine/VolumeTexture.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -505,6 +507,7 @@ class NightLighting final : public Lighting {
     int32 frostSlot = INDEX_NONE;
     UMaterialInstanceDynamic* roadMotion = nullptr;
     int32 motionSlot = INDEX_NONE;
+    Frame lastSight{};
     USkyLightComponent* ambient = nullptr;
     UExponentialHeightFogComponent* fog = nullptr;
     UDirectionalLightComponent* key;
@@ -536,6 +539,59 @@ class NightLighting final : public Lighting {
     }
     float sunlit = 1; // Road in view that lies in the sun, as the eye has got used to it.
     CityLight city;
+
+    FLinearColor shutter(const Game& game, const Lens& lens, float dt) {
+        const Frame before = lastSight;
+        lastSight = pose(lens.p,lens.yaw,lens.pitch,lens.roll);
+        if (game.paused() || game.tripod || game.gridView() || pictures < 2 || dt <= 0 || dt >= .125f)
+            return FLinearColor::Transparent;
+        const auto* pawn = Cast<APawn>(volume->GetOwner());
+        const auto* driver = pawn ? pawn->GetController<APlayerController>() : nullptr;
+        if (driver && driver->PlayerCameraManager && driver->PlayerCameraManager->bGameCameraCutThisFrame)
+            return FLinearColor::Transparent;
+
+        // locateCraft also puts the current boat or aircraft velocity on the player.
+        const Vehicle& car = game.player;
+        const float speed = len(car.velocity.xy());
+        const float rush = smooth(4.f,15.f,speed);
+        const bool chase = game.lastView == View::Chase || game.filtered.lookBack;
+        if (rush <= 0) return FLinearColor::Transparent;
+        float boost = car.burn, strength = 1.f;
+        if (game.showPlane()) {
+            const auto& pilot = game.pilot;
+            if (pilot.impact > 0 || pilot.plane.damage >= 1) return FLinearColor::Transparent;
+            // Expose the passing ground only on a low run. A jet can travel
+            // several times as far as a car during the same exposure.
+            const float above = lens.p.z - flightSurface(*game.city,lens.p.xy());
+            strength = smooth(110.f,12.f,above) * std::min(1.f,50.f/speed);
+            boost = pilot.boost;
+        } else if (game.showBoat()) {
+            const Boat& boat = game.skipper.boat;
+            if (boat.capsized || boat.aground) return FLinearColor::Transparent;
+            strength = smooth(.35f,.05f,boat.air) * smooth(8.f,2.f,std::max(boat.slam,boat.impact));
+            boost = boat.boost;
+        } else {
+            if (car.tumbling || car.overboard || car.wreck.out() || car.rider.off() || game.jumping())
+                return FLinearColor::Transparent;
+            if (car.crashSpeed > 5.f) strength = smooth(.08f,.35f,car.crashAge);
+        }
+
+        // Velocity is displacement per picture. Express the shutter in
+        // sixtieths of a second and the full trail as a fraction of image height.
+        const float fast = smooth(12.f,42.f,speed);
+        const float cabin = !chase && game.lastView == View::Cockpit ? .78f : 1.f;
+        // Only road chase had extra exposure on boost. Keep that spring and
+        // let the other chase views respond solely to the speed gained.
+        const float chaseBoost = game.mode() == Mode::Road ? .12f*game.rig.rush : 0.f;
+        const float duration = (.90f + .80f*fast + (chase ? chaseBoost : .46f*boost)) * cabin;
+        const float limit = (.022f + .016f*fast + (chase ? .007f*smooth(38.f,85.f,speed) : .006f*boost)) * cabin;
+
+        // Forward travel leaves the vanishing point sharp. Rotation moves it
+        // too, so limit the angle exposed and close entirely on fast pans.
+        const float turn = len(rotationBetween(before,lastSight))/dt;
+        const float exposure = std::min(duration,.30f/std::max(.1f,turn)) * smooth(1.3f,.55f,turn);
+        return {exposure*rush*strength/(60.f*dt),limit,0,0};
+    }
 
     void preset(Quality next) {
         quality = next;
@@ -745,21 +801,13 @@ public:
     void update(const Game& game, std::span<const Lamp> vehicles,
                 std::span<const Lamp> street, std::vector<std::shared_ptr<const LitTile>> tiles, float dt) override {
         if (game.quality != quality) preset(game.quality);
-        if (roadMotion) {
-            const float speed=len(game.player.velocity.xy());
-            const float rush=smooth(4.f,15.f,speed);
-            const bool drive=game.screen==Screen::Drive && !game.frozen() && game.shown()==Mode::Road && !game.gridView();
-            const bool expose=drive && rush>0 && dt>0 && dt<.125f;
-            volume->Settings.WeightedBlendables.Array[motionSlot].Weight=expose || pictures<2 ? 1.f : 0.f;
-            if (expose || pictures<2) {
-                // Match exposure time at 30 and 60 fps. Motion vectors measure
-                // displacement per picture, not speed in meters per second.
-                const float duration=(game.cockpitView() ? .36f : .50f)+(game.cockpitView() ? .3f : .7f)*smooth(20.f,45.f,speed)+.12f*game.rig.rush;
-                const float amount=expose ? duration*rush/std::max(.5f,60.f*dt) : 0.f;
-                roadMotion->SetVectorParameterValue(TEXT("Shutter"),FLinearColor(amount,.013f+.017f*smooth(20.f,40.f,speed)+.015f*smooth(38.f,85.f,speed),0,0));
-            }
-        }
         const Lens lens = game.camera();
+        if (roadMotion) {
+            const FLinearColor settings = shutter(game,lens,dt);
+            const bool expose = settings.R > 0 || pictures < 2;
+            volume->Settings.WeightedBlendables.Array[motionSlot].Weight = expose ? 1.f : 0.f;
+            if (expose) roadMotion->SetVectorParameterValue(TEXT("Shutter"),settings);
+        }
         const Vehicle car = game.visible();
         const float room = indoors(car.p);
         // The loading screen hides the first two pictures. Light what is seldom seen there,

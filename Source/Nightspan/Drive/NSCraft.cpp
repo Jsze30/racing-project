@@ -140,6 +140,9 @@ void Game::craftIdle() {
     pilot.last=pilot.plane;
     skipper.last=skipper.boat;
     lastLens=rig.lens;
+    // The fixed-wing cockpit interpolates the pilot's look separately from the lens.
+    if (pilot.active && lastView==View::Cockpit && rig.lens.hideCar && !skyport::rotorcraft(pilot.plane.craft))
+        rig.lag={rig.orbit,rig.tilt,0};
     overlook(player.p,FixedDt);
     craftGuide();
 }

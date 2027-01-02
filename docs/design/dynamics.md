@@ -202,8 +202,11 @@ Use half each tire's width for its rounded shoulder radius and move the contact 
 At walking speed turn the fork directly while the rider keeps the bike upright.
 At speed, a right input makes the rider briefly turn the fork left to lean the bike right, then steer right to hold the turn.
 Limit lean by tire grip and each bike's ground clearance.
-The Kite 900 can lean to 55° and roll at 115°/s, while the Gold Wing Tour DCT reaches 39° and 68°/s.
-Slow the change of lean at high speed.
+The Kite 900 can lean to 55° and the Gold Wing Tour DCT to 39°.
+Keep short steering taps precise and respond faster when the rider holds or releases a key.
+From 3.1 to 7.5 m/s, increase the rider's lean response to 1.5 times its base rate.
+Use each bike's roll rate limit for both the player and visible rivals.
+From 20 to 65 m/s, gradually reduce that limit by 18%.
 Use the same cornering limit for steering and for rivals planning their turns.
 As the bike leans, reserve grip on both tires for turning before applying drive, regeneration or the linked brakes.
 If the rear slips, ease the drive further until the wheel tracks again.

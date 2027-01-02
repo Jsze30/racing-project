@@ -162,13 +162,12 @@ On a foiler, keep the foils in the water as the hull rises.
 
 Advance the shared [camera](../research/experience.md) at 120 Hz and interpolate its pose with the chassis without additional engine lag.
 In chase, measure from the axle midpoint projected onto the road at static ride height, following chassis translation in the air.
-Let the car run up to 0.5 m ahead of the chase lens under power, about 1 m farther on nitro, and come up to 0.35 m closer on the brakes.
-Place the car lens 5.6 m behind and 2.05 m above that point, pitched down 8° relative to road grade.
-For motorcycles use 4.0 m behind, 2.20 m above and 13° down to see over the helmet.
-Start the chase view at 55° vertically at 16:9.
-Keep speed effects calm below 50 mph, make them clear by 80 mph and let them grow to top speed so 120 and 180 mph look different.
-Widen the view, lower the lens, add motion blur and drifting dust beside the road, and raise the wind and tire noise.
-Let nitro and each full-power gear change throw the car ahead of the lens for a moment.
+Start the chase view high enough to see over the roof or helmet.
+Widen the chase, cockpit and nose views from city speeds through highway speeds, and widen them further on nitro.
+Move the chase camera lower and closer as the view widens, leaving more room for jumps.
+Let the car pull ahead of the camera under acceleration and come closer on the brakes.
+Give each full-power upshift a brief extra pull.
+Build up roadside blur, dust, wind and tire noise with speed.
 Tremble the road in chase and nose view without moving the vehicle in the picture or tilting the horizon.
 Keep the vehicle and wheels sharp.
 Preserve vertical coverage on wider screens and widen vertically on narrow screens until both rear corners fit with 8% side clearance.
@@ -177,7 +176,7 @@ Blend body yaw toward travel yaw from 3 to 18 m/s forward speed, limiting the sh
 Apply critically damped springs `a = ω²(target - value) - 2ωv` to height and unwrapped yaw with ω of 22 and 16 rad/s respectively.
 In a drift look along the path and up to 19° into the bend, through a full spin too, and swing behind the car at no more than about 180°/s when it drives off another way.
 Keep the rear axle in the middle of the picture, and move on to the middle of the car as it turns from 45° to 135° away from the view.
-Follow 15% of bike lean up to 6° in chase and 18% up to 8° in cockpit.
+Keep the horizon level in chase through a motorcycle turn and follow 18% of the lean up to 8° in the cockpit.
 Near a lamp post, ease the chase camera to one side and keep that side through an orbit.
 Sweep a 0.15 m sphere from the vehicle center at seat height to the desired lens, ignoring the player, whatever covers that center and what just broke off, and stop 0.03 m before contact.
 Ease extension over 0.35 s and hide obstructing player meshes if the camera is forced inside the body.
@@ -193,12 +192,20 @@ On motorcycles raise the eye by 60 mm and allow room for the grips as the bike l
 Keep cockpit and nose view calm while turning.
 Follow yaw through a critically damped spring at 14 rad/s that never lags more than 3.5°, and look about two thirds of the way toward the path in a slide.
 Pitch with the road and take only a quarter of the suspension pitch, and in the cockpit a quarter of the body roll, until the vehicle tips over.
-Mount nose view 0.1 m ahead of the foremost bodywork at eye height clamped to 0.95–1.10 m, looking down 2.5° with a level roll and 56° vertical coverage.
+Mount the nose camera 0.1 m ahead of the bumper and aim it down 2.5°.
+Start near eye height and lower it toward 0.66 m as speed builds.
 Turn the view by 0.12° per count of the mouse, or by the right stick at up to 225°/s sideways and 135°/s up and down, half of it cubic and with less up and down the more sideways the stick is.
 Go all the way round in chase, up to 100° to each side in other views and up to 35° up and down.
 Turn back 0.6 s after the stick is let go, over 0.8 s in chase and 0.3 s in other views, and 1.5 s after the mouse in chase, canceling on fresh input.
-While looking back, cut to a rearward, unmirrored lens just beyond the tail at lamp height with 65° vertical coverage.
-Keep the selected view updating underneath, restore it on release and clear temporal history on each cut.
+On the road, hold rear view to look back from ahead of the vehicle and release to return to the selected view.
+
+In a plane, look straight ahead from the pilot's seat and follow the full pitch and bank of the airframe.
+Keep the viewing angle fixed relative to the cockpit unless the pilot looks around.
+Steady the nose camera toward the flight path.
+Widen the view as speed builds near the runway and let the afterburner widen the cockpit and nose views even at altitude.
+On a boat, widen the view with speed over the water even in a slide and bring the chase camera down toward the wake.
+Switch views immediately during a plane or boat countdown.
+
 Open a race or Chase with a 1.8 s shot back along the start line, then swing from the front of the vehicle to chase over 2 s before the countdown.
 At the finish, run time at 30% for 0.35 s and ease back to normal by 1.25 s while the vehicle rolls to a stop.
 Swing to the front three quarters on the side with more open pavement and bring in the results 2.8 s after the line.

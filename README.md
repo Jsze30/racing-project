@@ -1024,10 +1024,10 @@ Press F6 to switch and save the preset.
 High caps the frame rate at 60 FPS and Core at 30 FPS.
 Both drop to 10 FPS while another app is in front.
 Core lowers 3D resolution, shadow detail and reflections.
-Below 50 mph the picture stays calm.
-From there the view opens wider, the roadside blurs, dust shoots past on both sides, the wind gets louder and the road trembles, all of it growing up to top speed.
-Your vehicle and the instruments stay sharp and still.
-Each gear under full power throws the car ahead of the camera.
+The view starts widening as you pull away and opens wider still on nitro.
+As you pick up speed, the roadside blurs, dust flies past and the wind grows louder.
+In chase view the camera moves lower and closer, and the road trembles while the vehicle stays sharp.
+Each full-power upshift sends the car ahead of the camera for a moment.
 Both presets keep the instruments at display resolution and use the same city, traffic and handling.
 
 Run `./Tools/DriveLab/run.sh` with a C++20 compiler for the handling checks and two 39-mile simulation drives.

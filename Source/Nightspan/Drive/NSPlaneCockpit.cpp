@@ -178,6 +178,7 @@ void outlet(Geo g,float radius,Mat trim) {
 }
 
 constexpr float LensFace=-.002f;
+constexpr float LensRoughness=.86f; // The same matte finish covers the screen and its moving horizon.
 constexpr bool splitDisplay(float width) {return width>.24f;}
 
 void display(Geo g,float width,float height,V2 lensHalf,Mat trim,Mat light,bool keys) {
@@ -185,7 +186,7 @@ void display(Geo g,float width,float height,V2 lensHalf,Mat trim,Mat light,bool 
     bezel(g,width,height,.018f,.013f,frameMetal,seal);
     const float x=lensHalf.x,y=lensHalf.y;
     bezel(g.local({-.001f,0,0}),2*x+.005f,2*y+.005f,.001f,.006f,trim,well);
-    const Mat lens{mixColor(0x060b14,light.color,.075f),.21f,.22f,.15f};
+    const Mat lens{mixColor(0x060b14,light.color,.075f),LensRoughness,0,.15f};
     bezel(g.local({LensFace,0,0}),2*x,2*y,.001f,.005f,lens,seal);
     inlay(g,{-.0024f,0,y-.004f},2*x-.012f,.003f,well);
     inlay(g,{-.0024f,0,-y+.003f},2*x-.012f,.001f,frameMetal);
@@ -248,8 +249,8 @@ void attitude(Geo g,float r,const Airfield::Flight& plane,Mat ink) {
             a=b;
         }
     };
-    band(0,cut,lit(0x226597,.95f));
-    band(cut,Pi,lit(0x754327,.88f));
+    band(0,cut,Mat{0x226597,LensRoughness,0,.95f});
+    band(cut,Pi,Mat{0x754327,LensRoughness,0,.88f});
     constexpr Mat white=lit(0xe1f2f6,1.55f),gold=lit(0xffbf45,1.85f);
     for (int angle=-90;angle<=90;angle+=5) {
         const float z=(angle-pitch)/25;

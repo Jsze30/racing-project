@@ -1076,6 +1076,7 @@ void Game::flightStep(Controls input,float dt) {
             p.spin=wrapAngle(p.spin+propSpeed(p.craft,propPower(p))*dt);
             overlook(p.p,dt);
             craftGuide();
+            rig.cut=change;
             rig.followPlane(p,*city,input,Screen::Drive,lastView,dt,aspect,&pilot);
             if (change) lastLens=rig.lens;
             return;

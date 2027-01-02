@@ -164,7 +164,10 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float highway = smooth(22.f, 62.f, speed);
         const float build = lerp(lerp(.16f, .30f, smooth(30.f, 70.f, speed)), .18f, highway);
         const float creep = lerp(1.8f, .50f, highway);
-        float remaining = FixedDt * game.tuning().gain(Handling::SteeringRow);
+        // Keep the first nudge precise, then let held keys and releases
+        // keep up with the rider when the bike changes sides.
+        const float pace = car.bike ? BikeLeanPace : 1.f;
+        float remaining = FixedDt * game.tuning().gain(Handling::SteeringRow) * pace;
         if (steer != 0) {
             // Both thresholds move as the car slows. Spend the rest of this tick
             // in the next range so a held key cannot get stuck following one.
@@ -176,7 +179,7 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
                 remaining -= used;
             };
             const float nudge = easy < 1.f ? .5f * middle * easy : easy;
-            wind(nudge, quick);
+            wind(nudge, quick * pace);
             if (easy > nudge) wind(easy, build / (easy - nudge));
             wind(1.1f * full, lerp(3.2f, .62f, highway));
         }
@@ -3295,6 +3298,15 @@ Lens Game::camera() const {
     if (gridView()) return gridShot(*this);
     Lens lens = rig.lens;
     const float f = sat(float(accumulator / FixedDt));
+    lens.fov = lerp(lastLens.fov, lens.fov, f);
+    if (pilot.active && lastView==View::Cockpit && lens.hideCar && !skyport::rotorcraft(pilot.plane.craft)) {
+        // The seat follows an arc with the rendered airframe. Interpolate only free look in that frame.
+        const auto plane=visiblePlane();
+        const V2 look=lerp(rig.lag.xy(),V2{rig.orbit,rig.tilt},f);
+        const Frame eye=plane.frame().compose(pose(pilotEye(plane.craft),look.x,look.y));
+        const V3 angles=frameAngles(eye);
+        return {eye.origin,angles.x,angles.y,angles.z,lens.fov,true};
+    }
     lens.p = lerp(lastLens.p, lens.p, f);
     if (mode()!=Mode::Road || player.onLoop() || previous.onLoop()) {
         const V3 angles=interpolateRotation(pose({},lastLens.yaw,lastLens.pitch,lastLens.roll),
@@ -3307,7 +3319,6 @@ Lens Game::camera() const {
         lens.pitch = lerp(lastLens.pitch, lens.pitch, f);
         lens.roll = lerp(lastLens.roll, lens.roll, f);
     }
-    lens.fov = lerp(lastLens.fov, lens.fov, f);
     // Keep the wing mirrors in frame on a narrow window as well.
     if (cockpitView() && !spec(player.model).bike)
         lens.fov=std::max(lens.fov,degrees(2.f*std::atan(std::tan(radians(44.f))/std::max(1.25f,aspect))));

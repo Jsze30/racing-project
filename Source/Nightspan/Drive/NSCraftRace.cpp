@@ -263,6 +263,11 @@ bool Game::craftCountdown(float dt) {
                 idle(r.pilot);
             }
         }
+        // A view change takes effect while the grid is still holding the craft.
+        if (!done && rig.cut) {
+            if (pilot.active) rig.followPlane(pilot.plane,*city,{},Screen::Drive,lastView,0,aspect,&pilot);
+            else rig.followBoat(skipper.boat,*city,sea,{},Screen::Drive,lastView,0);
+        }
         craftIdle();
         idle(pilot);
         return true;

@@ -48,7 +48,11 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
         rate+=((goal-x)*w*w-2*w*rate)*dt;
         x+=rate*dt;
     };
-    // The picture opens and the lens drops back as she runs, more so with nitro.
+    // Follow the speed on the dial even in a slide. Open early, then ease off above 30 m/s
+    // so a racer still has room to build speed. Keep this separate from the nitro spring.
+    const float run=len(boat.velocity.xy());
+    lag.y=begin ? run : damp(lag.y,run,8.f,dt);
+    const float flow=lag.y/std::hypot(lag.y,30.f);
     spring(rush,rushRate,quick+.55f*boat.boost,boat.boost>.5f ? 7.f : 4.5f);
     // Nitro leaves it behind until she has the extra speed.
     const float kick=.45f*boat.boost*smooth(1.25f*h.top+4,h.top,speed);
@@ -79,7 +83,8 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
         lens.yaw=followYaw+orbit;
         lens.pitch=.4f*boat.pitch-tilt-radians(helmed ? 4.f : 3.f);
         lens.roll=.25f*boat.roll*std::cos(orbit);
-        lens.fov=62+9*rush;
+        // A runabout opens up sooner than a racer. Follow the bottle's own ramp for the kick.
+        lens.fov=62+12*flow+4*sat(lag.y/h.top)+7*boat.boost;
         lens.hideCar=!helmed;
         return;
     }
@@ -94,10 +99,10 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
     height=clamp(height,boat.p.z-slack,boat.p.z+slack);
     const bool back=controls.lookBack;
     const float yaw=followYaw+(back ? Pi : orbit);
-    // Low behind the stern while she climbs out of the hole, so the bow stands against the sky.
-    const float elevation=radians(lerp(15.f,11.5f,sat(rush))-9*std::max(0.f,pull))+(back ? 0.f : tilt);
+    // Come down towards the wake and close in as the lens widens to keep the hull in frame.
+    const float elevation=radians(lerp(15.f,11.5f,sat(rush))-9*std::max(0.f,pull)-2.5f*flow)+(back ? 0.f : tilt);
     const float tall=std::min(h.height,.32f*length+1);
-    const float want=(2.6f+1.22f*size)*(1+.16f*rush+pull*.25f);
+    const float want=(2.6f+1.22f*size)*(1+.16f*rush+pull*.25f-.32f*flow);
     const V3 sight=pose({},yaw,-elevation).x;
     V3 pivot=middle+Up*(height+.55f*tall);
     pivot.z=clear(pivot,0);
@@ -111,7 +116,7 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
     // Room to see ahead over the bow.
     lens.pitch=std::atan2(pivot.z-lens.p.z,len((pivot-lens.p).xy()))+radians(4.5f);
     lens.roll=back ? 0.f : .14f*boat.roll*std::cos(orbit);
-    lens.fov=54+11*rush;
+    lens.fov=54+11*rush+11*flow;
     lens.hideCar=false;
 }
 

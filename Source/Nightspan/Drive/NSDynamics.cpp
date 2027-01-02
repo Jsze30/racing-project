@@ -1028,14 +1028,15 @@ static float riderAcceleration(const Vehicle& v, const Spec& s, float target, fl
     // the available balance correction before the rider starts to lean.
     const float reach = s.cg * (.65f + std::abs(std::sin(v.roll)));
     const float cap = load * reach / groundedInertia;
-    const float balance = -reaction + clamp(100.f * (target - v.roll), -cap, cap) - 16.f * v.rollRate;
     const float speed = std::abs(v.speed());
-    // Start a small correction immediately. The wheels resist a full
-    // change of direction more at speed, especially on a heavy tourer.
-    const float quick = std::sqrt(steering / Handling::ranges[Handling::SteeringRow].normal);
-    const float maxRate = s.bikeRollRate * quick * lerp(1.f, .82f, smooth(20.f, 65.f, speed));
-    const float desired = clamp(12.f * quick * (target - v.roll), -maxRate, maxRate);
-    const float response = lerp(35.f, 24.f, smooth(270.f, 470.f, s.mass));
+    // Quicken the rider as the bike starts to lean. Scale acceleration
+    // and damping together so the bike settles without an extra swing.
+    const float pace = riderPace(speed);
+    const float error = target - v.roll;
+    const float shift = clamp(100.f * pace * pace * error, -cap, cap);
+    const float balance = -reaction + shift - 16.f * pace * v.rollRate;
+    const float desired = bikeTargetRollRate(s, speed, steering, error);
+    const float response = pace * lerp(35.f, 24.f, smooth(270.f, 470.f, s.mass));
     const float riding = ridingBlend(speed);
     return reaction + support * lerp(balance, response * (desired - v.rollRate), riding);
 }
