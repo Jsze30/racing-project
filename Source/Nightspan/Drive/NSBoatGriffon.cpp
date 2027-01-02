@@ -195,7 +195,8 @@ void griffon(Watercraft& out,Mat paint,int detail) {
     // Two seats at the front, benches along the sides, and the yoke.
     helmsman(out,{2.54f,-.45f,1.80f},0,true);
     helmWheel(out,{3.06f,-.45f,2.14f},.17f,Black,0);
-    console(g,{3.02f,0,Floor1-.16f},1.80f,4,Dash,0,0);
+    // Clear the lower rim and keep the forward corners inside the raked glass.
+    console(g,{3.14f,0,Floor1-.16f},1.68f,4,Dash,0,0);
     for (float s:{-1.f,1.f}) {
         chair(g,{2.52f,s*.45f,Floor1-.26f},Cloth,0);
         block(g,{-.2f,s*.98f,Floor1+.22f},{3.2f,.42f,.44f},.05f,Cloth);

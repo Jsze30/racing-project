@@ -117,7 +117,7 @@ void pilot(Geo h,bool dark,int detail) {
     for (std::size_t i=0;i<eave.size();++i) eave[i]={foot[i].x+(i<3 ? .34f-.07f*float(i) : 0.f),foot[i].y,Cap};
     const V2 view{.36f,.90f};
     const std::array<Side,4> far{Side{{{0,1}},view},{{{0,1}},view},{{{0,1}},view},{{{0,.45f}},view}}; // One dark band from afar.
-    const std::array<Side,4> glassed{Side{{{.04f,.96f}},view},{{{.04f,.96f}},view},{{{.05f,.95f}},view},{{{.06f,.42f}},view}};
+    const std::array<Side,4> glassed{Side{{{0,.96f}},view},{{{.04f,.96f}},view},{{{.05f,.95f}},view},{{{.06f,.42f}},view}};
     house(h,std::span(foot).first(5),std::span(eave).first(5),detail>1 ? far : glassed,Cream,Panel,detail,.07f,detail ? (dark ? Pane : Dim) : glass(0x141d23,.45f));
     h.quad({3.7f,0,Eave},{3.7f,0,Cap},{3.7f,1.95f,Cap},{3.7f,1.95f,Eave},Cream); // Over the roof of the saloon.
     const std::array<V3,6> lid{V3{7.85f,0,Cap},{7.66f,1.10f,Cap},{6.85f,1.98f,Cap},{5.45f,2.28f,Cap},{3.45f,2.28f,Cap},{3.45f,0,Cap}};

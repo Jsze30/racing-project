@@ -72,7 +72,7 @@ void wally(Watercraft& out,Mat paint,int detail) {
     const std::array<V3,6> eave{V3{1.55f,0,5.22f},{1.35f,.92f,5.18f},{.35f,1.72f,5.06f},{-5.5f,2.10f,4.72f},{-6.3f,1.62f,4.68f},{-6.3f,0,4.68f}};
     Mat smoked=glass(0x0d1518,.5f);
     smoked.shelter=178;
-    const std::array<Side,5> panes{Side{{{.03f,.95f}},{.03f,.97f}},{{{.05f,.95f}},{.03f,.97f}},{{{.03f,.32f},{.345f,.655f},{.68f,.97f}},{.05f,.95f}},{{{.08f,.92f}},{.10f,.95f}},{{{.03f,.92f}},{.06f,.95f}}};
+    const std::array<Side,5> panes{Side{{{0,.95f}},{.03f,.97f}},{{{.05f,.95f}},{.03f,.97f}},{{{.03f,.32f},{.345f,.655f},{.68f,.97f}},{.05f,.95f}},{{{.08f,.92f}},{.10f,.95f}},{{{.03f,.92f}},{.06f,.95f}}};
     house(h,foot,eave,panes,Carbon,Carbon,detail,.06f,smoked);
     std::array<V3,6> lid=eave;
     for (V3& p:lid) p.z+=.07f;

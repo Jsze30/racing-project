@@ -293,10 +293,25 @@ Frame clusterMount(const Spec& s) {
         }
     }
     if (s.model==Model::GoldWing) return pose({.651f,0,1.104f},0,-.332f);
-    if (s.model==Model::Marlin || s.model==Model::Brontide)
-        return pose({s.electric?.674f:.670f,0,s.height-.054f},0,-.394f);
-    if (s.bike)
-        return pose(s.electric?V3{.674f,0,1.05f}:V3{.660f,0,1.076f},0,-.394f);
+    if (s.bike) {
+        // Fit the live face over the lens in each original instrument pod.
+        // The Kite has an open cradle underneath its curved screen.
+        const auto face=[](V3 center,float pitch,float depth,float size,float drop=0.f) {
+            Frame f=pose(center,0,pitch);
+            f.origin-=depth*f.x+drop*f.z;
+            f.x*=size;
+            f.y*=size;
+            f.z*=size;
+            return f;
+        };
+        switch (s.model) {
+        case Model::Marlin: return face({.679f,0,1.022f},-.394f,.011f,.86f);
+        case Model::Brontide: return face({.684f,0,1.001f},-.35f,.033f,.84f);
+        case Model::Aster: return face({.674f,0,1.050f},-.394f,.007f,.85f,.010f);
+        case Model::Wraith: return face({.674f,0,1.050f},-.394f,.008f,.93f,.012f);
+        default: return face({.594f,0,1.044f},-.394f,0,.90f);
+        }
+    }
     const float drop=trackWheel(s)?.276f:s.model==Model::Kestrel?.263f:.257f;
     return pose(s.eye+V3{.683f,0,-drop},0,-.365f);
 }
@@ -584,14 +599,14 @@ void bikeCluster(Geo g,const Spec& s) {
         pairedClocks(g,s);
     } else if (racePanel(s) || splitPower(s)) {
         const bool ev=s.electric;
-        bezel(g,{},.241f,.116f,.052f,ev?steel(0x124762):graphite,.008f,ev?16:8);
+        if (s.seatHeight>0) bezel(g,{},.241f,.116f,.052f,ev?steel(0x124762):graphite,.008f,ev?16:8);
         bezel(g,{-.003f,0,0},.226f,.103f,.013f,suede,.003f);
         recessedFace(g,{-.0056f,0,0},.210f,.090f,smoked,steel(cabinTrim(s)));
         if (ev) powerFace(g,s);
         else raceFace(g,s);
     } else if (s.electric) {
         const bool lab=s.model==Model::Aster;
-        bezel(g,{},.244f,.116f,.067f,steel(s.color),.009f);
+        if (s.seatHeight>0) bezel(g,{},.244f,.116f,.067f,steel(s.color),.009f);
         bezel(g,{-.002f,0,0},.225f,.098f,.014f,lab?steel(0x122943):gunmetal);
         recessedFace(g,{-.0056f,0,0},.214f,.09f,smoked,lab?Mat{cabinTrim(s),.31f,.38f,.72f}:machined);
         legend(g,{-.007f,0,-.023f},"MPH",.012f);
@@ -1163,8 +1178,12 @@ void bucketSeat(Geo g,const Spec& s,bool rear) {
                 bolster.tube(seam[j],seam[j+1],.0022f,cabinTrim(s),6,false);
             }
         }
-        if (s.model!=Model::Model3)
-            back.tube({0,.067f*side,.467f},{0,.067f*side,.558f},.008f,satin,8);
+        if (s.model!=Model::Model3) {
+            const float y=.067f*side;
+            back.tube({0,y,.467f},{0,y,.558f},.011f,satin,10);
+            back.tube({0,y,.493f},{0,y,.509f},.019f,suede,10);
+            back.tube({0,y,.514f},{0,y,.534f},.016f,gunmetal,10);
+        }
     }
     if (everyday(s.model)) {
         // A shaped map pocket, tucked into the rear shell at the bottom and sides.
@@ -1182,6 +1201,11 @@ void bucketSeat(Geo g,const Spec& s,bool rear) {
                    {.679f,.005f,.034f,.092f}},16,.38f);
             return;
         }
+    }
+    if (sportTrim(s) || trackWheel(s)) {
+        // Carry the bucket's structural spine right into the head restraint.
+        padded(back,shell,{{.427f,-.005f,.034f,.174f},{.487f,.001f,.036f,.142f},
+                          {.536f,.006f,.041f,.119f},{.615f,.009f,.039f,.109f}},16,.4f);
     }
     padded(back.local({.02f,0,0}),touring || everyday(s.model)?facing:hide,
           {{.518f,0,.044f,.094f},{.535f,0,.064f,.13f},{.643f,.006f,.056f,.119f},
@@ -1222,13 +1246,46 @@ void passengerBench(Geo g,const Spec& s,bool third) {
     }
 }
 
-void doorTrim(Geo g,const Spec& s) {
+void lowerDoor(Geo g,const Spec& s,float fore) {
+    const bool road=everyday(s.model);
+    const Mat trim=road?satin:steel(cabinTrim(s));
+    const Mat facing=road?upholstery(s):hide;
+    // Recess the speaker behind a turned lip, just clear of the kick panel.
+    Geo speaker=g.local({-.012f,.337f*fore,-.104f});
+    const float radius=road?.076f:.064f;
+    bezel(speaker,{},radius*2+.025f,radius*2+.025f,.021f,suede,.007f,24);
+    recessedFace(speaker,{-.003f,0,0},radius*2,radius*2,screen,trim,24,0);
+    for (int i=-8;i<=8;++i) {
+        const float t=i*.106f;
+        ink(speaker,{-.004f,0,t*radius},1.84f*radius*std::sqrt(1-t*t),.002f,graphite);
+    }
+    // The lower bin is open at the top. Its swept front clears the grille.
+    const float height=road?.11f:.076f;
+    const V3 a{-.061f,-.298f*fore,-.18f},b{-.061f,.159f*fore,-.18f};
+    const V3 c=b+V3{0,.049f*fore,height},d=a+V3{0,-.042f*fore,height};
+    g.box({-.029f,-.067f*fore,-.18f},{.066f,.465f,.012f},suede);
+    g.beam(a,b,.011f,.015f,hide);
+    if (fore>0) g.quad(a,d,c,b,facing);
+    else g.quad(b,c,d,a,facing);
+    g.beam(d,c,.017f,.014f,hide);
+    g.beam(d-forwardAxis*.009f,c-forwardAxis*.009f,.002f,.002f,road?graphite:cabinThread(s));
+    for (float end : {-1.f,1.f}) {
+        const V3 low=end<0?a:b,top=end<0?d:c;
+        const V3 inset{.065f,0,0};
+        if (end*fore>0) g.quad(low,top,top+inset,low+inset,hide);
+        else g.quad(low+inset,top+inset,top,low,hide);
+        g.beam(top,top+inset,.016f,.014f,hide);
+    }
+}
+
+void doorTrim(Geo g,const Spec& s,bool cockpit) {
     // The door's local +Y runs along the sill, -X faces into the cabin.
     bezel(g,{},1.2f,.414f,.086f,hide,.024f);
     bezel(g,{-.006f,.014f,.039f},1.052f,.218f,.024f,suede,.009f);
+    // The sill runs forward on the left and aft on the right.
+    const float fore=g.frame.y.x>0?1.f:-1.f;
+    if (cockpit) lowerDoor(g,s,fore);
     if (everyday(s.model)) {
-        // The sill runs forward on the left and aft on the right.
-        const float fore=g.frame.y.x>0?1.f:-1.f;
         const Mat finish=upholstery(s),strip=lit(cabinTrim(s),.8f);
         const bool touring=s.model==Model::Headland || s.model==Model::Vale;
         const Mat grip=touring?finish:hide;
@@ -1257,14 +1314,22 @@ void doorTrim(Geo g,const Spec& s) {
         }
         return;
     }
-    g.beam({-.011f,-.52f,.15f},{-.011f,.51f,.125f},.006f,.006f,steel(cabinTrim(s)));
-    g.beam({-.046f,-.25f,-.03f},{-.046f,.274f,-.053f},.096f,.044f,hide);
-    g.beam({-.031f,-.34f,.098f},{-.08f,-.174f,-.022f},.027f,.038f,gunmetal);
-    g.beam({-.052f,-.331f,.102f},{-.094f,-.176f,-.012f},.006f,.008f,satin);
-    bezel(g,{-.015f,-.212f,.096f},.151f,.047f,.015f,screen);
-    g.beam({-.025f,-.269f,.089f},{-.032f,-.165f,.101f},.012f,.015f,satin);
-    for (int i=0;i<2;++i)
-        g.box({-.064f,-.12f+i*.041f,-.006f},{.026f,.03f,.014f},gunmetal);
+    const Mat trim=steel(cabinTrim(s));
+    g.beam({-.011f,.52f*fore,.15f},{-.011f,-.51f*fore,.125f},.006f,.006f,trim);
+    padded(g,hide,{{-.068f,-.034f,.029f,.234f},{-.045f,-.046f,.05f,.272f},
+                   {-.022f,-.045f,.049f,.267f},{-.014f,-.041f,.044f,.241f}},16,.47f);
+    const V3 root{-.022f,.304f*fore,.096f},elbow{-.074f,.158f*fore,-.032f};
+    bezel(g,root,.081f,.067f,.024f,gunmetal);
+    g.beam(root,elbow,.031f,.043f,hide);
+    g.beam(root-V3{.017f,0,0},elbow-V3{.019f,0,0},.012f,.009f,satin);
+    recessedFace(g,{-.013f,.17f*fore,.087f},.151f,.047f,screen,graphite,16);
+    g.beam({-.017f,.227f*fore,.081f},{-.033f,.121f*fore,.092f},.015f,.013f,satin);
+    g.box({-.061f,.063f*fore,-.014f},{.043f,.098f,.009f},suede);
+    for (int i=0;i<2;++i) {
+        const V3 key{-.062f,(.083f-i*.041f)*fore,-.008f};
+        g.box(key,{.031f,.031f,.009f},gunmetal);
+        g.box(key+V3{0,.009f*fore,.005f},{.018f,.004f,.002f},satin);
+    }
 }
 
 void louvers(Geo g,float span,float pitch,int count,float tabWidth) {
@@ -1729,8 +1794,72 @@ float cabinFloor(const Spec& s) {
     return s.model==Model::Alba?-.878f:-.746f;
 }
 
-// Cockpit view hides the exterior shell. Continue the trim past the driver's
-// shoulder so a glance across the cabin only sees the street through windows.
+// The exterior shell is absent in first person. Continue the sill out to
+// the tail and join the rear glass surround to both roof rails and the tub.
+void rearWindow(Geo deck,const Spec& s,float width,float back,float roof,float belt,float rise) {
+    const bool utility=highSeat(s),road=everyday(s.model);
+    const bool coupe=road || s.model==Model::Alba || s.model==Model::GTR || s.model==Model::Monarch;
+    const float tail=s.nose-s.length-s.eye.x+.095f;
+    const float rail=width-.024f;
+    const Mat liner=road?Mat{mixColor(0x292b32,upholstery(s).color,.23f),.83f}:hide;
+    if (!utility) {
+        const Mat paint=lacquer(s.color);
+        // Crown the haunches above the rear axle. A central inset separates
+        // the engine cover from the shoulders on the mid-engine cars.
+        auto lid=[&](float u,float v) {
+            const float y=2*v-1,arc=4*u*(1-u);
+            const float shoulder=smooth(.47f,.82f,std::abs(y));
+            const float crown=coupe?.043f:.087f;
+            return V3{lerp(tail,back+.012f,u),y*lerp(.463f*s.width,width+.05f,u),
+                      belt-.013f-.064f*(1-u)+arc*(crown+shoulder*.042f)};
+        };
+        skin(deck,paint,10,16,lid);
+        if (!coupe) {
+            for (int i=1;i<9;++i) {
+                const float u=i*.1f;
+                deck.beam(lid(u,.29f),lid(u,.71f),.047f,.019f,gunmetal);
+                deck.beam(lid(u,.29f)+Up*.009f,lid(u,.71f)+Up*.009f,.029f,.005f,suede);
+            }
+        }
+    }
+    if (s.model==Model::Tern) return;
+
+    // A raked opening with clipped corners. The central pane stays clear
+    // like the windshield. Only the seal, reveal and heater lines are drawn.
+    const float low=coupe?.105f:.30f,high=coupe?.89f:.83f;
+    const float span=coupe?.83f:.65f;
+    auto edge=[&](float y,float t) {
+        return V3{lerp(back,roof,t),y*lerp(width,rail,t),lerp(belt,rise,t)};
+    };
+    deck.beam({roof,-rail,rise},{roof,rail,rise},.076f,.05f,liner);
+    deck.beam({back,-width,belt},{back,width,belt},.078f,.055f,hide);
+    for (float side : {-1.f,1.f}) {
+        const V3 outer[]={edge(0,0),edge(.90f*side,0),edge(side,0),
+                          edge(side,1),edge(.87f*side,1),edge(0,1)};
+        const V3 inner[]={edge(0,low),edge((span-.065f)*side,low),edge(span*side,low+.098f),
+                          edge((span-.075f)*side,high-.115f),edge((span-.16f)*side,high),edge(0,high)};
+        const V3 depth{-.031f,0,.004f};
+        for (int i=0;i<5;++i) {
+            const V3 a=inner[i],b=inner[i+1];
+            if (side>0) {
+                deck.quad(outer[i],outer[i+1],b,a,liner);
+                deck.quad(a,b,b+depth,a+depth,suede);
+            } else {
+                deck.quad(outer[i+1],outer[i],a,b,liner);
+                deck.quad(b,a,a+depth,b+depth,suede);
+            }
+            deck.tube(a,b,.010f,graphite,8,false);
+            deck.tube(a+depth,b+depth,.007f,rubber(),8,false);
+        }
+        deck.beam(outer[2],outer[3],.087f,utility?.098f:coupe?.152f:.124f,liner);
+    }
+    for (int i=1;i<6;++i) {
+        const float t=lerp(low,high,i/6.f);
+        const V3 p=edge(span,t)+V3{-.027f,0,.003f};
+        deck.beam({p.x,-p.y,p.z},p,.0012f,.0012f,Mat{0x685142,.65f});
+    }
+}
+
 void everydayLining(Geo deck,const Spec& s,float width,float brow,float rise) {
     const bool utility=highSeat(s),third=s.model==Model::Headland,sky=s.model==Model::Model3;
     const float floorZ=cabinFloor(s),rail=width-.024f;
@@ -1751,14 +1880,13 @@ void everydayLining(Geo deck,const Spec& s,float width,float brow,float rise) {
     } else {
         deck.box({(brow+roof)*.5f,0,rise+.021f},{span+.01f,2*rail,.035f},liner);
     }
-    deck.box({roof,0,rise},{.076f,2*rail,.05f},liner);
+    rearWindow(deck,s,width,back,roof,belt,rise);
     for (float side : {-1.f,1.f}) {
         const float y=width*side,edge=rail*side;
         deck.box({(.86f+back)*.5f,y+.026f*side,(belt+floorZ)*.5f},
                  {.86f-back,.041f,belt-floorZ},hide);
         deck.beam({-.506f,y,-.234f},{back,y,belt},.092f,.055f,hide);
         deck.beam({brow,edge,rise},{roof,edge,rise},sky?.164f:.077f,.066f,liner);
-        deck.beam({roof,edge,rise},{back,edge,belt},.087f,utility?.098f:.18f,liner);
         if (utility) deck.beam({-1.12f,edge,rise},{-1.18f,edge,belt},.06f,.085f,liner);
         const float drop=rise-.132f;
         deck.box({post,edge,(rise+belt)*.5f},{.106f,.054f,rise-belt+.012f},liner);
@@ -1783,12 +1911,147 @@ void everydayLining(Geo deck,const Spec& s,float width,float brow,float rise) {
     }
 }
 
+bool rearRow(const Spec& s) {
+    return s.model==Model::Alba || s.model==Model::GTR;
+}
+
+void sportLining(Geo deck,const Spec& s,float width,float brow,float rise,float back) {
+    const bool open=s.model==Model::Tern,center=s.model==Model::McLarenF1;
+    const float roof=rearRow(s)?-1.017f:center?-.593f:-.481f;
+    const float belt=open?-.249f:-.225f,floor=cabinFloor(s),rail=width-.024f;
+    deck.box({back,0,.5f*(floor+belt)},{.048f,2*width+.026f,belt-floor},suede);
+    rearWindow(deck,s,width,back,roof,belt,rise);
+    if (rearRow(s)) {
+        const float end=s.model==Model::Alba?-1.036f:-.46f;
+        deck.box({(back+end)*.5f,0,floor},{end-back,2*width,.044f},suede);
+        deck.box({back+.129f,0,belt-.02f},{.259f,2*width,.048f},hide);
+        if (s.model==Model::GTR)
+            for (float side : {-1.f,1.f})
+                bucketSeat(deck.local({-.71f,.344f*side,-.65f}),s,true);
+    }
+    if (!open)
+        deck.box({(brow+roof)*.5f,0,rise+.021f},{brow-roof+.008f,rail*2,.035f},Mat{0x34353b,.87f});
+    for (float side : {-1.f,1.f}) {
+        const float edge=side*rail;
+        const float post=rearRow(s)?-.397f:center?-.485f:-.368f;
+        const float guide=open?-.19f:rise-.126f;
+        if (!open) {
+            // Let the side glass narrow behind the shoulders. The seatbelt
+            // guide sits on the moulded return, just inside the rubber seal.
+            const V3 head{post+.058f,edge,rise},foot{post-.019f,edge,belt};
+            deck.beam(head,foot,.073f,rearRow(s)?.089f:.128f,hide);
+            const V3 seal=forwardAxis*(rearRow(s)?.045f:.061f);
+            deck.beam(head+seal,foot+seal,.045f,.014f,suede);
+            if (rearRow(s)) {
+                deck.beam({post,edge,belt},{back,edge,belt},.093f,.065f,hide);
+                deck.beam({post,edge,rise},{roof,edge,rise},.078f,.066f,hide);
+                deck.box({(post+back)*.5f,edge,(belt+floor)*.5f},
+                         {post-back,.047f,belt-floor},suede);
+            } else {
+                deck.box({(post+back)*.5f,edge,(rise+belt)*.5f},
+                         {post-back,.057f,rise-belt},hide);
+            }
+        } else {
+            deck.box({post,edge,-.231f},{.108f,.117f,.116f},gunmetal);
+        }
+        const float y=edge-side*.053f;
+        const V3 top{post+.031f,y,guide},bottom{post+.146f,y,floor+.062f};
+        deck.box(top+rightAxis*(side*.014f),{.085f,.046f,.061f},suede);
+        deck.box(top,{.059f,.021f,.016f},satin);
+        deck.box(bottom,{.078f,.088f,.076f},gunmetal);
+        Geo strap=along(deck,bottom,top,side*rightAxis);
+        const float length=len(top-bottom);
+        strap.box({0,0,length*.5f},{.005f,.046f,length},Mat{0x34353c,.83f});
+        for (float hem : {-.019f,.019f})
+            strap.box({-.003f,hem,length*.5f},{.001f,.002f,length},graphite);
+        const float stop=.49f*length;
+        strap.box({-.006f,0,stop},{.012f,.055f,.035f},suede);
+        strap.box({-.008f,side*.041f,stop},{.005f,.031f,.021f},machined);
+        strap.box({-.011f,side*.045f,stop},{.002f,.011f,.009f},suede);
+    }
+}
+
+void headliner(Geo deck,const Spec& s,float rail,float brow,float rise) {
+    const bool road=everyday(s.model),sky=s.model==Model::Model3;
+    const Mat fabric{sky?0x73777cu:road?0x49494bu:0x34353du,.88f};
+    const Mat binding{mixColor(fabric.color,cabinTrim(s),.15f),.68f};
+    Geo ceiling=deck.local(Frame{{brow,0,rise},Up,rightAxis,-forwardAxis});
+    const float span=std::min(.36f,rail-.185f);
+    for (float side : {-1.f,1.f}) {
+        const float y=side*(rail*.553f);
+        Geo visor=ceiling.local({-.019f,y,.121f});
+        bezel(visor,{},span,.139f,.032f,fabric,.009f);
+        bezel(visor,{-.001f,0,.004f},span-.027f,.108f,.009f,binding);
+        bezel(visor,{-.002f,0,.004f},span-.032f,.103f,.006f,fabric);
+        const float out=side*(span*.5f-.035f);
+        for (float pin : {out,-out}) {
+            visor.tube({-.004f,pin-.021f,-.065f},{-.004f,pin+.021f,-.065f},.007f,graphite,8);
+            visor.box({.006f,pin,-.068f},{.029f,.026f,.022f},hide);
+        }
+        if (road || s.model==Model::Alba) {
+            bezel(visor,{-.005f,0,.004f},.16f,.078f,.007f,suede);
+            bezel(visor,{-.007f,0,.004f},.151f,.069f,.008f,fabric);
+            ink(visor,{-.008f,0,.03f},.041f,.003f,satin);
+        }
+        const float seam=side*(rail-(sky?.084f:.043f));
+        const float end=road?.15f*s.wheelbase:.355f;
+        deck.beam({brow,seam,rise-.004f},{-end,seam,rise-.004f},.032f,.025f,fabric);
+        deck.tube({brow,seam,rise-.016f},{-end,seam,rise-.016f},.0021f,binding,6,false);
+    }
+    // Flush map lights and two rocker switches between the folded visors.
+    Geo panel=ceiling.local({-.018f,0,.105f});
+    bezel(panel,{},.181f,.145f,.043f,hide,.011f);
+    bezel(panel,{-.002f,0,0},.159f,.121f,.009f,gunmetal);
+    for (float side : {-1.f,1.f}) {
+        Geo lamp=panel.local({-.004f,side*.046f,.016f});
+        recessedFace(lamp,{},.043f,.043f,Mat{0xb6b6ab,.35f,0,.11f},satin,16,0);
+        for (int i=-2;i<=2;++i) ink(lamp,{-.001f,0,i*.006f},.026f,.001f,graphite);
+        bezel(lamp,{-.002f,0,-.047f},.046f,.025f,.009f,suede,.002f,8);
+        ink(lamp,{-.003f,0,-.042f},.019f,.0015f,satin);
+    }
+}
+
+// Roll the roof binding down into the A pillar. The flat cut at the end
+// of the rail is inside the moulding, even from the opposite seat.
+void roofCorner(Geo deck,const Spec& s,V3 top,V3 foot,float brow,float side) {
+    const Mat weave{0x373841,.73f,0,.09f};
+    const float start=everyday(s.model)?brow-.016f:s.model==Model::McLarenF1?-.598f:-.486f;
+    const V3 rear{start,top.y,top.z};
+    const float length=top.x-start;
+    padded(along(deck,rear,top,Up),suede,
+           {{0,0,.028f,.038f},{length-.067f,0,.029f,.039f},
+            {length-.013f,-.005f,.033f,.035f},{length+.019f,-.017f,.028f,.031f},
+            {length+.047f,-.033f,.017f,.023f}},12,.44f);
+    // An upholstered triangular return rounds off the square junction
+    // between the side rail and the windscreen header.
+    const V3 corner{brow,top.y,top.z-.021f};
+    const V3 startSeal=corner-side*.174f*rightAxis;
+    V3 prev=startSeal;
+    for (int i=1;i<=8;++i) {
+        const V3 p=bezier(startSeal,corner,corner,top-Up*.021f,i/8.f);
+        if (side>0) deck.tri(corner,p,prev,hide);
+        else deck.tri(corner,prev,p,hide);
+        deck.tube(prev,p,.007f,hide,8,false);
+        prev=p;
+    }
+    const V3 axis=unit(top-foot);
+    const float span=len(top-foot);
+    padded(along(deck,foot,top,side*rightAxis),weave,
+           {{0,0,.043f,.05f},{.079f,0,.028f,.032f},{span*.67f,0,.024f,.024f},
+            {span-.057f,0,.026f,.026f},{span,0,.032f,.028f}},12,.45f);
+    const V3 edge{0,-.024f*side,.009f};
+    deck.beam(foot+edge,top+edge,.009f,.028f,suede);
+    deck.beam(foot+edge+Up*.013f,top+edge+Up*.013f,.006f,.006f,graphite);
+    const V3 lip=unit(cross(rightAxis,axis));
+    deck.tube(foot-.029f*lip,top-.029f*lip,.006f,rubber(),8);
+    deck.tube(rear-Up*.03f,top-Up*.03f,.006f,rubber(),8);
+}
+
 // A painted return above the door card and a continuous inner tub down to
 // the carpet. The bare metal wraps forward under the mirror and meets the wing.
-void doorShoulder(Geo deck,const Spec& s,float width,float side) {
+void doorShoulder(Geo deck,const Spec& s,float width,float side,float back) {
     const bool open=s.model==Model::Tern;
     const float floor=cabinFloor(s);
-    const float back=s.model==Model::Alba?-1.03f:s.model==Model::McLarenF1?-.62f:-.48f;
     const float span=.966f-back;
     const float skinY=width+.050f;
     const Mat body=lacquer(s.color);
@@ -1812,20 +2075,11 @@ void doorShoulder(Geo deck,const Spec& s,float width,float side) {
         if (side>0) deck.quad(a,lowA,lowB,b,hide);
         else deck.quad(b,lowB,lowA,a,hide);
     }
-    if (everyday(s.model)) return;
-    // Close the rear corners, including the space behind the F1's two
-    // passengers. Leave the glass above the belt and the Tern hoops open.
-    const float top=open?-.286f:-.235f;
-    if (side>0) deck.box({back,0,.5f*(floor+top)},{.048f,2*width+.026f,top-floor},suede);
-    if (open) return;
-    const V3 head{-.481f,side*(width-.024f),s.height-s.eye.z-.052f};
-    const V3 post{back,side*width,top};
-    deck.beam(head,post,.065f,.079f,suede);
-    deck.beam(post,{back,0,top},.061f,.045f,hide);
 }
 
 void windshieldTrim(Geo deck,const Spec& s,float width) {
     const bool open=s.model==Model::Tern;
+    const float back=rearRow(s)?-1.34f:s.model==Model::McLarenF1?-.62f:-.48f;
     const float brow=everyday(s.model)?(highSeat(s)?.324f:.288f):.224f;
     const float rise=s.height-s.eye.z-.052f;
     const float rail=width-.024f;
@@ -1846,28 +2100,29 @@ void windshieldTrim(Geo deck,const Spec& s,float width) {
         }
     } else {
         deck.beam({brow,-rail,rise},{brow,rail,rise},.091f,.045f,suede);
-        if (everyday(s.model)) everydayLining(deck,s,width,brow,rise);
-        else deck.box({(brow-.488f)*.5f,0,rise+.021f},{brow+.496f,rail*2,.035f},suede);
+        headliner(deck,s,rail,brow,rise);
     }
+    if (everyday(s.model)) everydayLining(deck,s,width,brow,rise);
+    else sportLining(deck,s,width,brow,rise,back);
     rearViewMirror(deck,s,rise-.0225f);
     for (float side : {-1.f,1.f}) {
-        doorShoulder(deck,s,width,side);
+        doorShoulder(deck,s,width,side,back);
         V3 foot{.966f,side*(width+.012f),-.266f};
         if (!open) {
             // The corner of the roof projects beyond the header. Sweep the
             // pillar forward so its shoe lands on the cowl, clear of the mirror.
-            V3 top{brow+(highSeat(s)?.080f:.176f),side*rail,rise};
-            deck.beam(top,{everyday(s.model)?brow-.012f:-.51f,side*rail,rise},.058f,.057f,suede);
-            deck.beam(foot,top,.049f,.044f,Mat{0x373841,.73f,0,.09f});
-            V3 edge{0,-.024f*side,.009f};
-            deck.beam(foot+edge,top+edge,.009f,.028f,suede);
-            deck.beam(foot+edge+Up*.013f,top+edge+Up*.013f,.006f,.006f,graphite);
+            const V3 top{brow+(highSeat(s)?.080f:.176f),side*rail,rise};
+            roofCorner(deck,s,top,foot,brow,side);
         }
         deck.beam(foot,{-.512f,side*width,-.234f},.097f,.055f,hide);
         deck.beam(foot-.047f*side*rightAxis,{-.512f,side*(width-.047f),-.234f},.006f,.004f,welt);
-        padded(deck.local({.762f,side*(width-.034f),0}),suede,
-            {{-.69f,0,.194f,.08f},{-.342f,0,.201f,.081f},
-             {-.265f,.017f,.159f,.078f},{-.237f,.032f,.097f,.054f}});
+        // Carry the end vents in a shaped dash return.
+        const float inset=side*(width-.081f);
+        padded(deck.local({.762f,inset,0}),hide,
+            {{cabinFloor(s),.024f,.151f,.083f},{-.511f,.009f,.164f,.093f},
+             {-.422f,0,.184f,.102f},{-.351f,0,.196f,.104f},
+             {-.305f,0,.188f,.104f},{-.265f,.017f,.159f,.093f},
+             {-.237f,.032f,.097f,.068f}},20,.47f);
         if (everyday(s.model)) {
             // The tweeter faces inboard from the sail at the foot of the pillar.
             Geo sail=deck.local({.738f,side*(width-.008f),-.233f},side*.73f,-.37f);
@@ -1877,8 +2132,9 @@ void windshieldTrim(Geo deck,const Spec& s,float width) {
             for (int i=-4;i<=4;++i)
                 ink(sail,{-.004f,0,i*.005f},.046f*std::sqrt(1-i*i*.045f),.002f,gunmetal);
         }
-        Geo vent=deck.local({.552f,side*(width-.046f),-.356f},side*.14f,-.176f);
         if (s.model==Model::Model3) continue;
+        Geo vent=deck.local({.563f,inset,-.354f},side*.057f,-.033f);
+        bezel(vent,{.003f,0,0},.158f,.127f,.093f,hide,.011f,20);
         if (shiftLights(s) || open || s.model==Model::Huayra || gated(s) || s.model==Model::Alder) {
             roundVent(vent);
             continue;
@@ -1887,9 +2143,8 @@ void windshieldTrim(Geo deck,const Spec& s,float width) {
             jetVent(vent);
             continue;
         }
-        bezel(vent,{},.119f,.098f,.082f,gunmetal,.009f);
-        bezel(vent,{-.002f,0,0},.099f,.078f,.012f,screen);
-        louvers(vent.local({-.002f,0,0}),.081f,.012f,5,.026f);
+        recessedFace(vent,{},.119f,.075f,screen,graphite,20);
+        louvers(vent,.101f,.012f,5,.026f);
     }
     // A recessed demister grille and the parked wiper at the base of the glass.
     deck.box({.90f,0,-.276f},{.208f,2*width,.057f},suede);
@@ -2154,7 +2409,7 @@ void everydayDash(Geo deck,const Spec& s,float width) {
     }
 }
 
-void dashSkin(Geo g,const Spec& s,float width,float floorZ) {
+void dashSkin(Geo g,const Spec& s,float width,float floorZ,bool cockpit) {
     Mat leather{s.model==Model::Alba?0x57463au:sportTrim(s)?0x22252bu:0x343841u,.61f,0,.11f};
     if (s.model==Model::Monarch) leather={0x512935,.52f,0,.13f};
     if (s.model==Model::Meridian) leather={0x1e3934,.51f,0,.13f};
@@ -2171,8 +2426,28 @@ void dashSkin(Geo g,const Spec& s,float width,float floorZ) {
     const std::array<float,4> crown{-.249f,.012f,.084f,width*.84f};
     constexpr int sides=20;
     constexpr float square=.47f;
-    padded(g,leather,{{floorZ,0,.119f,width*.97f},{-.531f,0,.118f,width},
+    const std::array<float,4> knee{-.531f,0,.118f,width};
+    padded(g,leather,{{floorZ,0,.119f,width*.97f},knee,
            lower,upper,shoulder,crown},sides,square);
+    if (cockpit && s.model!=Model::McLarenF1) {
+        // Trace the glovebox shut line across the same two facets as the
+        // knee pad so that the far edge stays flush in a sideways glance.
+        auto edge=[&](const std::array<float,4>& row,float u) {
+            const int i=u<1?10:9;
+            return lerp(padPoint(row,Tau*i/sides,square),padPoint(row,Tau*(i-1)/sides,square),
+                        u-(10-i))-forwardAxis*.001f;
+        };
+        for (const auto& row : {lower,knee}) {
+            const V3 mid=edge(row,1);
+            g.tube(edge(row,.65f),mid,.002f,suede,6,false);
+            g.tube(mid,edge(row,1.81f),.002f,suede,6,false);
+        }
+        for (float u : {.65f,1.81f})
+            g.tube(edge(lower,u),edge(knee,u),.002f,suede,6,false);
+        Geo pull=g.local(lerp(edge(lower,1.23f),edge(knee,1.23f),.31f)-forwardAxis*.004f,.06f,.51f);
+        bezel(pull,{},.108f,.027f,.017f,suede);
+        if (s.model!=Model::Model3) ink(pull,{-.001f,0,.003f},.076f,.004f,satin);
+    }
 
     // Seat the chamfered inlay in the same leather sections, including the
     // turn back toward each door. Both returns tuck under the surface.
@@ -2236,7 +2511,7 @@ float frontSeatZ(const Spec& s) {
 }
 
 // Floor, seats, doors, dashboard and instruments, around the driver's eye.
-void furnishings(Geo g,const Spec& s,float sideWidth) {
+void furnishings(Geo g,const Spec& s,float sideWidth,bool cockpit) {
     Geo deck=g.local({s.eye.x,0,s.eye.z});
     const bool gt=s.model==Model::Alba;
     const float floorZ=cabinFloor(s);
@@ -2253,11 +2528,26 @@ void furnishings(Geo g,const Spec& s,float sideWidth) {
             bucketSeat(deck.local({.046f,side*(-s.eye.y),frontSeatZ(s)}),s,false);
         if (center) bucketSeat(deck.local({-.231f,side*.468f,-.646f}),s,true);
         if (gt) bucketSeat(deck.local({-.729f,side*.352f,-.71f}),s,true);
-        doorTrim(deck.local({.094f,side*sideWidth,gt?-.483f:yoke(s)?-.471f:-.441f},side*Pi*.5f),s);
+        doorTrim(deck.local({.094f,side*sideWidth,gt?-.483f:yoke(s)?-.471f:-.441f},side*Pi*.5f),s,cockpit);
+        if (!cockpit) continue;
+        const float seatY=side*(center?.468f:-s.eye.y);
+        const V3 latch{center?-.225f:.014f,seatY-side*(center?.20f:.226f),frontSeatZ(s)+.119f};
+        deck.beam(latch-V3{.044f,0,.139f},latch,.028f,.024f,gunmetal);
+        deck.box(latch,{.057f,.034f,.073f},hide);
+        deck.box(latch+Up*.037f,{.038f,.022f,.006f},Mat{0xaa3630,.55f});
+        const float half=center?.173f:.186f;
+        Geo mat=deck.local({.438f,seatY,floorZ+.027f});
+        padded(mat,Mat{0x24252b,.92f},{{-.006f,0,.258f,half},{0,0,.254f,half-.003f}},20,.48f);
+        for (int i=0;i<20;++i) {
+            const auto hem=[&](int j) {return padPoint({0,0,.244f,half-.012f},Tau*j/20,.48f);};
+            mat.tube(hem(i),hem(i+1),.0025f,hide,6,false);
+        }
+        for (int i=-4;i<=4;++i)
+            mat.box({.081f+i*.017f,0,.001f},{.008f,.245f,.004f},rubber());
     }
     // Pull the dash skin forward below the binnacle to clear the bottom
     // edge of the inclined display, then wrap the ends back to the doors.
-    dashSkin(deck.local({.831f,0,0}),s,sideWidth,floorZ);
+    dashSkin(deck.local({.831f,0,0}),s,sideWidth,floorZ,cockpit);
     if (everyday(s.model)) {
         everydayDash(deck,s,sideWidth);
         displayGlass(g.local(centerScreen(s)),s);
@@ -2283,7 +2573,7 @@ void carInterior(Geo g,const Spec& s,bool open) {
     windshieldTrim(deck,s,sideWidth);
     if (s.model==Model::Tern) rolloverHoops(deck,s,sideWidth);
     hood(deck,s,sideWidth,panoramic(s),open);
-    furnishings(g,s,sideWidth);
+    furnishings(g,s,sideWidth,true);
     if (s.model==Model::McLarenF1 || everyday(s.model)) return;
     Geo vent=deck.local({.703f,-s.eye.y,-.307f},.064f,-.285f);
     if (angular(s) || s.model==Model::Parallax || s.model==Model::Caldera) {
@@ -2416,79 +2706,17 @@ Frame barTurn(const Spec& s,float angle) {
                 .compose(pose(-pivot.origin,0));
 }
 
-// Cockpit glass is opaque. Keep the cut edge close to the cluster and
-// sweep the ends down to the two fairing stays, clear of the road ahead.
-void bikeScreen(Geo nose,const Spec& s) {
-    const bool marlin=s.model==Model::Marlin,brontide=s.model==Model::Brontide;
-    const float width=marlin?.145f:s.electric?.155f:.163f;
-    auto pane=[&](float t,float v) {
-        const float r=t*t;
-        const V3 foot{.043f-.035f*r,.140f*t,-.018f-.051f*r*r};
-        const float crown=marlin?.027f-.056f*r*r:brontide?.036f-.065f*r*r*r:
-                          s.electric?.043f-.072f*r*r*r*r:.047f-.076f*r*r*r;
-        const V3 rim{-.006f-.044f*r,width*t,crown};
-        return lerp(foot,rim,v)+forwardAxis*(.012f*v*(1-v));
-    };
-    const Mat seal=rubber(0x171e26);
-    skin(nose,seal,32,1,[&](float u,float v) {
-        return pane(2*u-1,.2f*v);
-    },true);
-    skin(nose,glass(marlin?0x102943:brontide?0x20232c:s.electric?0x25444b:0x344859,.25f),28,4,[&](float u,float v) {
-        return pane(1.75f*u-.875f,.2f+.8f*v);
-    },true);
-    // The polished bevel catches light along the exposed thickness.
-    auto bevel=[](float v) {return V3{.003f*v,0,.002f*v*(2-v)};};
-    skin(nose,glass(s.electric?0x709698:0x849eaf,.36f),32,2,[&](float u,float v) {
-        return pane(2*u-1,1)+bevel(v);
-    },true);
-    for (float side : {-1.f,1.f}) {
-        skin(nose,seal,2,4,[&](float u,float v) {
-            return pane(side*(.875f+.125f*u),.2f+.8f*v);
-        },side>0);
-        skin(nose,seal,5,2,[&](float v,float w) {
-            return pane(side,v)+bevel(w);
-        },side<0);
-        // Seat the washer on the curved clamping strip at a shared vertex.
-        const float t=.9375f*side;
-        const V3 p=pane(t,.6f);
-        const V3 across=pane(t+.0625f,.6f)-pane(t-.0625f,.6f);
-        const V3 rise=pane(t,.8f)-pane(t,.4f);
-        const V3 n=unit(cross(rise,across));
-        nose.cone(p-.002f*n,p+.002f*n,.008f,.007f,gunmetal,12);
-        padded(along(nose,p,p+n,Up),machined,{{.0015f,0,.005f,.005f},
-               {.004f,0,.005f,.005f},{.0047f,0,.004f,.004f}},6,0);
-    }
-}
-
-// Recess the speakers outboard of the clocks. Only the lower flange of
-// the windshield is visible here, leaving the rider's sightline open.
-void touringFairing(Geo g,const Spec& s) {
+// The Gold Wing already carries the twin clocks, windscreen and fairing.
+// Mount only the rider-facing switch panel and speaker grilles on that shell.
+void touringControls(Geo g,const Spec& s) {
     const Mat paint=lacquer(s.color);
-    padded(g,paint,{{.679f,.601f,.180f,.220f},{.813f,.656f,.166f,.348f},
-           {.885f,.733f,.092f,.357f},{.925f,.751f,.089f,.357f},{.974f,.755f,.067f,.349f},
-           {1.019f,.750f,.042f,.305f}},24,.38f);
-    padded(g,suede,{{.928f,.722f,.080f,.320f},{.983f,.749f,.056f,.340f},{1.038f,.741f,.043f,.327f},
-           {1.089f,.731f,.032f,.292f},{1.125f,.706f,.037f,.217f},
-           {1.151f,.692f,.027f,.158f}},24,.4f);
-    // Join the glove box lid to the lower edge of the cockpit, under
-    // the arc of the hand controls, with a sunken steering well.
-    padded(g,suede,{{.690f,.351f,.274f,.205f},{.801f,.313f,.282f,.191f},
-           {.830f,.321f,.236f,.173f},{.856f,.343f,.180f,.147f}},20,.44f);
-    padded(g,hide,{{.793f,.577f,.196f,.220f},{.844f,.596f,.158f,.224f},
-           {.863f,.610f,.123f,.188f},{.889f,.666f,.053f,.171f},
-           {.939f,.704f,.053f,.182f},{.990f,.719f,.058f,.213f}},20,.43f);
-    Geo cover=g.local({.340f,0,.860f},0,-1.34f);
+    Geo cover=g.local({.340f,0,.952f},0,-1.34f);
     bezel(cover,{},.255f,.247f,.096f,paint,.012f,20);
     bezel(cover,{-.004f,0,0},.215f,.236f,.014f,gunmetal,.006f,16);
     recessedFace(cover,{-.008f,0,.023f},.181f,.161f,hide,satin,12);
     rotaryControl(cover.local({-.013f,0,.030f}),.028f,dialInk);
     for (float side : {-1.f,1.f}) {
-        const V3 shoulder{.693f,.291f*side,.975f},knee{.609f,.224f*side,.894f};
-        g.beam(shoulder,knee,.020f,.008f,gunmetal);
-        g.beam(knee,{.513f,.149f*side,.852f},.020f,.008f,gunmetal);
-        g.beam(shoulder-.005f*forwardAxis,knee-.005f*forwardAxis,.005f,.004f,satin);
-        g.beam(knee-.005f*forwardAxis,{.508f,.149f*side,.852f},.005f,.004f,satin);
-        Geo grille=g.local({.666f,.264f*side,1.041f},side*.18f,-.32f,side*.31f);
+        Geo grille=g.local({.539f,.253f*side,1.034f},side*.18f,-.32f,side*.31f);
         bezel(grille,{},.105f,.123f,.065f,gunmetal,.007f,12);
         recessedFace(grille,{-.003f,0,0},.087f,.101f,suede,satin,12);
         for (int j=-6;j<=6;++j) {
@@ -2496,55 +2724,12 @@ void touringFairing(Geo g,const Spec& s) {
             const float w=.036f-.00038f*j*j;
             grille.beam({-.005f,-w,h},{-.005f,w,h},.002f,.0025f,graphite);
         }
-        const V3 foot{.742f,.191f*side,1.089f},top{.691f,.181f*side,1.149f};
-        g.beam(foot,top,.026f,.011f,gunmetal);
-        g.tube(top,top-.013f*forwardAxis,.009f,satin,10);
-        g.tube(top-.013f*forwardAxis,top-.015f*forwardAxis,.004f,suede,6);
     }
-    skin(g,glass(0x8095a2,.32f),24,2,[](float u,float v) {
-        const float t=2*u-1;
-        return V3{.724f-.048f*t*t-.004f*v,.205f*t,1.159f-.048f*t*t+.004f*v};
-    },true);
 }
 
-V3 clusterStay(Geo g,const Frame& pivot,const Frame& mount,float side) {
+void clusterStay(Geo g,const Frame& pivot,const Frame& mount,float side) {
     const V3 anchor=mount.point({.035f,.067f*side,-.026f});
     g.tube(pivot.point({0,.064f*side,-.074f}),anchor,.012f,gunmetal,12);
-    return anchor;
-}
-
-void bikeInterior(Geo g,const Spec& s) {
-    const Frame mount=clusterMount(s);
-    bikeCluster(g.local(mount),s);
-    const Frame pivot=bikeHeadstock(s);
-    if (s.model==Model::GoldWing) {
-        touringFairing(g,s);
-        Geo stem=g.local(pivot);
-        padded(stem,suede,{{-.199f,0,.087f,.097f},{-.116f,0,.075f,.078f},
-               {-.082f,0,.065f,.066f},{0,0,.063f,.063f}},20,.12f);
-        stem.tube({0,0,-.084f},{0,0,-.074f},.069f,gunmetal,20);
-        return;
-    }
-    const V3 baseOfScreen{mount.origin.x+.101f,0,mount.origin.z};
-    Geo nose=g.local(baseOfScreen);
-    const bool integrated=s.model==Model::Kite || s.model==Model::Wraith;
-    if (integrated) {
-        padded(nose,lacquer(s.color),{{-.247f,.021f,.109f,.172f},{-.18f,.014f,.157f,.194f},
-               {-.103f,.021f,.124f,.181f},{-.068f,.008f,.094f,.148f}},24,.32f);
-        padded(nose,gunmetal,{{-.071f,.008f,.091f,.147f},{-.058f,0,.088f,.145f},
-               {-.039f,0,.072f,.128f},{.009f,-.016f,.061f,.091f}},24,.33f);
-    }
-    bikeScreen(nose,s);
-    g.tube(pivot.origin-.199f*pivot.z,pivot.origin,.066f,suede,20);
-    for (float side : {-1.f,1.f}) {
-        const V3 anchor=clusterStay(g,pivot,mount,side);
-        V3 shoulder{.008f,.14f*side,-.069f};
-        // Brace the screen directly to the cluster on bikes with a separate headlamp cowl.
-        if (!integrated) g.tube(anchor,baseOfScreen+shoulder,.008f,steel(cabinTrim(s)),10);
-        nose.tube(shoulder,{-.042f,side*.089f,-.032f},.007f,satin,10);
-        nose.tube(shoulder,shoulder+.009f*Up,.009f,gunmetal,8);
-        nose.tube(shoulder+.009f*Up,shoulder+.011f*Up,.004f,satin,6);
-    }
 }
 
 void bars(Geo g,const Spec& s) {
@@ -2696,7 +2881,9 @@ void gloveDigit(Geo g,std::span<const std::array<float,4>> rows,bool thumb) {
     if (thumb) gloveSeam(g,point,7,1,count-2);
 }
 
-void driverGlove(Geo g) {
+} // namespace
+
+void steeringGlove(Geo g) {
     // Right hand, relative to the rim centreline. Broad at the metacarpals,
     // flattened against the leather, with a lower heel on the little finger side.
     constexpr V3 centers[]={
@@ -2738,13 +2925,15 @@ void driverGlove(Geo g) {
     gloveDigit(g,thumb,true);
 }
 
+namespace {
+
 // Bend the flat pattern onto the same polygonal centreline as the wheel.
 // Mirror once, including winding and the inverse-transpose of the bend.
 const Mesh& fittedGlove(bool squared,float side) {
     static thread_local std::array<Mesh,4> gloves;
     Mesh& glove=gloves[2*int(squared)+int(side>0)];
     if (!glove.empty()) return glove;
-    driverGlove({glove});
+    steeringGlove({glove});
     std::array<V3,rimSegments/4+1> rim;
     for (int i=0;i<=rimSegments/4;++i) rim[i]=steeringRim(squared,i*Tau/rimSegments);
     for (auto& v:glove.vertices) {
@@ -3016,16 +3205,20 @@ void gauntlet(Geo g,float side) {
 }
 
 V3 riderShoulders(const Spec& s,bool cockpit=false) {
+    if (cockpit) {
+        // Leave room to look down past the chest, even when the camera
+        // rocks back under acceleration. Sit upright on the long tourer.
+        const float back=s.electric?.175f:.205f;
+        return {std::max(riderHip(s).x+.025f,s.eye.x-back),0,s.eye.z-.136f};
+    }
     if (s.seatHeight>0) {
         const float lean=s.category=="Cruiser"?.26f:upright(s)?.39f:.61f;
         const V3 torso{.402f*std::sin(lean),0,.402f*std::cos(lean)};
-        return riderHip(s)+torso+(cockpit?V3{.035f,0,-.043f}:V3{});
+        return riderHip(s)+torso;
     }
     if (s.model==Model::GoldWing) return {-.151f,0,1.221f};
     if (s.electric) return {-.092f,0,1.217f};
-    // Keep the close camera's sleeve framing. Outside, hinge the same length
-    // torso as the Wraith farther forward at the hips for the low clip-ons.
-    return cockpit?V3{-.031f,0,1.201f}:V3{-.066f,0,1.244f};
+    return {-.066f,0,1.244f};
 }
 
 Frame riderSpine(const Spec& s,float steer,bool cockpit=false) {
@@ -3055,9 +3248,11 @@ void riderArm(Geo g,Geo fore,const Spec& s,float steer,float side,bool cockpit=f
     const float upper=len(elbow-shoulder);
     constexpr float lower=.277f;
     if (cockpit) {
-        static thread_local std::array<Mesh,ModelCount> sleeves;
-        Mesh& part=sleeves[static_cast<int>(s.model)];
-        if (part.empty()) {
+        // Keep the two sections in their own joint frames. A length change
+        // at parking lock stretches the leather, never the reach of the hand.
+        static thread_local std::array<std::array<Mesh,2>,ModelCount> sleeves;
+        auto& [cuffMesh,armMesh]=sleeves[static_cast<int>(s.model)];
+        if (cuffMesh.empty()) {
             // One continuous loft from the wrist strap through the flared
             // guard to the gathered sleeve. Echo the rider's back chevron.
             const Mat stripe{s.color,.45f};
@@ -3073,20 +3268,41 @@ void riderArm(Geo g,Geo fore,const Spec& s,float steer,float side,bool cockpit=f
                 {{.098f,.002f,.053f,.051f},armor},{{.105f,0,.048f,.047f},gloveGrip},
                 {{.121f,0,.051f,.048f},suit},{{.129f,-.002f,.047f,.046f},suit},
                 {{.144f,0,.054f,.051f},suit},{{.207f,.004f,.062f,.058f},suit},
-                {{lower,0,.055f,.053f},suit},
-                // Carry the far sleeve past the frame edge at full lock on Wraith.
-                {{lower+upper,0,.068f,.063f},suit}};
+                {{.218f,.002f,.059f,.056f},suit},{{.226f,0,.060f,.058f},hide},
+                {{.232f,0,.058f,.056f},hide},{{.241f,.001f,.061f,.058f},suit},
+                {{.252f,0,.056f,.054f},suit},{{lower,0,.052f,.051f},suit}};
             auto panel=[&](int i,int j) {
-                V3 p=padPoint(rows[j].first,Tau*i/10,.18f);
+                V3 p=padPoint(rows[j].first,Tau*i/16,.18f);
                 if (p.z>.05f && p.z<.11f) p.z+=.008f*(1-std::abs(p.y)*32);
                 return p;
             };
-            Geo cuff{part};
-            ringSurface(cuff,10,int(std::size(rows)),panel,[&](int,int j){return rows[j].second;});
-            gloveSeam(cuff,panel,1,4,5);
-            gloveSeam(cuff,panel,9,4,5);
+            Geo cuff{cuffMesh};
+            ringSurface(cuff,16,int(std::size(rows)),panel,[&](int,int j){return rows[j].second;});
+            for (int edge : {2,14}) {
+                gloveSeam(cuff,panel,edge,4,5);
+                gloveSeam(cuff,panel,edge,18,int(std::size(rows))-2);
+            }
+
+            // The shoulder pad runs into a stitched yoke above the flex folds.
+            Geo arm{armMesh};
+            const Limb leatherSleeve{{{-.074f,0,.009f,.011f},{-.066f,0,.035f,.038f},
+                {-.055f,0,.048f,.053f},{-.028f,0,.071f,.072f},
+                {.018f,0,.086f,.082f},{.083f,.005f,.079f,.075f},{.153f,0,.071f,.067f},
+                {.229f,0,.061f,.059f},{.277f,0,.057f,.056f},{.313f,0,.052f,.051f}},.14f};
+            leather(arm,leatherSleeve,suit,20);
+            const auto edge=[](float z) {return [z](float u){return z-.023f*u*u;};};
+            sewn(arm,leatherSleeve,armor,0,1.74f,edge(-.005f),edge(.086f),.007f);
+            sewn(arm,leatherSleeve,stripe,0,1.74f,edge(.087f),edge(.119f),.004f);
+            sewn(arm,leatherSleeve,welt,0,1.74f,edge(.124f),edge(.130f),.003f);
+            creases(arm,leatherSleeve,0,1.1f,.214f,.021f,4);
         }
-        g.mesh.append(part,along(g,wrist,elbow,Up).frame);
+        Frame cuff=sectionFrame(wrist,elbow,Up);
+        cuff.z*=len(elbow-wrist)/lower;
+        fore.mesh.append(cuffMesh,fore.local(cuff).frame);
+        Frame arm=sectionFrame(shoulder,elbow,Up+forwardAxis);
+        arm.z*=upper/.313f;
+        g.mesh.append(armMesh,g.local(arm).frame);
+        fore.ellipsoid(elbow,{.065f,.061f,.063f},armor,18,10);
         return;
     }
     Geo sleeve=along(g,shoulder,elbow,Up);
@@ -3162,14 +3378,21 @@ void fullFace(Geo g,const Spec& s) {
     sewn(g,shape,stripe,0,.23f,[](float) {return .072f;},[](float) {return .1495f;},.005f);
 }
 
-void jacket(Geo torso,const Spec& s) {
+void jacket(Geo torso,const Spec& s,bool cockpit=false) {
     const float h=len(riderShoulders(s)-riderHip(s));
+    if (cockpit) torso.frame.z*=len(riderShoulders(s,true)-riderHip(s))/h;
     const Mat panel{s.color,.45f};
     const auto flat=[](float z) {return [z](float) {return z;};};
     // Belt, waist, ribs, and the shoulders that slope up to the neck. The arms begin inside.
-    const Limb trunk{{{-.050f,.004f,.088f,.134f},{.010f,0,.114f,.164f},{.070f,0,.109f,.156f},{.130f,-.003f,.105f,.152f},
+    Limb trunk{{{-.050f,.004f,.088f,.134f},{.010f,0,.114f,.164f},{.070f,0,.109f,.156f},{.130f,-.003f,.105f,.152f},
         {.205f,-.007f,.113f,.164f},{.275f,-.012f,.122f,.181f},{h-.055f,-.012f,.126f,.197f},{h-.010f,-.008f,.120f,.204f},
         {h+.026f,-.004f,.100f,.184f},{h+.050f,-.004f,.080f,.140f},{h+.068f,-.006f,.066f,.098f},{h+.080f,-.008f,.058f,.076f}},.17f};
+    if (cockpit) {
+        // Finish the shoulder line under the chin without a raised collar
+        // or an exposed neck when the rider checks either side.
+        trunk.rows[trunk.rows.size()-2]={h+.058f,-.005f,.052f,.095f};
+        trunk.rows.back()={h+.062f,-.005f,.023f,.052f};
+    }
     leather(torso,trunk,suit,24);
     for (int i=0;i<4;++i) // The back stretches in ribs above the belt.
         sewn(torso,trunk,hide,Pi,.78f-.03f*i,flat(.022f+.022f*i),flat(.039f+.022f*i),.006f);
@@ -3190,19 +3413,32 @@ void jacket(Geo torso,const Spec& s) {
         sewn(torso,trunk,hide,.5f*Pi*side,.46f,flat(.180f),flat(h-.135f),.003f);
         sewn(torso,trunk,panel,.72f*side,.44f,[&](float u) {return h-.150f+.030f*u*side;},flat(h-.020f),.0045f);
     }
-    sewn(torso,trunk,satin,0,.040f,flat(.030f),flat(h+.062f),.007f);
+    sewn(torso,trunk,satin,0,.040f,flat(.030f),flat(h+(cockpit?.043f:.062f)),.007f);
+    if (cockpit) return;
     padded(torso,suede,{{h+.056f,-.005f,.068f,.090f},{h+.072f,-.010f,.067f,.080f},{h+.092f,-.018f,.063f,.071f},{h+.096f,-.020f,.058f,.066f}},16,.10f);
 }
 
-// The driver's shoulders sit behind the eyes, even when boost presses the
-// head into the seat. Keep the sleeves below the bottom of a 4:3 windscreen.
-V3 driverShoulder(float side) { return {-.063f,.178f*side,-.189f}; }
+// Shoulder position relative to the neutral eye. Both the sleeve cap and
+// the elbow solver follow this point when the driver changes grips.
+V3 driverShoulder(float side) { return {-.119f,.161f*side,-.237f}; }
 
-void driverTorso(Geo driver) {
-    padded(driver,suit,{{-.62f,-.02f,.13f,.17f},{-.50f,-.05f,.125f,.175f},{-.32f,-.03f,.125f,.19f},
-        {-.21f,-.02f,.105f,.20f},{-.155f,-.03f,.075f,.15f},{-.13f,-.03f,.055f,.07f}},16,.2f);
-    for (float side : {-1.f,1.f})
-        driver.ellipsoid(driverShoulder(side),{.072f,.066f,.066f},suit,12,6);
+void driverTorso(Geo driver,bool cockpit) {
+    // Recline from the hips into the backrest. The outer collar falls away
+    // to the sleeve heads instead of presenting a shelf under the chin.
+    static const Limb chest{{{-.62f,-.02f,.13f,.17f},{-.50f,-.052f,.121f,.171f},
+        {-.37f,-.075f,.106f,.168f},{-.289f,-.094f,.103f,.17f},
+        {-.23f,-.112f,.086f,.174f},{-.202f,-.119f,.073f,.152f},
+        {-.179f,-.119f,.062f,.104f},{-.166f,-.13f,.052f,.073f},
+        {-.16f,-.137f,.032f,.054f}},.11f};
+    leather(driver,chest,suit,24);
+    if (!cockpit)
+        padded(driver,suede,{{-.184f,-.119f,.062f,.073f},{-.139f,-.11f,.061f,.064f},
+                             {-.086f,-.099f,.055f,.06f}},16,.12f);
+    sewn(driver,chest,gloveGrip,0,.068f,[](float){return -.488f;},[](float){return -.178f;},.002f);
+    for (float side : {-1.f,1.f}) {
+        const auto yokeEdge=[side](float u){return -.276f-.031f*side*u;};
+        sewn(driver,chest,gloveHide,.91f*side,.60f,yokeEdge,[](float){return -.206f;},.003f);
+    }
 }
 
 void driverLap(Geo driver,const Spec& s) {
@@ -3229,8 +3465,17 @@ void upperSleeves(Geo driver,const Spec& s,const std::array<Frame,CabinControlCo
     // Meet each moving forearm at the elbow, including during a handover.
     for (float side : {-1.f,1.f}) {
         const V3 elbow=frames[side<0?2:4].point({0,0,.277f})-s.eye;
-        driver.cone(driverShoulder(side),elbow,.064f,.050f,suit,10,false);
-        driver.ellipsoid(elbow,{.051f,.050f,.050f},suit,10,5);
+        const V3 shoulder=driverShoulder(side);
+        const float length=len(elbow-shoulder);
+        Geo sleeve=along(driver,shoulder,elbow,side*rightAxis);
+        // A rounded sleeve cap pivots inside the shoulder seam as the
+        // hands exchange grips. The last two folds overlap the forearm.
+        padded(sleeve,suit,{{-.043f,-.009f,.032f,.033f},{-.021f,-.004f,.052f,.052f},
+            {.006f,0,.057f,.058f},{.047f,0,.055f,.057f},{.099f,.001f,.052f,.054f},
+            {length-.095f,0,.049f,.05f},{length-.054f,0,.046f,.046f},
+            {length-.036f,0,.05f,.049f},{length-.018f,0,.048f,.047f},
+            {length+.009f,0,.049f,.047f},{length+.035f,0,.034f,.032f}},14,.08f);
+        driver.ellipsoid(elbow,{.048f,.048f,.047f},suit,12,7);
     }
 }
 
@@ -3257,7 +3502,7 @@ std::array<Frame,CabinControlCount> localControls(const Spec& s,float columnAngl
         // Swing the elbow outside the thigh as the grip comes down.
         const V3 shoulder=s.eye+driverShoulder(side);
         const float outward=lerp(.15f,.29f,smooth(-.15f,.70f,side*angle));
-        const V3 elbow=elbowPosition(shoulder,wrist,{0,outward*side,-1},.275f,.277f);
+        const V3 elbow=elbowPosition(shoulder,wrist,{0,outward*side,-1},.306f,.277f);
         frames[i++]=sectionFrame(wrist,elbow,Up);
     }
     return frames;
@@ -3277,35 +3522,78 @@ const Mesh& steeringControls(const Spec& s,bool held=true) {
     return part;
 }
 
-} // namespace
+// Centres of the right-hand glass or camera lens on the exterior body meshes.
+V3 outsideGlass(const Spec& s) {
+    switch (s.model) {
+    case Model::Kestrel: return {.480f,.954f,.831f};
+    case Model::Alba: return {.709f,.994f,.991f};
+    case Model::Vesper: return {.398f,.922f,.889f};
+    case Model::Halcyon: return {.447f,.949f,.923f};
+    case Model::P1: return {.505f,1.034f,.846f};
+    case Model::MissionS: return {.399f,.941f,.882f};
+    case Model::SVJ: return {.370f,1.011f,.850f};
+    case Model::Gannet: return {.342f,.901f,.802f};
+    case Model::Monarch: return {.203f,.917f,.854f};
+    case Model::Relay: return {.312f,.940f,.765f};
+    case Model::Peregrine: return {.431f,.912f,.854f};
+    case Model::Caldera: return {.309f,.891f,.750f};
+    case Model::Meridian: return {.330f,.958f,.813f};
+    case Model::Tern: return {.125f,.899f,.761f};
+    case Model::Parallax: return {.249f,.904f,.747f};
+    case Model::Stingray: return {.331f,.871f,.932f};
+    case Model::Chiron: return {.378f,.980f,.918f};
+    case Model::Jesko: return {.225f,1.051f,.910f};
+    case Model::Huayra: return {1.172f,1.085f,1.002f};
+    case Model::LaFerrari: return {.722f,.949f,.850f};
+    case Model::Nevera: return {.370f,1.011f,.952f};
+    case Model::Valkyrie: return {.718f,.944f,.523f};
+    case Model::AMGOne: return {.478f,1.009f,.896f};
+    case Model::McLarenF1: return {.856f,.956f,.880f};
+    case Model::Revuelto: return {.530f,1.002f,.890f};
+    case Model::FordGT: return {.522f,.999f,.835f};
+    case Model::GT3RS: return {.241f,.909f,.959f};
+    case Model::F40: return {.604f,.911f,.818f};
+    case Model::GTR: return {.214f,.981f,1.058f};
+    case Model::LFA: return {.280f,.961f,.944f};
+    case Model::Civic: return {.513f,.965f,.982f};
+    case Model::RAV4: return {.358f,1.024f,1.199f};
+    case Model::Model3: return {.391f,.955f,1.017f};
+    case Model::Vale: return {.434f,.968f,1.017f};
+    case Model::Alder: return {.493f,.957f,1.092f};
+    case Model::Headland: return {.514f,1.086f,1.299f};
+    default: return {s.eye.x+.44f,.5f*s.width,s.eye.z-.13f};
+    }
+}
 
-Mesh sideMirror(Model model,int finish,int side) {
-    const Spec& s=spec(model);
-    if (s.bike) return {};
-    const bool center=model==Model::McLarenF1, wing=side<0 && !center;
+void cabinMirrorPod(Geo deck,const Spec& s,int finish,int side,bool wing) {
+    const Model model=s.model;
+    const bool center=model==Model::McLarenF1;
+    const bool farDoor=wing && (side>0 || center);
     const bool track=trackWheel(s) || angular(s), tall=highSeat(s);
     const bool classic=gated(s) || model==Model::Huayra || model==Model::Monarch;
     const float width=cabinWidth(s);
-    // With the driver's head 50 mm back the glass centres bear about 34 degrees.
-    // The far door is beyond that cone, so its camera feeds a binnacle on
-    // the passenger dash. The F1 has matching pods on both sides of the dash.
+    // The forward displays sit about 34 degrees either side of the driver.
     const float offset=wing?clamp(.47f*s.width+s.eye.y,.53f,.61f):
                        center?.492f:tall?.600f:track?.548f:.577f;
-    const float reach=offset/.675f-.050f;
     const float drop=wing?offset*.316f:model==Model::Model3?.145f:
                      everyday(model)?.158f:center?.149f:track?.166f:.183f;
+    V3 at{offset/.675f-.050f,s.eye.y+side*offset,-drop};
+    float yaw=side*(wing?.43f:.56f);
+    if (farDoor) {
+        // Keep the whole face behind the cockpit pillar and above the door trim.
+        const V3 glass=outsideGlass(s);
+        at={std::min(glass.x-s.eye.x,.61f),side*glass.y,clamp(glass.z-s.eye.z,-.158f,-.052f)};
+        yaw=.70f*std::atan2(at.y-s.eye.y,at.x+.050f);
+    }
     const float w=offset*(tall?.164f:track?.149f:.157f),h=w*9/16;
     const float depth=wing?(track?.063f:.082f):.034f;
-    const float yaw=side*(wing?.43f:.56f);
-    Mesh result;
-    Geo deck{result,pose({s.eye.x,0,s.eye.z},0)};
-    Geo pod=deck.local({reach,s.eye.y+side*offset,-drop},yaw,wing?-.118f:-.166f);
+    Geo pod=deck.local(at,yaw,wing?-.118f:-.166f);
     const Mat enamel=lacquer(paintColor(model,finish));
     const Mat cap=wing && model!=Model::Civic?enamel:track?gunmetal:hide;
     const Mat trim=classic?machined:steel(mixColor(0x656d78,cabinTrim(s),track?.74f:.33f));
     if (wing) {
         // Taper the swept arm into a pivot behind the lower inner corner.
-        const V3 root{reach-.105f,side*(width+.034f),-.255f};
+        const V3 root{at.x+(farDoor?.105f:-.105f),side*(width+.034f),-.255f};
         const V3 pivot=pod.frame.point({depth*.48f,-side*w*.50f,-h*.76f})-deck.frame.origin;
         const float span=len(pivot-root);
         Geo arm=along(deck,root,pivot,Up);
@@ -3314,7 +3602,7 @@ Mesh sideMirror(Model model,int finish,int side) {
             {span,0,.017f,.023f}},12,.38f);
         deck.ellipsoid(pivot,{.023f,.024f,.019f},graphite,12,6);
     } else {
-        Geo shoe=deck.local({reach+.029f,s.eye.y+side*offset,0},yaw);
+        Geo shoe=deck.local({at.x+.029f,at.y,0},yaw);
         const float neck=-drop-h*.74f;
         padded(shoe,suede,{{-.277f,0,.045f,.096f},{-.246f,0,.039f,.082f},
             {-.235f,0,.025f,.059f},{neck-.010f,-.012f,.011f,.034f},
@@ -3349,19 +3637,37 @@ Mesh sideMirror(Model model,int finish,int side) {
         const auto edge=pod.vertex(p,-forwardAxis,{.5f-.5f*p.y/w,.5f-.5f*p.z/h},mirrorFeed);
         pod.face(hub,edge,i+1==count?hub+1:edge+1);
     }
+}
+
+} // namespace
+
+Mesh sideMirror(Model model,int finish,int side,bool intact) {
+    const Spec& s=spec(model);
+    if (s.bike) return {};
+    Mesh result;
+    Geo deck{result,pose({s.eye.x,0,s.eye.z},0)};
+    // Both faces share this side's Display section and its single live texture.
+    if (side>0 || model==Model::McLarenF1) cabinMirrorPod(deck,s,finish,side,false);
+    if (intact) cabinMirrorPod(deck,s,finish,side,true);
     return result;
 }
 
 void cabin(Geo g,const Spec& s,bool open) {
-    // On bikes with a fitted saddle, the rider looks through the actual fairing.
-    if (s.seatHeight>0) return;
     if (s.bike) {
-        bikeInterior(g,s);
-        pegs(g,s);
+        // The shell carries the tank, pegs and glass on every bike.
+        if (s.seatHeight>0) return;
+        if (s.model==Model::GoldWing) {
+            touringControls(g,s);
+            return;
+        }
+        const Frame mount=clusterMount(s);
+        bikeCluster(g.local(mount),s);
+        if (s.model==Model::Kite)
+            for (float side : {-1.f,1.f}) clusterStay(g,bikeHeadstock(s),mount,side);
     } else {
         carInterior(g,s,open);
         Geo driver=g.local(s.eye);
-        driverTorso(driver);
+        driverTorso(driver,true);
         driverLap(driver,s);
     }
 }
@@ -3382,7 +3688,7 @@ void occupied(Geo g,const Spec& s,int finish) {
     Spec fitted=s;
     fitted.eye+=shift;
     const auto first=g.mesh.vertices.size();
-    furnishings(g,fitted,width);
+    furnishings(g,fitted,width,false);
     if (everyday(s.model)) {
         // The exterior floor narrows between the rear wheel housings.
         Geo deck=g.local({fitted.eye.x,0,fitted.eye.z+cabinFloor(fitted)});
@@ -3411,7 +3717,7 @@ void occupied(Geo g,const Spec& s,int finish) {
         g.mesh.append(parts[i],g.local(frames[i]).frame);
     }
     Geo driver=g.local(fitted.eye);
-    driverTorso(driver);
+    driverTorso(driver,false);
     upperSleeves(driver,fitted,frames);
     fullFace(driver.local({-.075f,0,-.028f}),s);
     if (s.model==Model::Valkyrie) fitValkyrieCabin(std::span(g.mesh.vertices).subspan(first));
@@ -3458,12 +3764,10 @@ void liveCabin(Geo g,const Vehicle& v,bool cockpit) {
     const bool apart=v.rider.off() || (!cockpit && v.rider.loose()); // riderParts draws them.
     g.mesh.append(steeringControls(s,!apart),g.local(barTurn(s,steer)).frame);
     if (apart) return;
-    if (!cockpit) {
-        static thread_local std::array<Mesh,ModelCount> jackets;
-        Mesh& coat=jackets[static_cast<int>(s.model)];
-        if (coat.empty()) jacket({coat},s);
-        g.mesh.append(coat,g.local(riderSpine(s,steer)).frame);
-    }
+    static thread_local std::array<std::array<Mesh,2>,ModelCount> jackets;
+    Mesh& coat=jackets[static_cast<int>(s.model)][cockpit];
+    if (coat.empty()) jacket({coat},s,cockpit);
+    g.mesh.append(coat,g.local(riderSpine(s,steer,cockpit)).frame);
     for (float side : {-1.f,1.f}) riderArm(g,g,s,steer,side,cockpit);
 }
 

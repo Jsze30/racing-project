@@ -40,6 +40,8 @@ The rear stays in line even at full lock, unless you pull the handbrake or throw
 If it swings out, steer the way it slides to catch it.
 
 Press **C**, **RB** or **R1** to cycle to the cockpit.
+Move the mouse or right stick to look over either shoulder in a car or on a bike.
+The view starts to center itself after 2.5 seconds at rest or 0.6 seconds at speed.
 Use the hood and fenders to judge the width of the car.
 Check the center mirror for traffic behind you and the side mirrors for cars pulling alongside.
 If a hit breaks a side mirror in free drive, press **Q**, **Y** or **Triangle** to repair it.
@@ -280,7 +282,7 @@ Roll back toward level to stop losing height.
 Pull back or hold **W** to tighten a turn at the cost of speed.
 Add airbrake to tighten it further.
 Use **Q / E** or the bumpers for small heading corrections.
-Look around with the mouse or right stick.
+In the cockpit, move the mouse or right stick to look back over either wing.
 Flight controls leave your saved road bindings unchanged.
 You can also fly with a [phone](#phone-controller) or a [RadioMaster Pocket](#rc-transmitter).
 
@@ -389,6 +391,7 @@ Held down, the same button burns nitro.
 | Open the garage at rest in the berth | Tap Space | Tap A | Tap Cross |
 | Find the dock | G | Click right stick | Click right stick |
 
+At the helm, use the mouse or right stick to look all the way around before leaving the berth.
 Use short bursts of power to steer out of the berth.
 The Sea-Doo RXP-X steers with its jet, so keep some power on through a turn or it will run wide.
 Fast hulls lift the bow as they accelerate, then level out as they climb onto the surface.

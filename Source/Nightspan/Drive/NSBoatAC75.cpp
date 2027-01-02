@@ -10,6 +10,7 @@ constexpr Mat Skin{0x24282d,.34f,.25f}, Cloth{0x2b3036,.55f,.12f}, Film{0x3c434a
 constexpr float Stern=-9.1f, Tip=10.2f, Step=1.6f, Floor=.29f;
 constexpr float Pits[]{-5.65f,-4.25f,-2.85f,-1.45f};
 constexpr float Lane=1.50f, Half=.33f, Long=.56f; // Where the crew sits: the middle of the trench and half the size of one hole.
+constexpr float Crank=.38f, Axle=.83f, Throw=.17f; // From the pit centre and floor.
 
 float along(float u) {return 1-std::pow(1-u,1.35f);}
 float beam(float x) {return section(x,{{Stern,2.02f},{-6,2.38f},{-1.5f,2.50f},{2.5f,2.22f},{5.5f,1.55f},{8,.78f},{9.6f,.24f},{Tip,.05f}});}
@@ -73,11 +74,17 @@ void decks(Geo g,Mat paint,int detail) {
         sweep(g,{{p+V3{-.02f,0,.05f},Half+.05f,.17f},{p+V3{.12f,0,.05f},Half+.03f,.15f},{p+V3{.34f,0,.03f},.24f,.08f},{p+V3{.52f,0,-.01f},.10f,.02f}},Skin,detail ? 8 : 16,detail ? 1 : 3,.25f);
         const float a=x-Long,b=x+Long;
         pipe(g,{on(b,in-.02f),on(a+.1f,in-.02f),on(a,in+.08f),on(a,outer-.08f),on(a+.1f,outer+.02f),on(b,outer+.02f)},.032f,Skin,detail ? 4 : 7,detail ? 1 : 3);
-        if (!detail) for (float s:{-1.f,1.f}) { // Cranks that make the pressure for the sails.
-            if (x==Pits[0]) break;
-            g.tube({x+.38f,Lane,1.12f},{x+.38f,Lane+s*.13f,1.12f},.020f,Brushed,8);
-            g.beam({x+.38f,Lane+s*.13f,1.12f},{x+.38f,Lane+s*.13f,1.12f+s*.17f},.03f,.018f,Brushed);
-            g.tube({x+.38f,Lane+s*.13f,1.12f+s*.17f},{x+.38f,Lane+s*.25f,1.12f+s*.17f},.017f,Black,8);
+        if (detail || x==Pits[0]) continue;
+        // A low saddle beside the hydraulic grinder. Both are bolted to the trench floor.
+        const V3 seat{x-.18f,Lane,Floor},base{x+Crank,Lane,Floor};
+        g.tube(seat,seat+Up*.36f,.040f,Skin,8);
+        cushion(g,seat+Up*.36f,{.29f,.31f,.09f},.035f,Grip,1);
+        g.cone(base,base+Up*Axle,.10f,.055f,Skin,8);
+        for (float s:{-1.f,1.f}) {
+            const V3 end=base+V3{0,s*.13f,Axle},pin=end+Up*(s*Throw);
+            g.tube(base+Up*Axle,end,.020f,Brushed,8);
+            g.beam(end,pin,.03f,.018f,Brushed);
+            g.tube(pin,pin+V3{0,s*.12f,0},.017f,Black,8);
         }
     }
     // Tracks for the sails, hatches.
@@ -212,25 +219,30 @@ void fittings(Watercraft& out,Geo half,Geo g,Mat paint,int detail) {
         g.tube({-8.98f,0,sheer(Stern)+.02f},{-8.98f,0,sheer(Stern)+.30f},.030f,lit(0xfff0d0,4),detail ? 4 : 8);
     }
     // Eight aboard, four to a side. The helmsman of the starboard side has her now.
-    const auto sailor=[&](Geo at,bool steers,int d) {
+    const auto sailor=[&](bool steers,float side) {
         Crew c;
         c.helmet=true;
         c.suit=0x1b1f25;
         c.vest=paint.color;
-        c.hip={-.06f,0,.955f};
-        c.chest=steers ? V3{0,0,1.445f} : V3{.05f,0,1.40f};
-        c.hand=steers ? std::array<V3,2>{V3{.52f,-.19f,1.10f},{.52f,.19f,1.10f}} : std::array<V3,2>{V3{.42f,-.19f,.66f},{.42f,.19f,1.00f}};
-        c.foot={V3{-.16f,-.13f,0},V3{.05f,.13f,0}};
-        crew(at,c,d);
+        if (steers) {
+            c.hip={-.06f,0,.955f};
+            c.chest={0,0,1.445f};
+            c.hand={V3{.49f,-.20f,1.10f},V3{.49f,.20f,1.10f}};
+            c.foot={V3{-.16f,-.13f,0},V3{.05f,.13f,0}};
+        } else {
+            // Lean into the handles, keeping the helmets below the helmsman's line of sight.
+            c.hip={-.13f,0,.51f};
+            c.chest={.08f,0,.935f};
+            c.hand={V3{Crank+.05f,-.19f,Axle-side*Throw},V3{Crank+.05f,.19f,Axle+side*Throw}};
+            c.foot={V3{.09f,-.13f,0},V3{.15f,.13f,0}};
+        }
+        return c;
     };
     for (float s:{-1.f,1.f}) for (float x:Pits) {
         const V3 p{x-.05f,s*Lane,Floor};
-        if (s>0 && x==Pits[0]) {
-            Mesh man;
-            sailor(Geo{man},true,detail);
-            out.parts.push_back({Watercraft::Moves::Crew,p,std::move(man)});
-        } else if (detail<2) sailor(g.local(p),x==Pits[0],detail+1);
-        else g.ellipsoid(p+V3{.03f,0,1.52f},{.15f,.20f,.26f},paint,4,2);
+        if (s>0 && x==Pits[0]) helmsman(out,p,sailor(true,s),detail);
+        else if (detail<2) crew(g.local(p),sailor(x==Pits[0],s),detail+1);
+        else g.ellipsoid(p+V3{.03f,0,x==Pits[0] ? 1.52f : .98f},{.15f,.20f,.26f},paint,4,2);
     }
     for (float s:{-1.f,1.f}) {
         const V3 hub{Pits[0]+.47f,s*Lane,Floor+1.10f};

@@ -128,16 +128,13 @@ void lantern(Geo g,V3 top,float r,int detail) {
 }
 
 // Stands as a skipper does, in white with a red sash and a straw hat.
-void gondolier(Geo g,int detail) {
+void gondolier(Watercraft& out,int detail) {
     const Mat red{0xa8161f,.7f},straw{0xe2c98f,.8f};
-    Crew c;
-    c.hip={-.06f,0,.955f};
-    c.chest={0,0,1.445f};
-    c.hand={V3{.52f,-.19f,1.10f},V3{.52f,.19f,1.10f}};
-    c.foot={V3{-.16f,-.17f,0},V3{.05f,.16f,0}};
+    Crew c=skipperPose(false);
     c.suit=0x15181f;
     c.vest=0xece6d8;
-    crew(g,c,detail);
+    night::helmsman(out,{-3.90f,.18f,Stand},c,detail);
+    Geo g{out.parts.back().mesh};
     const int sides=detail==0 ? 20 : detail==1 ? 10 : 6;
     const V3 crown{.018f,0,1.672f};
     g.tube(crown,crown+Up*.012f,.185f,straw,sides);
@@ -219,9 +216,7 @@ void aboard(Watercraft& out,Geo half,Geo g,Mat paint,int detail) {
     if (detail>1) w.beam({0,-.22f,0},{0,.22f,0},.028f,.028f,Brass);
     else for (float s:{-1.f,1.f}) pipe(w,{{.02f,0,0},{.01f,s*.08f,.015f},{0,s*.19f,0},{-.015f,s*.25f,-.015f}},.014f,Brass,detail ? 4 : 8,detail ? 1 : 3);
     out.parts.push_back({Watercraft::Moves::Wheel,hub,std::move(grip)});
-    Mesh man;
-    gondolier(Geo{man},detail);
-    out.parts.push_back({Watercraft::Moves::Crew,{-3.90f,.18f,Stand},std::move(man)});
+    gondolier(out,detail);
 }
 
 void fittings(Watercraft& out,Geo half,Geo g,int detail) {

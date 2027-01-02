@@ -1,5 +1,4 @@
-#include "NSAircraft.h"
-#include "NSCoachwork.h"
+#include "NSAirwork.h"
 
 #include <numeric>
 #include <optional>
@@ -734,7 +733,9 @@ V3 railing(const Office& o,float u) {
     return {.15f+.61f*u,o.width+.014f-.036f*t*t,lerp(o.sill,o.top-o.droop,t)};
 }
 
-void sidewall(Geo g,const Office& o) {
+float shelfHeight(const Office& o) {return std::min(o.sill,o.top-o.droop)-.20f;}
+
+void sidewall(Geo g,const Office& o,bool helicopter) {
     const float width=o.width,end=o.top-o.droop;
     const Mat trim=o.trim,hide=o.wall;
     const auto sill=[&](float u){return railing(o,u);};
@@ -773,15 +774,206 @@ void sidewall(Geo g,const Office& o) {
         g.tube(a+piping,b+piping,.003f,trim,6,false);
     }
     // A console with switches under each arm.
-    const float inner=width-.150f,shelf=std::min(o.sill,end)-.20f;
+    const float inner=width-.150f,shelf=shelfHeight(o);
     g.box({.02f,.5f*(inner+width),.5f*(shelf+Floor)},{.92f,width-inner,shelf-Floor},seal);
+    if (!helicopter) {
+        // Return the padding behind the elbow and enclose the aft end of the rail.
+        for (int i=0;i<4;++i) {
+            skin(g,hide,6,5,[&](float u,float v) {
+                const V3 p=sill(Aft*(1-(i+.018f+.964f*u)*.25f));
+                return p-V3{0,.008f+.012f*std::sin(Pi*u)*std::sin(Pi*v),.39f*(1-v)+.036f};
+            });
+        }
+        g.beam(sill(Aft),sill(Aft)+V3{0,0,-.41f},.044f,.055f,frameMetal);
+        // Splice the straight seal to the descending front section without an open mitre.
+        g.box(sill(0),{.035f,.057f,.051f},o.frame);
+        g.ellipsoid(sill(0)+Up*.020f,{.024f,.013f,.013f},seal,10,6);
+        for (float u : {-.95f,-.38f,0.f,.37f,.77f}) {
+            const V3 at=sill(u)-V3{0,.024f,.008f};
+            g.tube(at,at-V3{0,.007f,0},.005f,alloy,8);
+        }
+        // The latch is bolted to the rail. Its grip hangs below the sight line.
+        Geo latch=g.local({-.185f,width-.025f,o.sill-.045f});
+        latch.box({},{.105f,.035f,.079f},o.frame);
+        latch.tube({},{0,-.031f,0},.023f,alloy,16);
+        latch.beam({0,-.028f,0},{.108f,-.034f,-.020f},.014f,.017f,o.trim);
+        latch.tube({.05f,-.031f,-.009f},{.118f,-.035f,-.022f},.012f,seal,10);
+        latch.tube({0,-.031f,0},{0,-.035f,0},.009f,keyCap,8);
+        return;
+    }
     for (int row=0;row<7;++row) for (int col=0;col<3;++col)
         g.box({-.32f+.085f*row,inner+.032f+.036f*col,shelf+.004f},{.040f,.018f,.012f},(row*3+col)%5==0 ? trim : keyCap);
 }
 
+V3 sideStickPivot(const Office& o) {
+    return {.47f,o.middle>0 ? -std::min(.38f,o.width-o.middle-.08f) : o.width-.075f,-.345f};
+}
+
+// A removable switch panel. The same mounting pattern takes toggles or lit pushbuttons.
+void switchPanel(Geo g,const Office& o,std::string_view label,bool toggles) {
+    bezel(g,.196f,.098f,.024f,.008f,frameMetal,seal);
+    for (float s : {-1.f,1.f}) {
+        for (float t : {-1.f,1.f}) fastener(g,{0,s*.088f,t*.039f});
+        inlay(g,{-.0006f,s*.057f,.035f},.044f,.0015f,legend);
+    }
+    g.text({-.001f,0,.035f},{0,1,0},Up,label,.011f,legend);
+    dial(g.local({0,-.060f,-.006f}),.018f);
+    for (int i=0;i<3;++i) {
+        Geo key=g.local({0,-.014f+.038f*i,-.012f});
+        inlay(key,{-.0006f,0,.028f},.022f,.004f,i==0 ? o.light : keyCap);
+        if (toggles) {
+            key.tube({},{-.007f,0,0},.011f,alloy,8);
+            key.tube({-.007f,0,0},{-.024f,0,i==1 ? -.009f : .009f},.0035f,legend,8);
+        } else {
+            key.box({-.003f,0,0},{.007f,.032f,.036f},well);
+            key.box({-.008f,0,0},{.006f,.026f,.030f},keyCap);
+            inlay(key,{-.0115f,0,.004f},.014f,.003f,i==2 ? o.light : legend);
+        }
+    }
+}
+
+void consoles(Geo eye,Geo middle,Craft craft,const Office& o) {
+    const auto& type=skyport::airframe(craft);
+    const bool vintage=type.engine==skyport::Engine::Piston || craft==Craft::SR71 || craft==Craft::Hercules || craft==Craft::Concorde;
+    const float shelf=shelfHeight(o);
+    for (float s : {-1.f,1.f}) {
+        const float y=s*(o.width-.078f);
+        if (o.bare) {
+            // Bolt a small switch box between the longerons of the aerobatic planes.
+            middle.box({.228f,s*(o.width-.026f),o.sill-.128f},{.21f,.066f,.112f},seal);
+            switchPanel(middle.local({.228f,s*(o.width-.061f),o.sill-.125f},s*Pi*.5f,-.23f),o,s<0 ? "POWER" : "RADIO",true);
+            continue;
+        }
+        // Cant the legends and switches towards the pilot. Back the inclined plate all the way to the wall.
+        Geo bank=middle.local({.127f,s*(o.width-.062f),o.sill-.122f},s*Pi*.5f,-.38f);
+        bank.box({.05f,0,0},{.078f,.19f,.092f},seal);
+        switchPanel(bank,o,s<0 ? "LIGHTS" : "AUDIO",vintage || s<0);
+        Geo deck=middle.local({0,y,shelf});
+        deck.box({.048f,0,.006f},{.85f,.142f,.012f},o.face);
+        if (o.power==Power::Collective && s<0) {
+            // The lift lever travels through the inboard edge of the left console.
+            deck.box({.204f,.060f,.014f},{.258f,.034f,.006f},well);
+            for (float t : {-1.f,1.f})
+                deck.box({.204f,.060f+.019f*t,.018f},{.258f,.005f,.012f},alloy);
+        } else {
+            const bool electric=type.engine==skyport::Engine::Ion || type.engine==skyport::Engine::Electric;
+            switchPanel(deck.local({.17f,0,.032f},s*Pi*.5f,-Pi*.5f),o,s>0 ? "NAV" : electric ? "POWER" : "FUEL",vintage);
+        }
+        // Padded elbow rest, edge binding and rear breaker panel.
+        deck.box({-.066f,0,.026f},{.21f,.112f,.028f},seal);
+        deck.ellipsoid({-.066f,0,.039f},{.114f,.055f,.021f},o.shield,20,8);
+        for (float t : {-1.f,1.f})
+            deck.tube({-.365f,t*.067f,.014f},{.47f,t*.067f,.014f},.003f,o.trim,6);
+        for (int i=0;i<4;++i) for (float t : {-1.f,1.f}) {
+            const V3 p{-.342f+i*.043f,t*.027f,.012f};
+            deck.tube(p,p+Up*.009f,.014f,frameMetal,8);
+            deck.tube(p+Up*.009f,p+Up*.017f,.009f,seal,8);
+        }
+    }
+    if (o.grip==Grip::Stick || o.grip==Grip::Ring) {
+        const V3 pivot{.525f,0,o.root};
+        eye.tube({.525f,0,-.98f},pivot,.069f,frameMetal,16);
+        eye.cone(pivot,pivot+Up*.027f,.060f,.047f,seal,16);
+        eye.torus(pivot+Up*.005f,Up,.061f,.003f,alloy,18,5);
+    } else if (o.grip==Grip::Side) {
+        // The first fold sits on the console. The last encloses the pivot at full stick travel.
+        const V3 pivot=sideStickPivot(o);
+        Geo stick=eye.local(pivot);
+        const float rise=pivot.z-shelf;
+        // The captain of a wide cabin has an inboard armrest clear of the outer wall.
+        const float depth=o.middle>0 ? shelf+.98f : .20f;
+        stick.box({0,0,-rise-.5f*depth},{.164f,.119f,depth},seal);
+        stick.box({0,0,-rise+.012f},{.164f,.122f,.024f},o.face);
+        stick.tube({0,0,-rise+.024f},{0,0,-rise+.030f},.052f,alloy,20);
+        for (int i=0;i<4;++i) {
+            const float z=lerp(-rise+.030f,0.f,i*.25f),next=lerp(-rise+.030f,0.f,(i+1)*.25f);
+            const float r=.043f-.006f*i;
+            stick.cone(Up*z,Up*((z+next)*.5f),r,r+.004f,seal,20,false);
+            stick.cone(Up*((z+next)*.5f),Up*next,r+.004f,r-.006f,seal,20,i==3);
+        }
+        stick.ellipsoid({}, {.019f,.019f,.011f},seal,16,6);
+        for (float s : {-1.f,1.f}) for (float t : {-1.f,1.f})
+            fastener(stick.local({0,0,-rise+.024f},0,-Pi*.5f),{0,t*.046f,s*.067f});
+    }
+    if (o.power==Power::Pedestal) {
+        // Separate gates on the common throttle quadrant. The radio panels sit aft of the lever travel.
+        middle.box({.40f,0,-.73f},{.62f,.30f,.52f},o.face);
+        for (int i=0;i<2;++i)
+            switchPanel(middle.local({.172f+.126f*i,0,-.447f},0,-Pi*.5f),o,i ? "COMM" : "NAV",vintage);
+        Geo quadrant=middle.local({.55f,0,-.47f});
+        quadrant.box({0,0,.012f},{.184f,.238f,.024f},frameMetal);
+        for (int i=0;i<o.levers;++i) {
+            const float y=(i-.5f*(o.levers-1))*.050f;
+            quadrant.box({0,y,.025f},{.131f,.025f,.004f},well);
+            for (float s : {-1.f,1.f})
+                quadrant.box({0,y+.016f*s,.028f},{.134f,.004f,.009f},alloy);
+        }
+        for (float s : {-1.f,1.f}) {
+            middle.tube({.10f,.139f*s,-.467f},{.69f,.139f*s,-.467f},.006f,o.trim,8);
+            for (int i=-3;i<=3;++i)
+                quadrant.box({.018f*i,s*.105f,.025f},{.003f,.012f,.003f},i==3 ? o.light : legend);
+        }
+    } else if (o.power==Power::Overhead) {
+        middle.box({.60f,0,.49f},{.20f,.19f,.14f},o.face);
+        for (float s : {-1.f,1.f}) {
+            middle.box({.60f,s*.031f,.419f},{.118f,.025f,.004f},well);
+            middle.tube({.51f,s*.082f,.416f},{.69f,s*.082f,.416f},.006f,alloy,8);
+        }
+    } else if (o.power==Power::Console) {
+        // The lever pivots are under the slotted quadrant. The marks span idle to full power.
+        Geo gate=eye.local({.46f,-(o.width-.085f),-.37f});
+        gate.box({0,0,-.127f},{.242f,.131f,.226f},seal);
+        if (o.bare) gate.beam({0,0,-.217f},{-.12f,-.082f,-.43f},.034f,.040f,o.trim);
+        gate.box({0,0,-.010f},{.238f,.128f,.020f},o.face);
+        for (int i=0;i<o.levers;++i) {
+            const float y=(i-.5f*(o.levers-1))*.036f;
+            gate.box({.004f,y,.001f},{.096f,.022f,.003f},well);
+            for (float s : {-1.f,1.f})
+                gate.box({.004f,y+s*.013f,.003f},{.098f,.003f,.006f},alloy);
+        }
+        for (int i=-4;i<=4;++i)
+            gate.box({.004f+i*.01f,.048f,.0006f},{.002f,i%4 ? .009f : .016f,.001f},i==4 ? o.light : legend);
+        for (float s : {-1.f,1.f}) {
+            Geo plate=gate.local({.082f*s,0,.001f},0,-Pi*.5f);
+            dial(plate,.015f);
+            for (float t : {-1.f,1.f}) fastener(plate,{0,t*.048f,.022f*s});
+        }
+    }
+}
+
 // The seat of the pilot and the wall behind it.
-void seat(Geo g) {
+void seat(Geo g,Craft craft,const Office& o,bool occupied=true) {
     const Mat cloth{0x2c332c,.9f};
+    if (!skyport::helicopter(craft)) {
+        const bool cabin=o.middle>0;
+        const Mat cushion=cabin || o.bare ? o.wall : cloth;
+        airwork::chair(g.local({0,0,-.75f}),.44f,cushion,frameMetal,0);
+        g.beam({-.30f,0,-.69f},{-.452f,0,.063f},.32f,.042f,seal);
+        // Shoulder webbing, adjuster buckles and the lap belt lie on the cushions.
+        const Mat belt=o.bare ? Mat{0xa82e20,.86f} : cabin ? padding : Mat{0x726f54,.86f};
+        for (float s : {-1.f,1.f}) {
+            const V3 shoulder{-.286f,s*.095f,-.052f},hip{-.159f,s*.132f,-.666f};
+            g.beam({-.414f,s*.095f,-.056f},shoulder,.045f,.007f,belt);
+            g.beam(shoulder,hip,.045f,.008f,belt);
+            Geo slide=g.local(lerp(shoulder,hip,.32f),0,.20f);
+            slide.box({},{.013f,.056f,.037f},alloy);
+            slide.box({.008f,0,0},{.006f,.042f,.019f},belt);
+            if (!occupied) g.beam(hip,{.076f,s*.022f,-.664f},.046f,.008f,belt);
+            g.beam({-.47f,s*.17f,-.62f},{-.47f,s*.17f,-.074f},.027f,.04f,frameMetal);
+            const V3 heel{.748f,s*.122f,-.965f},toe{.802f,s*.122f,-.832f};
+            g.beam(heel,toe,.102f,.015f,frameMetal);
+            g.beam(toe,{.915f,toe.y,-.98f},.023f,.025f,seal);
+            for (int i=1;i<5;++i) {
+                const V3 step=lerp(heel,toe,.2f*i)-V3{.009f,0,0};
+                g.tube(step-V3{0,.048f,0},step+V3{0,.048f,0},.004f,alloy,6);
+            }
+        }
+        if (occupied) return;
+        g.tube({.075f,0,-.675f},{.075f,0,-.65f},.037f,alloy,16);
+        g.tube({.075f,0,-.65f},{.075f,0,-.646f},.029f,seal,16);
+        g.box({.075f,0,-.643f},{.015f,.041f,.009f},{0x9e3026,.6f});
+        return;
+    }
     g.box({-.02f,0,-.76f},{.50f,.46f,.14f},cloth);
     g.box({-.34f,0,-.44f},{.13f,.46f,.70f},cloth);
     g.box({-.36f,0,-.02f},{.10f,.27f,.20f},seal);
@@ -859,7 +1051,38 @@ void helicopterWindows(Geo g,Craft craft,const Office& o) {
     for (float y : {-.067f,.067f}) fastener(bank,{0,y,.04f});
 }
 
-// The right half of the windows of a cabin: posts, a slim header and glass above it, so the pilot sees into a climb or a turn.
+// The deck rolls in towards the back of the seat. Keep the bow behind the wing sight line.
+void aftDeck(Geo g,Craft craft,const Office& o) {
+    const float width=o.width+.014f,level=o.sill+.04f;
+    const bool framed=o.bow.x>0 || craft==Craft::F16;
+    const float narrow=framed ? .76f : .58f;
+    const auto deck=[&](float u,float v) {
+        return V3{-.54f-.41f*u,width*lerp(1.f,narrow,u)*v,level-.028f*v*v-.042f*u};
+    };
+    skin(g,o.shield,5,10,deck,true);
+    for (int i=0;i<6;++i) {
+        const float a=i/6.f,b=(i+1)/6.f;
+        g.tube(deck(a,1),deck(b,1),.021f,o.frame,8,false);
+        g.beam(deck(a,1)+Up*.014f,deck(b,1)+Up*.014f,.009f,.008f,o.trim);
+    }
+    // A flush access hatch with louvres underneath the canopy hinge.
+    Geo hatch=g.local({-.706f,.126f,level-.017f},0,.102f);
+    hatch.box({},{.246f,.161f,.012f},frameMetal);
+    for (int i=0;i<7;++i) hatch.box({(i-3)*.026f,0,.007f},{.012f,.106f,.004f},seal);
+    if (!framed) return; // A one-piece bubble has no crossing member.
+    const auto hoop=[&](float t) {
+        const V3 foot=deck(1,1);
+        const float a=t*.5f*Pi;
+        return V3{foot.x+.12f*std::cos(a),foot.y*std::sin(a),lerp(foot.z,.25f,std::cos(a))};
+    };
+    for (int i=0;i<18;++i) {
+        const V3 a=hoop(i/18.f),b=hoop((i+1)/18.f);
+        g.tube(a,b,.014f,o.frame,10,false);
+        g.tube(a+V3{.012f,0,0},b+V3{.012f,0,0},.005f,seal,8,false);
+    }
+}
+
+// The right half of the windows of a cabin, including the overhead lining and window seals.
 void windowFrames(Geo g,Craft craft,const Office& o) {
     if (skyport::helicopter(craft)) return helicopterWindows(g,craft,o);
     const float brow=o.brow,width=o.width+.02f;
@@ -873,7 +1096,26 @@ void windowFrames(Geo g,Craft craft,const Office& o) {
         const float y=u*width;
         return V3{front(y)-.10f+.05f*(1-v),y,brow+.035f*(1-v)};
     });
-    g.quad({-.55f,0,brow+.24f},{-.55f,width,brow+.24f},{-.30f,width,brow+.24f},{-.30f,0,brow+.24f},o.wall);
+    // Leave eyebrow windows beside the centre spine, with a curved padded return above the side glass.
+    const auto liner=[&](float u,float v) {
+        return V3{lerp(-.55f,.49f-.14f*v*v,u),width*v,brow+.124f-.084f*v*v*v};
+    };
+    skin(g,o.wall,4,18,liner,true);
+    for (int i=0;i<12;++i) {
+        const V3 a=liner(1,i/12.f),b=liner(1,(i+1)/12.f);
+        g.tube(a,b,.016f,metal,8,false);
+        g.tube(a-Up*.013f,b-Up*.013f,.006f,seal,8,false);
+    }
+    g.beam(liner(0,.75f),liner(1,.75f),.022f,.014f,metal);
+    g.beam({-.30f,width,o.sill},{-.30f,width,brow+.04f},.054f,.055f,metal);
+    g.tube({-.277f,width-.018f,o.sill},{-.277f,width-.018f,brow+.03f},.008f,seal,8);
+    g.tube({-.29f,width-.016f,brow+.008f},{.56f,width-.016f,brow+.008f},.008f,seal,8);
+    // Grab handle and its two bosses on the rear doorpost.
+    for (float z : {-.015f,.174f}) {
+        g.tube({-.32f,width,z},{-.32f,width-.025f,z},.025f,metal,12);
+        g.tube({-.32f,width-.025f,z},{-.32f,width-.068f,z},.011f,alloy,10);
+    }
+    g.tube({-.32f,width-.068f,-.027f},{-.32f,width-.068f,.186f},.014f,seal,12);
     g.beam({front(width)-.08f,width,brow+.03f},{-.32f,width,brow+.03f},.04f,.045f,metal);
     g.quad({-.55f,width,o.sill},{-.30f,width,o.sill},{-.30f,width,brow+.25f},{-.55f,width,brow+.25f},o.wall);
     const auto post=[&](float y,float wide) {
@@ -906,10 +1148,117 @@ void windowFrames(Geo g,Craft craft,const Office& o) {
     }
     // Switches overhead, on a spine between the seats.
     if (o.middle==0) return;
-    g.box({.25f,.05f,brow+.040f},{1.12f,.10f,.03f},metal);
-    g.box({.22f,.10f,brow+.030f},{.52f,.20f,.03f},o.face);
-    for (int row=0;row<7;++row) for (int col=0;col<3;++col)
-        g.box({.0f+.07f*row,.035f+.055f*col,brow+.011f},{.028f,.016f,.012f},(row+2*col)%6==0 ? o.light : keyCap);
+    g.box({.25f,.05f,brow+.062f},{1.12f,.10f,.074f},metal);
+    g.box({.14f,.11f,brow+.075f},{.68f,.22f,.114f},o.face);
+    g.tube({-.20f,.217f,brow+.018f},{.48f,.217f,brow+.018f},.008f,seal,8);
+    Geo vent=g.local({-.115f,.11f,brow+.017f},0,.5f*Pi);
+    outlet(vent,.049f,o.trim);
+    for (int i=0;i<5;++i) {
+        const float y=.038f+.036f*i;
+        g.box({-.027f,y,brow+.015f},{.028f,.027f,.012f},seal);
+        g.box({-.027f,y,brow+.008f},{.016f,.019f,.003f},i==2 ? o.light : keyCap);
+    }
+}
+
+// The same sage coveralls and webbing as the crew seen through the canopy.
+constexpr Mat flightSuit{0x424e49,.78f},webbing{0x9d936f,.72f},leather{0x303438,.54f,0,.07f};
+constexpr V3 flightShoulder(float s) {return {-.048f,.178f*s,-.222f};}
+
+// Only the captain's seat is occupied. Keep the lap, pockets and boots in the fixed mesh.
+void seatedPilot(Geo eye,const Office& o) {
+    const bool column=o.grip==Grip::Stick || o.grip==Grip::Ring;
+    eye.ellipsoid({-.082f,0,-.406f},{.139f,.184f,.265f},flightSuit,16,10);
+    eye.ellipsoid({-.024f,0,-.589f},{.15f,.17f,.098f},flightSuit,16,8);
+    for (float s : {-1.f,1.f}) {
+        eye.ellipsoid(flightShoulder(s),{.080f,.070f,.074f},flightSuit,12,6);
+        const V3 hip{.006f,.085f*s,-.594f},knee{.411f,(column ? .148f : .108f)*s,-.540f};
+        // The sole follows the sloping tread of the rudder pedal.
+        const Frame boot=pose({.730f,.122f*s,-.958f},0,1.185f);
+        const V3 ankle=boot.point({.030f,0,.097f});
+        const V3 along=unit(knee-hip),across=unit(cross(Up,along));
+        Geo leg=eye.local(Frame{hip,along,across,cross(along,across)});
+        const float length=len(knee-hip);
+        const auto fabric=[&](float u,float angle,float lift) {
+            const V2 d=dir(angle);
+            const float fold=.005f*std::sin(42*u+1.6f*d.x)*smooth(.52f,.81f,u);
+            const float r=lerp(.088f,.061f,u)+fold+lift;
+            return V3{length*u,r*d.x,(r+.004f)*d.y};
+        };
+        skin(leg,flightSuit,14,16,[&](float u,float v){return fabric(u,Tau*v,0);},true);
+        // Sewn-on thigh pocket with a zip across the flap.
+        skin(leg,Mat{0x515e56,.84f},6,8,[&](float u,float v) {
+            const float tuck=std::min({u,v,1-u,1-v});
+            return fabric(.34f+.35f*u,.5f*Pi+(v-.5f)*1.34f,lerp(-.002f,.008f,sat(8*tuck)));
+        },true);
+        skin(leg,padding,1,8,[&](float u,float v){return fabric(.393f+.020f*u,.5f*Pi+(v-.5f),.009f);},true);
+        const V3 zip=fabric(.403f,.5f*Pi-.34f*s,.010f);
+        leg.box(zip,{.012f,.017f,.006f},alloy);
+        leg.beam(zip,zip+V3{.028f,-.008f*s,0},.008f,.003f,webbing);
+        eye.ellipsoid(knee,{.066f,.061f,.064f},flightSuit,12,6);
+        eye.cone(knee,ankle,.058f,.041f,flightSuit,12,false);
+        eye.tube(lerp(knee,ankle,.76f),ankle,.049f,leather,12);
+        Geo shoe=eye.local(boot);
+        shoe.box({.086f,0,0},{.185f,.094f,.014f},seal);
+        shoe.ellipsoid({.075f,0,.059f},{.104f,.053f,.060f},leather,12,6);
+        eye.beam({-.050f,.186f*s,-.563f},{.066f,.087f*s,-.494f},.046f,.009f,webbing);
+        eye.beam({.066f,.087f*s,-.494f},{.083f,0,-.500f},.046f,.009f,webbing);
+    }
+    eye.tube({.083f,0,-.506f},{.083f,0,-.490f},.033f,alloy,16);
+    eye.tube({.083f,0,-.490f},{.083f,0,-.486f},.026f,seal,16);
+    eye.box({.083f,0,-.484f},{.013f,.035f,.006f},{0x9e3026,.6f});
+}
+
+// The steering glove closes around local Z. Reflect the pattern once, including its winding.
+const Mesh& flightGlove(float s) {
+    static thread_local std::array<Mesh,2> gloves;
+    Mesh& glove=gloves[s>0];
+    if (glove.empty()) {
+        steeringGlove({glove});
+        if (s<0) {
+            for (auto& v : glove.vertices) {v.p.y=-v.p.y; v.n.y=-v.n.y;}
+            for (std::size_t i=0;i<glove.indices.size();i+=3) std::swap(glove.indices[i],glove.indices[i+1]);
+        }
+    }
+    return glove;
+}
+
+// Gather the sleeve under the gauntlet. Only its frame changes with the controls.
+const Mesh& flightSleeve() {
+    static const Mesh sleeve=[] {
+        Mesh mesh;
+        Geo g{mesh};
+        skin(g,flightSuit,12,12,[](float u,float v) {
+            const V2 d=dir(Tau*v);
+            const float fold=.004f*std::sin(35*u+1.7f*d.x)*(1-smooth(.05f,.55f,u));
+            const float r=.043f+.013f*std::sin(2.44f*u)+fold;
+            return V3{.040f+.246f*u,r*d.x,.94f*r*d.y};
+        },true);
+        g.cone({-.015f,0,0},{.056f,0,0},.034f,.047f,leather,12);
+        g.cone({.003f,0,0},{.030f,0,0},.040f,.045f,seal,12);
+        g.tube({.035f,0,0},{.037f,0,0},.0445f,webbing,12,false);
+        g.box({.017f,0,.042f},{.023f,.029f,.006f},leather);
+        g.tube({.017f,0,.044f},{.017f,0,.046f},.005f,alloy,8);
+        return mesh;
+    }();
+    return sleeve;
+}
+
+void flightArm(Geo eye,float s,const Frame& grip) {
+    eye.mesh.append(flightGlove(s),eye.frame.compose(grip));
+    const V3 wrist=grip.point({-.078f,.030f*s,-.009f}),top=flightShoulder(s);
+    // Let the shoulder follow a long reach. Ease the arm span toward .601 m,
+    // just short of full extension, while the sleeve stays sewn to the torso.
+    const V3 reach=wrist-top;
+    const float excess=std::max(0.f,len(reach)-.565f);
+    const V3 socket=top+unit(reach)*(excess*excess/(excess+.036f));
+    // Tuck the elbow in by the console, swing out around the thigh with a centre stick.
+    const float out=lerp(.53f,-.30f,smooth(.08f,.37f,s*wrist.y));
+    const V3 elbow=elbowPosition(socket,wrist,{-.10f,s*out,-1},.318f,.286f);
+    eye.cone(top,elbow,.067f,.051f,flightSuit,10,false);
+    eye.ellipsoid(elbow,{.053f,.053f,.053f},flightSuit,10,5);
+    const V3 along=unit(elbow-wrist),across=unit(cross(Up,along));
+    const Frame forearm{wrist,(elbow-wrist)/.286f,across,cross(along,across)};
+    eye.mesh.append(flightSleeve(),eye.frame.compose(forearm));
 }
 
 // Stick or yoke, thrust levers and warning lamps, wherever the pilot's hands have put them.
@@ -918,27 +1267,35 @@ void controls(Geo eye,const Frame& slope,Craft craft,const Office& o,const Airfi
     const bool helicopter=skyport::helicopter(craft);
     const float pull=clamp(helicopter ? pilot.stick.y : plane.surfaces.elevator,-1,1);
     const float right=clamp(helicopter ? pilot.stick.x : plane.surfaces.aileron,-1,1),power=sat(plane.power);
-    const auto handle=[&](Geo g,float scale) { // A grip standing on its root, with a trigger and a red button.
+    const auto handle=[&](const Frame& mount,float scale) { // A grip standing on its root, with a trigger and a red button.
+        Geo g=eye.local(mount);
         g.cone({},{.004f*scale,0,.045f*scale},.019f*scale,.016f*scale,seal,10);
         g.cone({.004f*scale,0,.045f*scale},{-.004f*scale,0,.115f*scale},.016f*scale,.021f*scale,seal,10,false);
         g.ellipsoid({-.004f*scale,0,.115f*scale},{.024f*scale,.022f*scale,.018f*scale},seal,10,6);
         g.tube({-.016f*scale,.008f*scale,.124f*scale},{-.022f*scale,.008f*scale,.134f*scale},.0055f*scale,Mat{0xc42a1c,.4f},8);
         g.box({.022f*scale,0,.088f*scale},{.010f*scale,.008f*scale,.024f*scale},alloy);
+        if (!helicopter) {
+            const float s=o.power==Power::Pedestal ? -1.f : 1.f;
+            const float yaw=o.grip==Grip::Side ? .35f*s : -.44f*s;
+            flightArm(eye,s,mount.compose(pose({.003f*scale,0,.042f*scale},yaw)));
+        }
     };
     switch (o.grip) {
     case Grip::Stick: case Grip::Ring: {
-        Geo g=eye.local({.525f,0,o.root},0,.12f*pull,.15f*right);
+        const Frame stick=pose({.525f,0,o.root},0,.12f*pull,.15f*right);
+        Geo g=eye.local(stick);
         g.tube({},{0,0,.49f},.013f,o.grip==Grip::Ring ? alloy : frameMetal,10,false);
         g.cone({0,0,.02f},{0,0,.12f},.050f,.018f,seal,12);
         if (o.grip==Grip::Ring) {
-            g.torus({0,0,.555f},{1,0,0},.056f,.0105f,seal,20,8);
+            g.torus({0,0,.555f},{1,0,0},.056f,.014f,seal,20,8);
             g.box({0,0,.558f},{.016f,.100f,.016f},alloy);
             g.tube({-.012f,-.030f,.562f},{-.020f,-.030f,.562f},.007f,Mat{0xc42a1c,.4f},8);
-        } else handle(g.local({0,0,.475f}),1);
+            flightArm(eye,1,stick.compose(pose({0,.049f,.542f},-.32f)));
+        } else handle(stick.compose(pose({0,0,.475f},0)),1);
         break;
     }
     case Grip::Side:
-        handle(eye.local({.47f,o.middle>0 ? -std::min(.38f,o.width-o.middle-.08f) : o.width-.075f,-.345f},0,.16f*pull,.20f*right),1.05f);
+        handle(pose(sideStickPivot(o),0,.16f*pull,.20f*right),1.05f);
         break;
     case Grip::Yoke: {
         const bool wheel=craft==Craft::Wisp;
@@ -946,13 +1303,20 @@ void controls(Geo eye,const Frame& slope,Craft craft,const Office& o,const Airfi
             const V3 hub{.560f-.040f*pull,seat,wheel ? -.262f : -.392f};
             eye.tube({hub.x+.10f,seat,hub.z-(wheel ? 0 : .01f)},hub,.017f,seal,12);
             if (!wheel) eye.tube({hub.x+.05f,seat,-.95f},{hub.x+.05f,seat,hub.z},.020f,seal,10,false);
-            Geo g=eye.local(hub,0,0,(wheel ? .95f : .38f)*right); // Without covering the gauges.
+            const Frame yoke=pose(hub,0,0,(wheel ? .95f : .38f)*right);
+            Geo g=eye.local(yoke);
             g.box({-.004f,0,0},{.040f,.080f,.050f},seal);
             const float reach=wheel ? .150f : .172f;
             for (float s : {-1.f,1.f}) {
                 g.tube({-.004f,s*.03f,0},{-.010f,s*reach,-.006f},.0105f,wheel ? o.trim : seal,10);
-                g.tube({-.010f,s*reach,-.012f},{-.022f,s*(reach+.018f),wheel ? .016f : .090f},.0135f,padding,10);
-                g.ellipsoid({-.022f,s*(reach+.018f),wheel ? .018f : .092f},{.014f,.014f,.011f},o.trim,10,6);
+                const V3 base{-.010f,s*reach,wheel ? -.054f : -.012f};
+                const V3 tip{-.022f,s*(reach+.018f),wheel ? .048f : .090f};
+                g.tube(base,tip,.017f,padding,10);
+                g.ellipsoid(tip,{.017f,.017f,.011f},o.trim,10,6);
+                if (seat==0) {
+                    const V3 axis=unit(tip-base),across=unit(cross(axis,{1,0,0}));
+                    flightArm(eye,s,yoke.compose({lerp(base,tip,.35f),cross(across,axis),across,axis}));
+                }
             }
             if (wheel) {
                 g.tube({-.02f,0,.02f},{-.036f,0,.02f},.098f,o.trim,36);
@@ -974,8 +1338,16 @@ void controls(Geo eye,const Frame& slope,Craft craft,const Office& o,const Airfi
         const float at=i-.5f*(o.levers-1);
         switch (o.power) {
         case Power::Console: {
-            const float y=-(o.width-.085f)+at*.036f;
-            lever({.46f,y,-.44f},{.405f+.13f*power,y,-.245f},i==0 && o.bare ? o.trim : seal,.0175f);
+            const float offset=at*.036f;
+            const V3 center{.405f+.13f*power,-(o.width-.085f),-.245f};
+            const V3 knob=center+V3{0,offset,0},foot{.46f,knob.y,-.44f};
+            if (type.engine==skyport::Engine::Piston) lever(foot,knob,i==0 && o.bare ? o.trim : seal,.0175f);
+            else {
+                eye.beam(foot,knob,.010f,.020f,alloy);
+                const V3 half{0,o.levers==1 ? .045f : .017f,0};
+                eye.tube(knob-half,knob+half,.019f,seal,12);
+            }
+            if (i==0 && o.grip!=Grip::Yoke) flightArm(eye,-1,pose(center-V3{0,.013f,0},0,0,.5f*Pi));
             break;
         }
         case Power::Pedestal: {
@@ -983,6 +1355,8 @@ void controls(Geo eye,const Frame& slope,Craft craft,const Office& o,const Airfi
             const V3 knob{.49f+.095f*power,y,-.352f};
             eye.beam({.56f,y,-.50f},knob,.010f,.022f,alloy);
             eye.box(knob,{.030f,.043f,.026f},craft==Craft::Solace || craft==Craft::Cumulus ? o.trim : keyCap);
+            // The captain reaches across the nearest pair of thrust levers.
+            if (i==0 && o.grip!=Grip::Yoke) flightArm(eye,1,pose(knob+V3{0,.038f,0},0,0,-.5f*Pi));
             break;
         }
         case Power::Panel: { // Throttle, propeller and mixture.
@@ -1002,6 +1376,10 @@ void controls(Geo eye,const Frame& slope,Craft craft,const Office& o,const Airfi
             eye.tube(foot,knob,.014f,frameMetal,10,false);
             eye.tube(lerp(foot,knob,.80f),knob,.020f,seal,12);
             eye.box(knob+V3{.012f,0,.006f},{.045f,.05f,.035f},keyCap);
+            if (!helicopter) {
+                const V3 axis=unit(knob-foot),forward=unit(cross(axis,Up));
+                flightArm(eye,-1,{knob-axis*.070f,forward,cross(axis,forward),axis});
+            }
             break;
         }
         }
@@ -1032,6 +1410,7 @@ void ownPlane(Mesh& out,Craft craft,int livery) {
     const Office o=office(craft);
     const bool closed=craft==Craft::Jumbo || craft==Craft::Concorde || craft==Craft::Hercules || craft==Craft::Cumulus;
     const Mesh hull=aircraft(craft,livery,1).body;
+    const float tipStart=.93f*wingTip(craft).y;
     const V3 eye=pilotEye(craft);
     // Backs of the skin would be black, so they become a lining that faces the pilot, darker below his eye. Over the drooping
     // nose the eye would be below the skin, so that keeps its paint and its light. One choice a triangle: the host refuses a
@@ -1071,31 +1450,40 @@ void ownPlane(Mesh& out,Craft craft,int livery) {
         while (piece[i]!=i) i=piece[i]=piece[piece[i]];
         return i;
     };
-    std::vector<char> frame(hull.vertices.size(),roofed);
-    if (roofed) {
-        for (std::size_t i=0;i<hull.indices.size();i+=3)
-            for (std::size_t j=1;j<3;++j) piece[root(hull.indices[i+j])]=root(hull.indices[i]);
-        std::vector<float> top(hull.vertices.size(),-9);
-        for (std::uint32_t i=0;i<hull.vertices.size();++i) {
-            const V3 at=hull.vertices[i].p-eye;
-            const std::uint32_t whole=root(i);
-            if (at.x<-2.6f || at.x>front+.6f || std::abs(at.y-o.middle)>reach+.6f || at.z<-.75f) frame[whole]=false;
-            top[whole]=std::max(top[whole],at.z);
-        }
-        for (std::size_t i=0;i<top.size();++i) if (top[i]<-.12f) frame[i]=false;
+    for (std::size_t i=0;i<hull.indices.size();i+=3)
+        for (std::size_t j=1;j<3;++j) piece[root(hull.indices[i+j])]=root(hull.indices[i]);
+    // A wing panel or lift strut can start beside the seat. Preserve its inboard end with the rest of
+    // the piece, even when the triangles at the attachment would fall inside the cut under the panel.
+    std::vector<char> frame(hull.vertices.size(),roofed),outboard(hull.vertices.size(),true);
+    std::vector<float> highest(hull.vertices.size(),-9),span(hull.vertices.size());
+    for (std::uint32_t i=0;i<hull.vertices.size();++i) {
+        const V3 at=hull.vertices[i].p-eye;
+        const float across=std::abs(at.y-o.middle);
+        const std::uint32_t whole=root(i);
+        if (at.x<-2.6f || at.x>front+.6f || across>reach+.6f || at.z<-.75f) frame[whole]=false;
+        highest[whole]=std::max(highest[whole],at.z);
+        if (across<o.width-.065f) outboard[whole]=false;
+        span[whole]=std::max(span[whole],across);
     }
     for (std::size_t i=0;i<hull.indices.size();i+=3) {
         const std::uint32_t* corner=&hull.indices[i];
-        if (frame[root(corner[0])]) continue;
+        const auto whole=root(corner[0]);
+        const bool external=outboard[whole] && span[whole]>reach+.35f;
+        if (!external && frame[whole] && highest[whole]>=-.12f) continue;
         std::array<V3,3> p;
         for (std::size_t j=0;j<3;++j) p[j]=hull.vertices[corner[j]].p-eye;
         const Surface surface=hull.vertices[corner[0]].mat.surface;
-        if (surface==Surface::Glass || surface==Surface::Pane) continue;
+        // Keep the coloured lenses at the tips, never the opaque exterior windscreen.
+        if (surface==Surface::Pane || (surface==Surface::Glass && std::abs(p[0].y-o.middle)<tipStart)) continue;
         const bool nose=open && std::min({p[0].x,p[1].x,p[2].x})>.6f && std::max({p[0].z,p[1].z,p[2].z})<.1f;
         const V3 mid=(p[0]+p[1]+p[2])/3;
         // Farther out one looks at closed bodies, whose backs stay hidden, but along the nose from inside.
         const bool far=std::min({len2(p[0]),len2(p[1]),len2(p[2])})>9 && (mid.x<0 || std::abs(mid.y-o.middle)>1);
         const bool inside=dot(cross(p[1]-p[0],p[2]-p[0]),p[0])>=0;
+        if (external) {
+            if (!inside) triangle(keep(corner[0],Face::Outer),keep(corner[1],Face::Outer),keep(corner[2],Face::Outer),Face::Outer);
+            continue;
+        }
         if ((closed || nose || far) && inside) continue;
         // A nose that droops from the windscreen shows only as far as one sees it from above, and of these that is a sliver.
         if ((craft==Craft::Umbra || craft==Craft::Solace || craft==Craft::B2) && mid.x>.45f && std::abs(mid.y-o.middle)<1.3f) continue;
@@ -1165,9 +1553,10 @@ Mesh planeCockpit(Craft craft,int livery) {
 
     Mesh half;
     Geo right{half};
-    sidewall(right,o);
+    sidewall(right,o,skyport::helicopter(craft));
     coaming(right.local(slope),craft,o);
     if (o.brow>0) windowFrames(right,craft,o);
+    else if (craft!=Craft::Harrow) aftDeck(right,craft,o);
     if (o.bow.x>0) canopyBow(right,craft,o);
     mirrorBody(middle,half);
     if (skyport::helicopter(craft)) {
@@ -1179,19 +1568,25 @@ Mesh planeCockpit(Craft craft,int livery) {
     }
     const float y=o.width+.02f,wall=o.brow>0 ? o.brow+.25f : o.sill+.04f;
     middle.quad({-.55f,-y,-.98f},{-.55f,y,-.98f},{-.55f,y,wall},{-.55f,-y,wall},o.brow>0 ? o.wall : seal);
-    seat(eye);
-    if (o.middle>0) seat(eye.local({0,2*o.middle,0}));
+    seat(eye,craft,o);
+    if (!skyport::helicopter(craft)) seatedPilot(eye,o);
+    if (o.middle>0) seat(eye.local({0,2*o.middle,0}),craft,o,false);
 
     if (const auto pane=headUp(craft,o)) combiner(eye,*pane);
     if (craft==Craft::Mustang || craft==Craft::Corsair || craft==Craft::Shrike) gunsight(eye,o);
-    // What the levers stand on.
-    if (o.power==Power::Pedestal) {
-        middle.box({.40f,0,-.73f},{.62f,.30f,.52f},o.face);
-        for (int row=0;row<4;++row) for (float s : {-1.f,1.f})
-            middle.box({.16f+.07f*row,s*.09f,-.466f},{.045f,.07f,.012f},row%2 ? keyCap : seal);
-    } else if (o.power==Power::Console) eye.box({.47f,-(o.width-.056f),-.42f},{.24f,.130f,.10f},o.face);
-    else if (o.power==Power::Overhead) middle.box({.60f,0,.49f},{.20f,.19f,.14f},o.face);
-    if (!skyport::helicopter(craft)) ownPlane(out,craft,livery);
+    if (!skyport::helicopter(craft)) {
+        if (o.brow>0 && o.middle>0) {
+            const bool transport=skyport::airframe(craft).kind==skyport::Kind::Big;
+            constexpr std::string_view labels[]={"CABIN","PUMPS","START","ICE","ELEC","APU"};
+            constexpr std::string_view utility[]={"LIGHTS","PUMP","START","HEAT","ELEC","RADIO"};
+            for (float s : {-1.f,1.f}) for (int i=0;i<3;++i) {
+                Geo overhead=middle.local({.072f+.142f*i,s*.108f,o.brow+.001f},0,Pi*.5f);
+                switchPanel(overhead,o,(transport ? labels : utility)[i+(s>0 ? 3 : 0)],i!=0);
+            }
+        }
+        consoles(eye,middle,craft,o);
+        ownPlane(out,craft,livery);
+    }
     return out;
 }
 

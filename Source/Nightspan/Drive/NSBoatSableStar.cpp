@@ -227,7 +227,7 @@ void bridge(Watercraft& out,Geo h,Geo g,int detail) {
     std::array<V3,7> eave=foot;
     for (std::size_t i=0;i<eave.size();++i) eave[i]={foot[i].x-(i<4 ? .75f-.12f*float(i) : 0.f),foot[i].y,Sun-.22f};
     const V2 view{.36f,.90f};
-    std::array<Side,6> glassed{Side{{{.04f,.97f}},view},{{{.03f,.97f}},view},{{{.03f,.97f}},view},{{{.02f,.48f},{.52f,.98f}},view},
+    std::array<Side,6> glassed{Side{{{0,.97f}},view},{{{.03f,.97f}},view},{{{.03f,.97f}},view},{{{.02f,.48f},{.52f,.98f}},view},
         {{{.02f,.13f},{.145f,.255f},{.27f,.38f},{.395f,.505f},{.52f,.63f},{.645f,.755f},{.77f,.88f}},{.30f,.88f}},{{{.05f,.60f}},{.05f,.90f}}};
     if (detail>1) glassed[3]={{{.02f,.98f}},view},glassed[4]={{{.02f,.88f}},{.30f,.88f}}; // One ribbon from afar.
     house(h,foot,eave,glassed,Pearl,Panel,detail,.08f,detail==0 ? glass(0x0c1318,.55f) : Dimmed);

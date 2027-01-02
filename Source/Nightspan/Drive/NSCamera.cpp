@@ -518,24 +518,6 @@ void placeBoom(Rig& rig, const Vehicle& v, const City& city, V3 pivot, V3 desire
     }
 }
 
-void lookAround(Rig& rig, const Controls& input, float dt, bool chaseView, V2 rise = {-radians(35), radians(35)}) {
-    if (input.lookX != 0 || input.lookY != 0) {
-        rig.lookTimer = 0;
-        const float yaw = rig.orbit + radians(150) * input.lookX * dt;
-        rig.orbit = chaseView ? wrapAngle(yaw) : clamp(yaw, -radians(100), radians(100));
-        rig.tilt = clamp(rig.tilt + radians(90) * input.lookY * dt, rise.x, rise.y);
-        return;
-    }
-    // Evaluate the remaining portion of the same smoothstep at any tick rate.
-    const float hold = chaseView && !input.pad ? 1.5f : .6f;
-    const float end = hold + (chaseView ? .8f : .3f);
-    const float before = smooth(end, hold, rig.lookTimer);
-    rig.lookTimer = std::min(end, rig.lookTimer + dt);
-    const float fraction = before > 0 ? smooth(end, hold, rig.lookTimer) / before : 0;
-    rig.orbit *= fraction;
-    rig.tilt *= fraction;
-}
-
 // At parking speeds a post can stay between the lens and the vehicle.
 // Some supports (including the ferry piers) only index their low plinth.
 float rearOrbit(const Rig& rig, const City& city, const Vehicle& v, V2 from, V2 body, float distance, float previous) {
@@ -1388,14 +1370,13 @@ void followRotorcraft(Rig& rig, const Airfield::Flight& plane, const City& city,
     // looking down over the nose as there is room for ground targets.
     const float high = smooth(0, 10.f + radius, plane.p.z - flightSurface(city, plane.p.xy()));
     if (begin) {
-        rig.orbit = rig.tilt = rig.lookTimer = rig.rushRate = 0;
+        rig.rushRate = 0;
         rig.rush = pace;
         rig.height = high;
         rig.lag = {plane.yaw, plane.pitch, -body.y.z};
     }
     spring(rig.rush, rig.rushRate, pace, drone ? 9.f : 6.f, dt);
     rig.height = damp(rig.height, high, 6, dt);
-    if (!input.lookBack) lookAround(rig, input, dt, chase, chase ? V2{-radians(70), radians(85)} : V2{-radians(40), radians(40)});
     const float pan = input.lookBack ? Pi : rig.orbit;
     const float tilt = input.lookBack ? 0.f : rig.tilt;
     const float response = drone ? 32.f : 23.f;
@@ -1468,6 +1449,31 @@ void buffet(Rig& rig, const Airfield::Pilot& pilot, View view, float dt) {
 
 } // namespace
 
+void Rig::lookAround(const Controls& input, float dt, View view, V2 rise, float yawLimit, float speed) {
+    const bool chaseView = view == View::Chase;
+    if (input.lookX != 0 || input.lookY != 0) {
+        lookTimer = 0;
+        const float yaw = orbit + radians(150) * input.lookX * dt;
+        orbit = chaseView || yawLimit >= Pi ? wrapAngle(yaw) : clamp(yaw, -yawLimit, yawLimit);
+        tilt = clamp(tilt + radians(90) * input.lookY * dt, rise.x, rise.y);
+        return;
+    }
+    const float hold = chaseView && !input.pad ? 1.5f : .6f;
+    const float end = hold + (chaseView ? .8f : .3f);
+    if (view == View::Cockpit) {
+        // At rest, hold for 2.5 s and ease back over .6 s. Advance the clock
+        // faster as we pull away so the view stays continuous.
+        const float parked = lookTimer < hold ? hold / 2.5f : .5f;
+        dt *= lerp(parked, 1.f, smooth(.5f, 2.f, speed));
+    }
+    // Evaluate the remaining portion of the same smoothstep at any tick rate.
+    const float before = smooth(end, hold, lookTimer);
+    lookTimer = std::min(end, lookTimer + dt);
+    const float fraction = before > 0 ? smooth(end, hold, lookTimer) / before : 0;
+    orbit *= fraction;
+    tilt *= fraction;
+}
+
 void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Controls& controls,
                       Screen screen, View view, float dt, float previewAspect, const Airfield::Pilot* pilot) {
     dt = clamp(dt, 0.f, .05f);
@@ -1504,11 +1510,27 @@ void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Con
         lens.fov = clamp(lens.fov + 30.f * controls.steer * dt, 25.f, 80.f);
     } else {
         if (screen != Screen::Drive && !begin) return;
-        if (skyport::rotorcraft(plane.craft)) return followRotorcraft(*this, plane, city, controls, view, radius, begin, dt);
+        const bool rotor = skyport::rotorcraft(plane.craft);
+        if (begin) orbit = tilt = lookTimer = 0;
+        if (!controls.lookBack) {
+            if (view == View::Cockpit && !skyport::drone(plane.craft)) {
+                // Interpolate only the pilot's look inside the fixed-wing cockpit.
+                if (!rotor) lag = {orbit, tilt, 0};
+                lookAround(controls, dt, view, {-radians(75), radians(80)}, radians(145),
+                           rotor ? len(plane.velocity) : std::abs(plane.speed));
+            } else if (view == View::Chase) {
+                lookAround(controls, dt, view, rotor ? V2{-radians(70), radians(85)} : V2{-radians(105), radians(70)});
+            } else {
+                // A drone's FPV camera has the same travel as its nose camera.
+                const float limit = radians(rotor ? 40 : 35);
+                lookAround(controls, dt, View::Nose, {-limit, limit});
+            }
+        }
+        if (rotor) return followRotorcraft(*this, plane, city, controls, view, radius, begin, dt);
         const float speed = sat(plane.speed / std::max(1.f, craft.top));
         const float demand = .7f * speed + .3f * sat(plane.power);
         if (begin) {
-            orbit = tilt = lookTimer = rushRate = heightRate = 0;
+            rushRate = heightRate = 0;
             rush = demand;
             height = plane.speed;
             jolt = joltRate = {};
@@ -1516,10 +1538,6 @@ void Rig::followPlane(const Airfield::Flight& plane, const City& city, const Con
         }
         spring(rush, rushRate, demand, 6, dt);
         spring(height, heightRate, plane.speed, 3, dt); // Lags behind the speed by how hard the plane pushes or brakes.
-        // Only the pilot's own look moves relative to the cockpit between simulation steps.
-        if (!controls.lookBack && view == View::Cockpit) lag = {orbit, tilt, 0};
-        // All the way round a plane, from right below it to right above.
-        if (!controls.lookBack) lookAround(*this, controls, dt, view == View::Chase, view == View::Chase ? V2{-radians(105), radians(70)} : V2{-radians(35), radians(35)});
         // The runway rushes past even at a fraction of a jet's top speed.
         const float above = plane.p.z - flightSurface(city, plane.p.xy());
         const float runwaySpeed = .75f * smooth(8.f, 40.f, plane.speed) + .25f * smooth(40.f, 140.f, plane.speed);
@@ -1794,7 +1812,13 @@ void Rig::update(const Vehicle& v, const City& city, const Controls& controls, S
     if (screen == Screen::Garage || screen == Screen::Photo) {
         showcase(*this, v, city, controls, screen == Screen::Photo, dt);
     } else if (screen == Screen::Drive || cut) {
-        if (!controls.lookBack) lookAround(*this, controls, dt, view == View::Chase);
+        if (!controls.lookBack) {
+            if (view == View::Cockpit) {
+                const bool bike = spec(v.model).bike;
+                lookAround(controls, dt, view, bike ? V2{-radians(62), radians(65)} : V2{-radians(60), radians(55)},
+                           radians(bike ? 135 : 125), v.groundSpeed());
+            } else lookAround(controls, dt, view);
+        }
         const Frame shown = pose(lens.p, lens.yaw, lens.pitch, lens.roll);
         const V3 car = v.body().origin;
         const bool fresh = cut;

@@ -121,6 +121,8 @@ struct Rig {
     bool fell(const Footprint& f) const {
         return f.fixture!=Fixture::Solid && std::any_of(fallen.begin(),fallen.end(),[&](V3 p) { return len2(f.base-p)<.0025f; });
     }
+    void lookAround(const Controls& input,float dt,View view,V2 rise={-radians(35),radians(35)},
+                    float yawLimit=radians(100),float speed=0);
     void update(const Vehicle& v,const City& city,const Controls& controls,Screen screen,View view,float dt);
     void followPlane(const Airfield::Flight& plane,const City& city,const Controls& controls,Screen screen,View view,float dt,
                      float previewAspect=.95f,const Airfield::Pilot* pilot=nullptr); // The pilot's load and wake shake the lens.

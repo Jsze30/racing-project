@@ -42,7 +42,7 @@ void nocturne(Watercraft& out,Mat paint,int detail) {
     const std::array<V3,6> foot{V3{9.7f,0,2.62f},{8.3f,1.22f,2.58f},{3.0f,2.46f,2.50f},{-5.4f,2.72f,2.38f},{-8.6f,1.90f,2.30f},{-9.0f,0,2.36f}};
     const std::array<V3,6> eave{V3{3.05f,0,5.42f},{2.75f,.66f,5.38f},{1.05f,1.30f,5.50f},{-4.2f,1.42f,5.46f},{-6.4f,.96f,5.02f},{-6.7f,0,5.02f}};
     const V2 slit{.52f,.80f};
-    const std::array<Side,5> sides{Side{{{.05f,.93f}},slit},{{{.06f,.94f}},slit},{{{.03f,.30f}},{.54f,.78f}},{{},{}},{{},{}}};
+    const std::array<Side,5> sides{Side{{{0,.93f}},slit},{{{.06f,.94f}},slit},{{{.03f,.30f}},{.54f,.78f}},{{},{}},{{},{}}};
     Mat smoked=glass(0x241713,.55f);
     smoked.shelter=150;
     // Two finishes, so that the facets part even in the dark.
@@ -240,9 +240,11 @@ void nocturne(Watercraft& out,Mat paint,int detail) {
     Geo{inside}.quad({-1.21f,2.2f,Bridge},{-1.21f,0,Bridge},{-1.21f,0,5.45f},{-1.21f,1.3f,5.45f},Mat{0x1a1c1f,.85f});
     Geo{inside}.quad({-1.2f,0,Bridge},{-1.2f,2.2f,Bridge},{-1.2f,1.3f,5.45f},{-1.2f,0,5.45f},Mat{0x1a1c1f,.85f});
     mirrorBody(g,inside);
-    helmsman(out,{4.14f,0,Bridge+.02f},0);
-    helmWheel(out,{4.66f,0,Bridge+1.12f},.18f,Black,0);
-    console(g,{4.64f,0,Bridge},1.8f,4,Dash,0);
+    const V3 eye=hullOf(Vessel::Nocturne).eye;
+    const V3 helm{eye.x-.06f,eye.y,Bridge+.02f};
+    helmsman(out,helm,0);
+    helmWheel(out,helm+V3{.52f,0,1.10f},.18f,Black,0);
+    console(g,helm+V3{.50f,0,-.02f},1.8f,4,Dash,0);
     for (float s:{-1.f,1.f}) {
         chair(g,{2.2f,s*.85f,Bridge},Cloth,0);
         g.beam({2.6f,s*1.02f,5.33f},{-.9f,s*1.10f,5.42f},.05f,.02f,Dim);

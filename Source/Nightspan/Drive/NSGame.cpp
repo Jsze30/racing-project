@@ -3307,7 +3307,11 @@ Lens Game::camera() const {
         const V3 angles=frameAngles(eye);
         return {eye.origin,angles.x,angles.y,angles.z,lens.fov,true};
     }
-    lens.p = lerp(lastLens.p, lens.p, f);
+    if (skipper.active && lastView==View::Cockpit && !filtered.lookBack) {
+        // A camera cut can put both lens samples one step ahead of the rendered boat.
+        const Boat boat=visibleBoat();
+        lens.p=boat.frame().point(hullOf(boat.vessel).eye);
+    } else lens.p = lerp(lastLens.p, lens.p, f);
     if (mode()!=Mode::Road || player.onLoop() || previous.onLoop()) {
         const V3 angles=interpolateRotation(pose({},lastLens.yaw,lastLens.pitch,lastLens.roll),
                                             pose({},lens.yaw,lens.pitch,lens.roll),f);

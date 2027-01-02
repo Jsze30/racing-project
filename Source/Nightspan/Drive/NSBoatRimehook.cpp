@@ -83,7 +83,7 @@ void rimehook(Watercraft& out,Mat paint,int detail) {
     const std::array<V3,6> foot{V3{6.30f,0,4.46f},{6.18f,.82f,4.46f},{5.55f,1.62f,4.46f},{2.30f,1.66f,4.46f},{2.20f,1.50f,4.46f},{2.20f,0,4.46f}};
     const std::array<V3,6> eave{V3{6.52f,0,6.98f},{6.40f,.88f,6.98f},{5.70f,1.72f,6.98f},{2.24f,1.72f,6.92f},{2.14f,1.56f,6.92f},{2.14f,0,6.92f}};
     const V2 view{.42f,.86f};
-    house(h,foot,eave,std::array<Side,5>{Side{{{.06f,.92f}},view},{{{.08f,.92f}},view},{{{.04f,.32f},{.38f,.66f}},view},{},{{{.14f,.54f}},view}},Bone,Boards,detail,.08f);
+    house(h,foot,eave,std::array<Side,5>{Side{{{0,.92f}},view},{{{.08f,.92f}},view},{{{.04f,.32f},{.38f,.66f}},view},{},{{{.14f,.54f}},view}},Bone,Boards,detail,.08f);
     const std::array<V3,6> roof{V3{6.92f,0,6.96f},{6.78f,1.0f,6.96f},{5.95f,1.98f,6.95f},{2.0f,1.98f,6.90f},{1.86f,1.8f,6.90f},{1.86f,0,6.90f}};
     slab(h,roof,.12f,worn,Bone,detail ? Bone : Panel);
     if (!detail) {
@@ -273,9 +273,13 @@ void rimehook(Watercraft& out,Mat paint,int detail) {
     for (V3 p:{V3{-4.2f,0,Sole+.26f},{-8.6f,0,Sole}}) lightPool(g.local(p),3.0f,0xfff0cf,1.6f,detail ? 8 : 20);
     if (detail) return;
     // Inside the wheelhouse: a wooden wheel, two screens that glow, a mug and a chart.
-    helmsman(out,{4.34f,0,Bridge+.02f},0);
-    helmWheel(out,{4.86f,0,Bridge+1.12f},.27f,Teak,0);
-    console(g,{4.88f,0,Bridge},2.3f,4,Boards,0);
+    constexpr float wheelRadius=.27f;
+    Crew pilot=skipperPose(false);
+    pilot.hand[0].y=-wheelRadius;
+    pilot.hand[1].y=wheelRadius;
+    night::helmsman(out,{4.34f,0,Bridge+.02f},pilot,0);
+    helmWheel(out,{4.86f,0,Bridge+1.12f},wheelRadius,Teak,0);
+    console(g,{4.93f,0,Bridge},2.3f,4,Boards,0);
     chair(g,{3.55f,.75f,Bridge},Leather,0);
     block(g,{2.75f,-1.05f,Bridge+.45f},{.75f,.9f,.90f},.03f,Boards);
     g.box({2.75f,-1.05f,Bridge+.915f},{.62f,.72f,.012f},Mat{0xd8d2b4,.8f});

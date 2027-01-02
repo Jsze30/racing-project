@@ -88,16 +88,16 @@ inline void bucket(Geo g,Mat shell,Mat hide,Mat accent,int detail) {
     }
 }
 // Whoever drives an open racer, in a helmet, with both hands where a seated skipper has them.
-inline void racer(Geo g,RGB suit,RGB helmet,int detail) {
-    Crew c;
-    c.hip={-.02f,0,.10f};
-    c.chest={-.10f,0,.58f};
-    c.hand={V3{.52f,-.19f,.34f},V3{.52f,.19f,.34f}};
+inline Crew racerPose(RGB suit,RGB helmet) {
+    Crew c=skipperPose(true);
     c.foot={V3{.70f,-.12f,-.19f},V3{.70f,.12f,-.19f}};
     c.helmet=true;
     c.suit=suit;
     c.vest=helmet;
-    crew(g,c,detail);
+    return c;
+}
+inline void racer(Geo g,RGB suit,RGB helmet,int detail) {
+    crew(g,racerPose(suit,helmet),detail);
 }
 
 // A lit chart plotter in its frame, seen from +X: 0 chart, 1 engines, 2 speed.
@@ -132,9 +132,7 @@ inline void helmsman(Watercraft& out,V3 seat,int detail) {
     out.parts.push_back({Watercraft::Moves::Crew,seat,std::move(mesh)});
 }
 inline void helmsman(Watercraft& out,V3 seat,RGB suit,RGB helmet,int detail) {
-    Mesh mesh;
-    racer(Geo{mesh},suit,helmet,detail);
-    out.parts.push_back({Watercraft::Moves::Crew,seat,std::move(mesh)});
+    night::helmsman(out,seat,racerPose(suit,helmet),detail);
 }
 
 // The same moving part on either side of the keel, one the mirror image of the other. Pivot and hinge are those to starboard.

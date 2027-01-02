@@ -1,5 +1,6 @@
 #pragma once
 #include "NSMesh.h"
+#include <optional>
 
 // Everything that floats and can be steered. One table of hulls, one builder file per boat, one handling model.
 // A boat faces +X with +Y to starboard. Its origin lies amidships on its waterline at rest.
@@ -94,9 +95,19 @@ Breach breach(const Boat& boat);
 void repair(Boat& boat); // Also pumps her dry.
 void deform(Mesh& hull,const Hull& h,const Damage& damage);
 
+// Somebody aboard, given by joints. Hands close around their grips, feet stand flat.
+struct Crew {
+    V3 hip,chest;                        // Middle of the pelvis and base of the neck.
+    std::array<V3,2> hand,foot;          // Port, starboard. Of a foot, the point below the ankle on the floor.
+    float knees=.15f;                    // How far the knees point outward, 0 straight ahead.
+    float glance=0;                      // Where the head looks, radians.
+    bool helmet=false;
+    RGB suit=0x1d2329,vest=0xd8431f;
+};
+
 // Parts that move apart from the body. The host keeps one mesh for each.
 struct Watercraft {
-    enum class Moves : std::uint8_t { Rudder, Outboard, Screw, Fan, Radar, Foil, Boom, Wheel, Crew }; // Whoever stands at the helm is not drawn in the view from there.
+    enum class Moves : std::uint8_t { Rudder, Outboard, Screw, Fan, Radar, Foil, Boom, Wheel, Crew, CrewBody };
     struct Part {
         Moves how;
         V3 pivot;
@@ -107,9 +118,11 @@ struct Watercraft {
     };
     Mesh body;
     std::vector<Part> parts;
+    std::optional<Crew> helmsman; // Custom stance supplied by the builder, in the crew part frame.
 };
 Watercraft watercraft(Vessel vessel,int livery,int detail);
-Frame partFrame(const Watercraft::Part& part,const Boat& boat,double time);
+void addHelmBody(Watercraft& out,Vessel vessel); // Once per player bake, before packing the parts.
+Frame partFrame(const Watercraft::Part& part,const Boat& boat,double time,bool helm=false);
 // One file each, NSBoat<Name>.cpp. They fill the body and the parts that move, in the frame of the boat.
 void plainBoat(Watercraft& out,const Hull& h,Mat paint); // Stands in until a builder is done.
 void rxpX(Watercraft& out,Mat paint,int detail);

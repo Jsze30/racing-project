@@ -81,7 +81,7 @@ void damen(Watercraft& out,Mat paint,int detail) {
     const std::array<V3,6> foot{V3{5.35f,0,7.34f},{5.22f,1.10f,7.34f},{4.05f,2.12f,7.34f},{.55f,2.12f,7.34f},{-.75f,1.25f,7.34f},{-.80f,0,7.34f}};
     const std::array<V3,6> eave{V3{5.72f,0,9.98f},{5.58f,1.24f,9.98f},{4.26f,2.40f,9.98f},{.40f,2.40f,9.98f},{-1.02f,1.42f,9.98f},{-1.08f,0,9.98f}};
     const V2 view{.36f,.90f};
-    const std::array<Side,5> panes{Side{{{.05f,.94f}},view},{{{.05f,.95f}},view},{{{.03f,.31f},{.35f,.64f},{.68f,.97f}},view},{{{.06f,.94f}},view},{{{.10f,.94f}},view}};
+    const std::array<Side,5> panes{Side{{{0,.94f}},view},{{{.05f,.95f}},view},{{{.03f,.31f},{.35f,.64f},{.68f,.97f}},view},{{{.06f,.94f}},view},{{{.10f,.94f}},view}};
     const std::array<Side,5> far{Side{{{0,1}},view},{{{0,1}},view},{{{0,1}},view},{{{0,1}},view},{{{0,1}},view}}; // One dark band from afar.
     house(h,foot,eave,detail>1 ? far : panes,Cream,Panel,detail,.09f);
     const std::array<V3,6> roof{V3{6.10f,0,9.96f},{5.92f,1.42f,9.96f},{4.42f,2.72f,9.96f},{.25f,2.72f,9.96f},{-1.35f,1.62f,9.96f},{-1.42f,0,9.96f}};

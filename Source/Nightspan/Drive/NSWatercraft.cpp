@@ -37,7 +37,7 @@ Watercraft watercraft(Vessel vessel,int livery,int detail) {
     return out;
 }
 
-Frame partFrame(const Watercraft::Part& part,const Boat& boat,double time) {
+Frame partFrame(const Watercraft::Part& part,const Boat& boat,double time,bool helm) {
     using enum Watercraft::Moves;
     switch (part.how) {
         case Rudder: return pose(part.pivot,-radians(35)*boat.rudder);
@@ -47,9 +47,13 @@ Frame partFrame(const Watercraft::Part& part,const Boat& boat,double time) {
             return part.steers ? pose(part.hinge,-radians(30)*boat.rudder).compose(spin) : spin;
         }
         case Radar: return pose(part.pivot,float(std::fmod(time*2.6,double(Tau))));
-        case Foil: case Crew: return pose(part.pivot,0);
+        case Foil: case Crew: case CrewBody: return pose(part.pivot,0);
         case Boom: return pose(part.pivot,-boat.boom);
-        case Wheel: return pose(part.pivot,0,0,2.4f*boat.rudder);
+        case Wheel:
+            // A round rim slides through the gloves. A cut yoke or bar must stay in the palms.
+            if (helm && (boat.vessel==Vessel::Selkie || boat.vessel==Vessel::Ion || boat.vessel==Vessel::Gondola))
+                return pose(part.pivot,0);
+            return pose(part.pivot,0,0,2.4f*boat.rudder);
     }
     return pose(part.pivot,0);
 }

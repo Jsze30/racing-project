@@ -57,7 +57,10 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
     // Nitro leaves it behind until she has the extra speed.
     const float kick=.45f*boat.boost*smooth(1.25f*h.top+4,h.top,speed);
     spring(pull,pullRate,clamp(.045f*(h.thrust*boat.power*(1-quick))+kick,-.35f,.8f),boat.boost>.5f ? 8.f : 5.f);
-    if (controls.lookX!=0 || controls.lookY!=0) {
+    const bool helmed=view==View::Cockpit && !controls.lookBack;
+    if (helmed) {
+        lookAround(controls,dt,view,{-radians(65),radians(65)},Pi,run);
+    } else if (controls.lookX!=0 || controls.lookY!=0) {
         orbit=wrapAngle(orbit+radians(150.f)*controls.lookX*dt);
         tilt=clamp(tilt+radians(62.f)*controls.lookY*dt,radians(-10.f),radians(60.f));
         lookTimer=1.2f;
@@ -67,22 +70,32 @@ void Rig::followBoat(const Boat& boat,const City& city,const Sea& sea,const Cont
     }
     rattle=std::max(rattle*std::exp(-7*dt),std::max(sat(.055f*(boat.slam-2)),sat(.09f*boat.impact)));
     tremble+=dt;
-    // The hull drums on the water at speed and falls quiet the moment it leaves it.
-    const float drum=boat.air>0 || h.ride==Ride::Hover ? 0.f : (.12f*quick*quick+.10f*boat.boost)*sat(3*boat.wet);
-    const float jar=std::max({rattle,drum,.14f*boat.boost})*(.05f+.010f*std::min(length,20.f));
-    lens.shift=V3{std::sin(61*tremble),std::sin(53*tremble+1.3f),1.5f*std::sin(71*tremble+.6f)}*jar;
+    if (!helmed) {
+        // The hull drums on the water at speed and falls quiet the moment it leaves it.
+        const float drum=boat.air>0 || h.ride==Ride::Hover ? 0.f : (.12f*quick*quick+.10f*boat.boost)*sat(3*boat.wet);
+        const float jar=std::max({rattle,drum,.14f*boat.boost})*(.05f+.010f*std::min(length,20.f));
+        lens.shift=V3{std::sin(61*tremble),std::sin(53*tremble+1.3f),1.5f*std::sin(71*tremble+.6f)}*jar;
+    }
 
     if (!controls.lookBack && view!=View::Chase) {
-        // Whoever stands at the helm takes the worst of it in the knees.
-        const bool helmed=view==View::Cockpit;
-        const V3 eye=helmed ? h.eye : V3{.96f*h.bow,0,.10f*length+.75f};
-        lens.p=body.point(eye);
-        lens.p.z=clear(lens.p,.25f);
-        // The head comes round a moment after the bow and stays close to the horizon.
-        followYaw=begin ? boat.yaw : wrapAngle(boat.yaw+clamp(wrapAngle(followYaw-boat.yaw)*std::exp(-9*dt),-.12f,.12f));
-        lens.yaw=followYaw+orbit;
-        lens.pitch=.4f*boat.pitch-tilt-radians(helmed ? 4.f : 3.f);
-        lens.roll=.25f*boat.roll*std::cos(orbit);
+        if (helmed) {
+            // Stay with the wheel through the heave. Only the water or a ramp can lift the eye out of its seat.
+            lens.p=body.point(h.eye);
+            lens.shift=Up*(clear(lens.p,.25f)-lens.p.z);
+            // Follow the heading and free look directly, but soften the bow and beam rising on short waves.
+            lag.x=begin ? body.x.z : damp(lag.x,body.x.z,6.f,dt);
+            lag.z=begin ? body.y.z : damp(lag.z,body.y.z,6.f,dt);
+            lens.yaw=boat.yaw+orbit;
+            lens.pitch=.18f*lag.x+tilt-radians(4.f);
+            lens.roll=-.12f*lag.z*std::cos(orbit);
+        } else {
+            lens.p=body.point({.96f*h.bow,0,.10f*length+.75f});
+            lens.p.z=clear(lens.p,.25f);
+            followYaw=begin ? boat.yaw : wrapAngle(boat.yaw+clamp(wrapAngle(followYaw-boat.yaw)*std::exp(-9*dt),-.12f,.12f));
+            lens.yaw=followYaw+orbit;
+            lens.pitch=.4f*boat.pitch-tilt-radians(3.f);
+            lens.roll=.25f*boat.roll*std::cos(orbit);
+        }
         // A runabout opens up sooner than a racer. Follow the bottle's own ramp for the kick.
         lens.fov=62+12*flow+4*sat(lag.y/h.top)+7*boat.boost;
         lens.hideCar=!helmed;

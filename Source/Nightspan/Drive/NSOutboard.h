@@ -137,15 +137,7 @@ void tub(Geo g,const P& hull,const R& rail,float cap,float sole,float from,float
     patch(g,wall,n,n>20 ? 4 : 2,inner,true);
     patch(g,deck,n,1,[&](float u,float v) {const V3 p=inner(u,1); return V3{p.x,p.y*(1-v),p.z};},true);
 }
-// Somebody aboard, given by joints. Hands close around their grips, feet stand flat.
-struct Crew {
-    V3 hip,chest;                        // Middle of the pelvis and base of the neck.
-    std::array<V3,2> hand,foot;          // Port, starboard. Of a foot, the point below the ankle on the floor.
-    float knees=.15f;                    // How far the knees point outward, 0 straight ahead.
-    float glance=0;                      // Where the head looks, radians.
-    bool helmet=false;
-    RGB suit=0x1d2329,vest=0xd8431f;
-};
+Crew skipperPose(bool seated);
 void crew(Geo g,const Crew& c,int detail);
 void helmsman(Watercraft& out,V3 seat,const Crew& c,int detail); // The one the view from the helm leaves out.
 

@@ -174,7 +174,13 @@ void bore(Geo g,V3 a,V3 b,float r0,float r1,Mat m,int sides) {
 void wall(Geo g,const Wall& w,std::span<const V2> panes,V2 row,Mat skin,Mat inside,int detail,float thick,Mat pane) {
     const V3 n=unit(cross(w.b-w.a,w.d-w.a));
     const float wide=std::max(.01f,.5f*(len(w.b-w.a)+len(w.c-w.d))),high=std::max(.01f,.5f*(len(w.d-w.a)+len(w.c-w.b)));
-    const auto at=[&](float s,float t,float deep=0) {return lerp(lerp(w.a,w.b,s),lerp(w.d,w.c,s),t)-n*deep;};
+    // The two halves of a full-width windscreen meet on the centreline, even at the inner lip.
+    const bool continuous=!panes.empty() && panes.front().x==0 && w.a.y==0 && w.d.y==0;
+    const auto at=[&](float s,float t,float deep=0) {
+        V3 p=lerp(lerp(w.a,w.b,s),lerp(w.d,w.c,s),t)-n*deep;
+        if (continuous && s==0) p.y=0;
+        return p;
+    };
     const auto piece=[&](V2 s,V2 t) {
         if (s.y-s.x<1.e-4f || t.y-t.x<1.e-4f) return;
         g.quad(at(s.x,t.x),at(s.y,t.x),at(s.y,t.y),at(s.x,t.y),skin);
@@ -201,12 +207,21 @@ void wall(Geo g,const Wall& w,std::span<const V2> panes,V2 row,Mat skin,Mat insi
         // The reveal, a black gasket and the glass.
         const V2 q[]{{s.x,row.x},{s.y,row.x},{s.y,row.y},{s.x,row.y}};
         const float du=.030f/wide,dv=.030f/high,deep=.4f*thick;
-        const V2 r[]{{s.x+du,row.x+dv},{s.y-du,row.x+dv},{s.y-du,row.y-dv},{s.x+du,row.y-dv}};
+        const bool joined=continuous && s.x==0;
+        const float start=joined ? 0 : s.x+du;
+        const V2 r[]{{start,row.x+dv},{s.y-du,row.x+dv},{s.y-du,row.y-dv},{start,row.y-dv}};
+        const auto lip=[&](int j) {
+            const V2 p=lerp(q[j],r[j],.32f);
+            return at(p.x,p.y,deep+.009f);
+        };
         for (int i=0;i<4;++i) {
+            if (joined && i==3) continue;
             const int k=(i+1)%4;
             g.quad(at(q[i].x,q[i].y),at(q[k].x,q[k].y),at(q[k].x,q[k].y,deep),at(q[i].x,q[i].y,deep),Black);
             g.quad(at(q[i].x,q[i].y,deep),at(q[k].x,q[k].y,deep),at(r[k].x,r[k].y,deep),at(r[i].x,r[i].y,deep),Black);
-            g.quad(at(q[k].x,q[k].y,deep),at(q[i].x,q[i].y,deep),at(r[i].x,r[i].y,deep),at(r[k].x,r[k].y,deep),Black);
+            // A narrow metal retaining strip and its rubber seal, both inside the existing border.
+            g.quad(at(q[k].x,q[k].y,deep),at(q[i].x,q[i].y,deep),lip(i),lip(k),steel(0x637079,.42f));
+            g.quad(lip(k),lip(i),at(r[i].x,r[i].y,deep),at(r[k].x,r[k].y,deep),Black);
             g.quad(at(q[i].x,q[i].y,deep),at(q[k].x,q[k].y,deep),at(q[k].x,q[k].y,thick),at(q[i].x,q[i].y,thick),inside);
         }
         g.quad(at(r[0].x,r[0].y,deep),at(r[1].x,r[1].y,deep),at(r[2].x,r[2].y,deep),at(r[3].x,r[3].y,deep),clear(pane.shelter ? pane.shelter : std::uint8_t(105)));
@@ -499,21 +514,26 @@ void screen(Geo at,V2 size,int kind) {
         at.quad(p(d),p(c),p(b),p(a),m);
     };
     const auto area=[&](V2 low,V2 high,float up,Mat m) {quad(low,{high.x,low.y},high,{low.x,high.y},up,m);};
-    const RGB back[]{0x05130f,0x0d3a4c,0x0b1016};
-    area({-1,-1},{1,1},.010f,Mat{back[kind%3],.25f,0,.9f});
-    if (kind%3==0) {
+    const RGB back[]{0x05130f,0x0d3a4c,0x0b1016,0x07172e};
+    const int mode=kind%4;
+    area({-1,-1},{1,1},.010f,Mat{back[mode],.25f,0,.9f});
+    if (mode==0) {
         const float r=.88f*h;
-        for (float ring:{1.f,.62f,.28f}) for (int i=0;i<16;++i) {
-            const V2 a=dir(Tau*float(i)/16),b=dir(Tau*float(i+1)/16);
-            const auto p=[&](V2 d,float k) {return V3{.016f,-d.x*k,d.y*k};};
-            at.quad(p(b,ring*r-.004f),p(a,ring*r-.004f),p(a,ring*r),p(b,ring*r),lit(0x1c9a5c,.9f));
+        for (int i=0;i<36;++i) {
+            const V2 a=dir(Tau*float(i)/36),b=dir(Tau*float(i+1)/36);
+            const auto p=[](V2 d,float k) {return V3{.016f,-d.x*k,d.y*k};};
+            for (float ring:{1.f,.62f,.28f})
+                at.quad(p(a,ring*r-.003f),p(b,ring*r-.003f),p(b,ring*r),p(a,ring*r),lit(0x1c9a5c,.9f));
+            const V2 edge=a+right(a)*.024f;
+            const float tip=(i%3 ? 1.055f : 1.11f)*r;
+            at.quad(p(a,r),p(edge,r),p(edge,tip),p(a,tip),lit(0x74c9a2,1));
         }
         for (int i=0;i<4;++i) {
             const V2 a=dir(1.1f+.16f*float(i)),b=dir(1.1f+.16f*float(i+1));
-            at.tri({.018f,0,0},{.018f,-a.x*r,a.y*r},{.018f,-b.x*r,b.y*r},lit(tint(0x2fe58a,.25f+.2f*float(i)),1));
+            at.tri({.018f,0,0},{.018f,-b.x*r,b.y*r},{.018f,-a.x*r,a.y*r},lit(tint(0x2fe58a,.25f+.2f*float(i)),1));
         }
         for (V2 p:{V2{.35f,.3f},{-.4f,.55f},{-.2f,-.5f},{.5f,-.2f}}) area(p*.7f-V2{.05f,.06f},p*.7f+V2{.05f,.06f},.020f,lit(0xd8ff7a,1.6f));
-    } else if (kind%3==1) {
+    } else if (mode==1) {
         const Mat land{0xb99a4e,.3f,0,.9f},shoal{0x2b7f93,.3f,0,.9f},way=lit(0xff4fa0,1.4f);
         quad({-1,-1},{-.55f,-1},{-.30f,.2f},{-1,.5f},.014f,shoal);
         quad({-1,-1},{-.70f,-1},{-.48f,.1f},{-1,.3f},.018f,land);
@@ -522,12 +542,30 @@ void screen(Geo at,V2 size,int kind) {
         quad({-.10f,-.9f},{-.06f,-.9f},{.12f,.1f},{.08f,.1f},.018f,way);
         quad({.08f,.1f},{.12f,.1f},{.30f,.9f},{.26f,.9f},.018f,way);
         area({-.02f,-.42f},{.08f,-.25f},.022f,lit(0xffffff,1.6f));
-    } else {
+    } else if (mode==2) {
         for (int i=0;i<4;++i) {
             const float x=-.75f+.5f*float(i),fill=.35f+.13f*float(i*7%4);
             area({x-.13f,-.7f},{x+.13f,.55f},.014f,Mat{0x1f2b33,.3f,0,.8f});
             area({x-.13f,-.7f},{x+.13f,-.7f+1.25f*fill},.018f,lit(i==3 ? 0xffa531 : 0x45c8ff,1.1f));
             area({x-.10f,.68f},{x+.10f,.82f},.014f,lit(0xdfe8ec,.9f));
+            for (int k=0;k<=5;++k) {
+                const float y=-.7f+.25f*float(k);
+                area({x-.20f,y-.009f},{x-.15f,y+.009f},.014f,lit(0x89a5af,.9f));
+            }
+        }
+    } else {
+        // Echo sounder, with a strong return from the seabed below the surface clutter.
+        for (int i=0;i<5;++i) {
+            const float y=.8f-.4f*float(i);
+            area({-1,y-.006f},{1,y+.006f},.013f,lit(0x24415a,.8f));
+            area({-.97f,y-.014f},{-.90f,y+.014f},.015f,lit(0x99b9ca,1));
+        }
+        const auto bed=[](float x) {return -.24f+.18f*std::sin(4*x)+.04f*std::sin(17*x);};
+        for (int i=0;i<32;++i) {
+            const float a=float(i)/16-1,b=float(i+1)/16-1;
+            quad({a,-1},{b,-1},{b,bed(b)},{a,bed(a)},.017f,lit(0x613526,.8f));
+            quad({a,bed(a)},{b,bed(b)},{b,bed(b)+.07f},{a,bed(a)+.07f},.017f,lit(0xf6aa43,1.1f));
+            area({a,.72f-.04f*float(i*7%5)},{b,.82f},.017f,lit(0x4089ac,.9f));
         }
     }
 }
@@ -588,15 +626,25 @@ void helmsman(Watercraft& out,V3 at,int detail,bool seated) {
 
 void helmWheel(Watercraft& out,V3 pivot,float radius,Mat rim,int detail) {
     if (detail) return;
+    // The steering pump stays bolted to the sloping desk as the shaft turns.
+    Geo pump=Geo{out.body}.local(pivot);
+    pump.cone({.14f,0,-.25f},{.14f,0,0},.066f,.043f,Plastic,12);
+    pump.tube({.085f,0,0},{.19f,0,0},.049f,Plastic,16);
+    pump.tube({.078f,0,0},{.088f,0,0},.041f,Alu,16);
     out.parts.push_back({Watercraft::Moves::Wheel,pivot,{},0});
     Geo g{out.parts.back().mesh};
-    g.torus({},{1,0,0},radius,.016f,rim,24,6);
-    g.tube({-.015f,0,0},{.03f,0,0},.045f,Bright,10);
+    g.torus({},{1,0,0},radius,.016f,rim,40,8);
+    g.tube({-.015f,0,0},{.03f,0,0},.045f,Bright,24);
+    g.tube({-.020f,0,0},{-.015f,0,0},.028f,Black,20);
+    for (int i=0;i<6;++i) {
+        const V2 d=dir(Tau*float(i)/6)*.036f;
+        g.tube({-.017f,d.x,d.y},{-.015f,d.x,d.y},.0035f,Plastic,6);
+    }
     for (int i=0;i<3;++i) {
         const V2 d=dir(Tau*(.25f+float(i)/3));
         g.beam({},{0,d.x*radius,d.y*radius},.012f,.030f,Bright);
     }
-    g.tube({.03f,0,0},{.16f,0,0},.025f,Plastic,8);
+    g.tube({.03f,0,0},{.085f,0,0},.025f,Alu,12);
 }
 
 void radar(Watercraft& out,V3 foot,float width,Mat m,int detail) {

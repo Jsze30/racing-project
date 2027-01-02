@@ -29,7 +29,7 @@ const std::array<Hull,BoatCount> Hulls{{
     {"Constable",Work,Ride::Plane,Drive::Outboard,true,5.9f,5.75f,1.62f,3.35f,.80f,5200,42,6.6f,4.4f,3.6f,1.25f,.17f,2.6f,15,9.5f,{-5.62f,.62f,-.48f},{.23f,.36f,1.97f}},
     {"Elco 80 PT",Work,Ride::Plane,Drive::Screw,false,12.6f,11.8f,3.15f,8.4f,1.50f,51000,27,4.2f,3.2f,2.5f,.62f,.23f,2.2f,8,12,{-10.6f,1.35f,-1.1f},{1.40f,.55f,4.60f}},
     {"Griffon 2000TD",Work,Ride::Hover,Drive::Air,false,6.2f,6.5f,3.05f,4.4f,.05f,6900,24,4.6f,3.9f,2.9f,1.30f,.18f,.45f,5,0,{-5.4f,0,2.35f},{2.6f,-.45f,2.55f}},
-    {"Nocturne",Work,Ride::Plane,Drive::Jet,true,16.8f,15.8f,4.30f,7.2f,1.45f,88000,45,5.1f,3.15f,3.9f,.55f,.24f,2.5f,8,15,{-15.4f,1.9f,-.70f},{4.2f,.55f,4.60f}},
+    {"Nocturne",Work,Ride::Plane,Drive::Jet,true,16.8f,15.8f,4.30f,7.2f,1.45f,88000,45,5.1f,3.15f,3.9f,.55f,.24f,2.5f,8,15,{-15.4f,1.9f,-.70f},{3.55f,0,4.60f}},
     {"Ember",Sport,Ride::Plane,Drive::Jet,true,4.9f,4.5f,1.48f,1.55f,.40f,1900,55,11.5f,8.9f,5.9f,1.55f,.14f,1.6f,21,8,{-4.42f,.85f,.32f},{-.35f,0,1.25f}},
     {"Lantern Gondola",Work,Ride::Displace,Drive::Screw,true,5.9f,5.2f,.82f,2.35f,.42f,720,16,3,2.7f,1.8f,.80f,.16f,2.0f,4,0,{-4.6f,0,-.25f},{-3.9f,.18f,2.35f}},
     {"Ion Skimmer",Sport,Ride::Hover,Drive::Ion,true,5.4f,4.4f,2.25f,1.75f,.08f,1550,66,11.8f,11.4f,6.1f,1.40f,.14f,1.1f,19,0,{-4.0f,1.44f,.86f},{.27f,0,1.19f}},

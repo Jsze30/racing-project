@@ -284,16 +284,11 @@ void cockpit(Watercraft& out,Geo half,Geo g,Mat accent,int detail) {
         for (int i=0;i<5;++i) {const V2 d=dir(Tau*(.25f+float(i)/5)); w.tube({0,d.x*.03f,d.y*.03f},{0,d.x*.41f,d.y*.41f},.010f,Chrome,detail ? 3 : 6,false);}
         out.parts.push_back({Watercraft::Moves::Wheel,h,std::move(wheel),s});
     }
-    Crew c;
-    c.hip={-.06f,0,.955f};
-    c.chest={.0f,0,1.445f};
+    Crew c=skipperPose(false);
     c.hand={V3{.52f,-.32f,1.25f},V3{.52f,.32f,1.25f}};
-    c.foot={V3{-.16f,-.17f,0},V3{.05f,.16f,0}};
     c.suit=0x24384f;
     c.vest=0xe8e4da;
-    Mesh man;
-    crew(Geo{man},c,detail);
-    out.parts.push_back({Watercraft::Moves::Crew,{helm,hand,Sole},std::move(man)});
+    night::helmsman(out,{helm,hand,Sole},c,detail);
     // Winches on the coamings, and friends on the benches.
     for (float s:{-5.2f,-2.35f}) winch(half,{s,.5f*(In+Out)-.01f,high(s)},1.25f,detail);
     if (detail) return;

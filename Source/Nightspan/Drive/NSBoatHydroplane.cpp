@@ -7,6 +7,8 @@ using namespace yard;
 constexpr Mat White{0xeceeec,.20f,.02f,0,Surface::Paint}, Graphite{0x1f2328,.24f,.36f,0,Surface::Paint},
               Alloy=steel(0xb3babf,.36f), Titanium=steel(0xa79c90,.30f), Hot=lit(0xff4a14,1.8f);
 constexpr float Tail=-3.45f, Tip=5.30f, Fork=3.05f, Step=-.55f, Tub=.78f, Rim=.075f;
+constexpr float Back=-.05f, Dash=1.34f, Edge=.30f;
+constexpr V3 Seat{.42f,0,.44f};
 
 // Plan of the deck: narrow behind, broad over the sponsons, two prongs in front.
 float outer(float x) {return section(x,{{Tail,.96f},{-2.3f,1.06f},{-1.1f,1.50f},{-.2f,1.98f},{1.1f,2.15f},{3.0f,2.06f},{4.5f,1.76f},{Tip,1.36f}});}
@@ -27,20 +29,28 @@ void platform(Geo g,Mat paint,int detail) {
     // Deck in broad arrows: white middle, dark line, colour to the edge.
     struct Stripe {float to; Mat m;};
     const std::array<Stripe,4> stripes{{{.34f,White},{.40f,Graphite},{.88f,paint},{1,White}}};
-    const auto lay=[&](float a,float b,int k) {
+    const auto lay=[&](float a,float b,int k,bool open=false) {
         float from=0;
         for (const Stripe& s:stripes) {
             const float start=from;
             from=s.to;
             if (detail>1 && s.to==.40f) {from=.34f; continue;}
+            const bool centre=detail<2 && start==0 && b<=Fork;
+            if (centre && !open) plate(g,White,k,3,[&](float u,float v) {
+                const float x=lerp(a,b,u),y=Edge*v;
+                return V3{x,y,deck(x,y)};
+            },Up);
             plate(g,s.m,k,steps(detail,s.to==.88f ? 5 : 3),[&](float u,float v) {
                 const float x=lerp(a,b,u),c=lerp(start,s.to,v);
-                const float y=lerp(inner(x),outer(x),c);
+                const float y=centre ? lerp(Edge,outer(x)*s.to,v) : lerp(inner(x),outer(x),c);
                 return V3{x,y,deck(x,y)};
             },Up);
         }
     };
-    lay(Tail,Fork,n);
+    // The white centre stripe stops at the cockpit. The side stripes continue past it.
+    lay(Tail,Back,steps(detail,16,4));
+    lay(Back,Dash,steps(detail,8,3),true);
+    lay(Dash,Fork,steps(detail,8,2));
     lay(Fork,Tip,steps(detail,14,4));
     // The edge rolls under all round, also inside the fork.
     const auto edge=[&](float a,float b,int k,const auto& line,float out,Mat m) {
@@ -106,6 +116,71 @@ V3 cowl(float u,float a) { // Over the turbine, from behind the capsule to the t
     return {x,y,deck(x,y)-.01f+h*std::pow(std::max(0.f,std::sin(a)),.62f)};
 }
 
+void cockpit(Watercraft& out,Geo half,Geo g,Mat paint,int detail) {
+    const int n=steps(detail,8,3);
+    // The floor rises at the toes to clear the curve of the tub between the sponsons.
+    const auto floor=[](float x) {return .25f+.030f*smooth(1.1f,Dash,x);};
+    const auto edge=[](float u) {const float x=lerp(Back,Dash,u); return V3{x,Edge,deck(x,Edge)};};
+    plate(half,Carbon,n,1,[&](float u,float v) {
+        const float x=lerp(Back,Dash,u);
+        return V3{x,Edge*v,floor(x)};
+    },Up);
+    plate(half,Dark,n,1,[&](float u,float v) {
+        V3 p=edge(u);
+        p.z=lerp(floor(p.x),p.z,v);
+        return p;
+    },{0,-1,0});
+    for (float x:{Back,Dash}) plate(half,Black,3,1,[&](float u,float v) {
+        const float y=Edge*u;
+        return V3{x,y,lerp(floor(x),deck(x,y),v)};
+    },{x==Back ? 1.f : -1.f,0,0});
+    // Rubber seal at the canopy, a padded rail inside and a pair of red release handles.
+    bar(half,[](float u) {return capsule(lerp(.215f,.75f,u),Pi)+Up*.013f;},2*n,.014f,.014f,Black,detail ? 4 : 8);
+    bar(half,edge,n,.024f,.024f,Carbon,detail ? 5 : 10);
+    if (!detail) {
+        bar(half,[&](float u) {return edge(u)-V3{0,.004f,.046f};},n,.006f,.006f,Alloy,6);
+        cushion(half,{.70f,.295f,.66f},{.28f,.038f,.10f},.015f,Carbon,1);
+        pipe(half,{{.61f,.28f,.66f},{.62f,.249f,.66f},{.77f,.249f,.66f},{.79f,.28f,.66f}},.010f,Alloy,8,3);
+        half.tube({.64f,.249f,.66f},{.75f,.249f,.66f},.015f,Mat{0xe83c21,.35f},10);
+        for (float x:{.58f,.82f}) half.tube({x,.28f,.66f},{x,.271f,.66f},.007f,Alloy,6);
+        Geo brace=half.local({1.311f,.12f,.367f},0,-.20f);
+        cushion(brace,{},{.034f,.14f,.18f},.014f,Alloy,1);
+        for (int i=-2;i<=2;++i) brace.box({-.020f,0,.03f*float(i)},{.008f,.105f,.011f},Black);
+    }
+    g.box({Seat.x,0,.295f},{.38f,.37f,.09f},Carbon);
+    bucket(g.local(Seat),Carbon,Black,Mat{paint.color,.5f},detail);
+
+    // A low binnacle below the nose of the canopy, with a dial on each side of the display.
+    Geo panel=g.local({1.125f,0,.90f},Pi,.25f);
+    cushion(panel,{-.12f,0,0},{.24f,.57f,.355f},.045f,Carbon,detail ? 0 : 2);
+    plotter(panel.local({.028f,0,.082f}),{.23f,.115f},2,detail);
+    if (!detail) {
+        for (float s:{-1.f,1.f}) {
+            gauge(panel,{.004f,s*.197f,.08f},{1,0,0},.049f,0xff6835,0);
+            for (int i=0;i<3;++i) {
+                const float y=s*(.12f+.040f*float(i));
+                panel.tube({0,y,-.022f},{.014f,y,-.022f},.014f,Black,10);
+                panel.tube({.014f,y,-.022f},{.018f,y,-.022f},.009f,i==2 ? lit(0xff7138,1.2f) : Alloy,10);
+            }
+        }
+        panel.text({.004f,0,-.022f},{0,-1,0},Up,"U-54",.026f,White);
+    }
+    const V3 hub=Seat+V3{.55f,0,.34f};
+    g.cone(hub+V3{.06f,0,0},hub+V3{.20f,0,0},.030f,.055f,Alloy,detail ? 6 : 14);
+    Mesh wheel;
+    Geo rim{wheel};
+    helmWheel(rim.local({},0,0,Pi),{},0,.19f,Black,detail);
+    if (!detail) {
+        rim.tube({-.030f,-.014f,.19f},{-.030f,.014f,.19f},.017f,White,12);
+        rim.tube({-.017f,0,0},{-.020f,0,0},.019f,paint,16);
+        for (float s:{-1.f,1.f}) {
+            cushion(rim,{-.028f,s*.148f,.075f},{.024f,.055f,.045f},.010f,Carbon,1);
+            rim.tube({-.039f,s*.148f,.075f},{-.047f,s*.148f,.075f},.012f,s>0 ? Hot : Alloy,10);
+        }
+    }
+    out.parts.push_back({Watercraft::Moves::Wheel,hub,std::move(wheel)});
+}
+
 void body(Watercraft& out,Geo half,Geo g,Mat paint,int detail) {
     const int round=steps(detail,16,5),sides=detail==0 ? 20 : detail==1 ? 9 : 5;
     const auto lid=[&](const auto& p,Mat m,float a,float b,int n) {
@@ -128,6 +203,18 @@ void body(Watercraft& out,Geo half,Geo g,Mat paint,int detail) {
         const V3 p=capsule(e ? .745f : .218f,Pi*v)-Up*.006f;
         return V3{p.x,p.y*u,lerp(deck(p.x,0),p.z,u)};
     },{1-2*e,0,0});
+    if (!detail) {
+        // A gasket and captive fasteners on the inside of the hatch rim.
+        const auto seal=[](float u) {
+            const V3 p=capsule(.745f,lerp(.5f*Pi,Pi,u));
+            return lerp(p,V3{p.x,0,deck(p.x,0)},.05f)-V3{.007f,0,0};
+        };
+        bar(half,seal,12,.009f,.009f,Carbon,8);
+        for (float u:{.17f,.42f,.67f,.92f}) {
+            const V3 p=seal(u);
+            half.tube(p,p-V3{.012f,0,0},.007f,Alloy,6);
+        }
+    }
     // The jet pipe leaves through the back of the cowl and points up over the wing's shadow.
     const V3 a{-2.15f,0,1.02f},b{-3.35f,0,1.42f};
     g.cone(a,b,.235f,.265f,Titanium,sides,detail>1);
@@ -142,17 +229,10 @@ void body(Watercraft& out,Geo half,Geo g,Mat paint,int detail) {
         g.torus(b,b-a,.260f,.016f,steel(0x6b5a6e,.34f),sides,detail ? 3 : 6);
         // Cheek intakes with their gold screens.
         plate(half,Dark,steps(detail,6),steps(detail,3),[](float u,float v) {const V3 p=cowl(lerp(.70f,.93f,v),lerp(.55f,1.25f,u)); return V3{p.x,-p.y+.013f,p.z+.012f};},{0,1,.3f});
-        plate(g,Dark,steps(detail,12,3),2,[](float u,float v) {
-            const V3 p=capsule(lerp(.22f,.745f,u),0);
-            const float y=lerp(p.y,-p.y,v)*.96f;
-            return V3{p.x,y,deck(p.x,y)+.014f};
-        },Up);
-        plotter(g.local({1.10f,0,1.02f},Pi,.30f),{.26f,.12f},2,detail);
-        cushion(g,{1.22f,0,.95f},{.22f,.46f,.17f},.04f,Carbon,detail ? 0 : 1);
-        bucket(g.local({.42f,0,.50f}),Carbon,Black,Mat{paint.color,.5f},1);
+        cockpit(out,half,g,paint,detail);
     }
     if (!detail) for (int i=0;i<6;++i) half.beam([&] {V3 p=cowl(.71f+.040f*float(i),.60f); return V3{p.x,-p.y+.018f,p.z};}(),[&] {V3 p=cowl(.71f+.040f*float(i),1.20f); return V3{p.x,-p.y+.014f,p.z+.012f};}(),.012f,.010f,Bronze);
-    helmsman(out,{.42f,0,.44f},0x23282d,paint.color,std::max(detail,1));
+    helmsman(out,Seat,0x23282d,paint.color,std::max(detail,1));
 }
 
 // Two fins, the great wing between them and the small one between the prongs.

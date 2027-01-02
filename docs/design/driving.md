@@ -195,8 +195,11 @@ Pitch with the road and take only a quarter of the suspension pitch, and in the 
 Mount the nose camera 0.1 m ahead of the bumper and aim it down 2.5°.
 Start near eye height and lower it toward 0.66 m as speed builds.
 Turn the view by 0.12° per count of the mouse, or by the right stick at up to 225°/s sideways and 135°/s up and down, half of it cubic and with less up and down the more sideways the stick is.
-Go all the way round in chase, up to 100° to each side in other views and up to 35° up and down.
-Turn back 0.6 s after the stick is let go, over 0.8 s in chase and 0.3 s in other views, and 1.5 s after the mouse in chase, canceling on fresh input.
+In the cockpit, let the player look 125° to either side in a car, 135° on a bike and 145° in a plane.
+At the helm, allow a full 360° turn and use the same up and down controls as in the cockpit.
+In all seated views, start to recenter after 2.5 s at rest or 0.6 s at speed and stop as soon as the player looks around again.
+In cars, on bikes and in planes, allow a full turn in chase and limit nose view to 100° either side and 35° up or down.
+In chase, wait 0.6 s after stick input or 1.5 s after mouse input and ease back over 0.8 s.
 On the road, hold rear view to look back from ahead of the vehicle and release to return to the selected view.
 
 In a plane, look straight ahead from the pilot's seat and follow the full pitch and bank of the airframe.
@@ -204,6 +207,7 @@ Keep the viewing angle fixed relative to the cockpit unless the pilot looks arou
 Steady the nose camera toward the flight path.
 Widen the view as speed builds near the runway and let the afterburner widen the cockpit and nose views even at altitude.
 On a boat, widen the view with speed over the water even in a slide and bring the chase camera down toward the wake.
+Keep the helm camera with the wheel, soften pitch and roll over waves and leave out the extra vibration from speed and nitro.
 Switch views immediately during a plane or boat countdown.
 
 Open a race or Chase with a 1.8 s shot back along the start line, then swing from the front of the vehicle to chase over 2 s before the countdown.
