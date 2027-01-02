@@ -405,8 +405,7 @@ Hydro hydrodynamics(const Boat& boat,const Hull& hull,const Sea& sea,float dt) {
         const Swell water=sea.at(boat.p.xy());
         const V3 slip=boat.velocity-V3{water.velocity.xy()*.5f,0};
         const float along=dot(slip.xy(),dir(boat.yaw)),across=dot(slip.xy(),right(dir(boat.yaw)));
-        const float share=std::abs(along)/std::max(1.f,hull.top),climb=(pace-.72f)/.26f;
-        const float drag=hull.thrust*(.16f*share+.84f*share*share+(hull.ride==Ride::Plane ? .14f*std::exp(-climb*climb) : 0.f));
+        const float drag=hull.waterDrag(along,pace);
         out.force+=V3{dir(boat.yaw),0}*(-std::copysign(std::min(drag,std::abs(along)/dt*.2f),along)*touch);
         out.force+=V3{right(dir(boat.yaw)),0}*(-across*std::min(hull.grip,.4f/dt)*touch);
         spin.z-=.45f*dot(boat.spin,body.z)*touch;

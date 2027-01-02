@@ -519,12 +519,11 @@ const Figures& figures(Model model) {
 }
 
 std::array<float,4> Figures::shares(bool bike) const {
-    if (bike) return {top/118,sprint>0 ? .68f/sprint : 0,stop>0 ? 9.1f/stop : 0,corner/1.3f};
-    // Scale each car bar to the best measured result for that discipline.
-    static const Figures best=[] {
-        Figures peak=figures(Model::Kestrel);
+    // Compare each discipline with the best measured result on the same number of wheels.
+    const auto fastest=[](bool bikes) {
+        Figures peak=figures(bikes ? Model::Kite : Model::Kestrel);
         for (int i=0;i<ModelCount;++i) {
-            if (spec(Model(i)).bike || everyday(Model(i))) continue;
+            if (spec(Model(i)).bike!=bikes || everyday(Model(i))) continue;
             const Figures& f=figures(Model(i));
             peak.top=std::max(peak.top,f.top);
             peak.sprint=std::min(peak.sprint,f.sprint);
@@ -532,7 +531,9 @@ std::array<float,4> Figures::shares(bool bike) const {
             peak.corner=std::max(peak.corner,f.corner);
         }
         return peak;
-    }();
+    };
+    static const Figures cars=fastest(false),bikes=fastest(true);
+    const Figures& best=bike ? bikes : cars;
     return {top/best.top,sprint>0 ? best.sprint/sprint : 0,stop>0 ? best.stop/stop : 0,corner/best.corner};
 }
 
@@ -781,24 +782,31 @@ void abilities(Canvas& c,const Game& game,Mode craft,int index) {
     };
     constexpr float mph=3600/MetersPerMile;
     if (craft==Mode::Plane) {
+        if (index<0 || index>=Game::craftCount(craft)) return;
         using skyport::Airframe;
+        using Pilot=Airfield::Pilot;
         const auto model=skyport::planeAt(index);
         const auto family=skyport::family(model);
         auto all=skyport::familyAirframes(family);
         const Airframe& own=skyport::airframe(model);
+        // Compare ordinary full-stick rates at 1 g, before high speed reduces pitch authority.
+        const auto pitch=[](const Airframe& type){return degrees(Pilot::flightPitch(type,Pilot::ApproachPace));};
+        const auto roll=[](const Airframe& type){return degrees(Pilot::rollLimit(type,Pilot::ApproachPace,1));};
+        const bool rotor=skyport::rotorcraft(model);
         abilities(c,game,{{rate(all,own,"Top speed","%.0f mph",mph,&Airframe::top),
-            rate(all,own,"Acceleration","%.1f g",1/Gravity,&Airframe::thrust),
-            skyport::rotorcraft(model) ? rate(all,own,"Climb","%.0f ft/s",1/MetersPerFoot,[](const Airframe& type){return skyport::climbSpeed(type);}) :
-                rate(all,own,"Turn","%.0f deg/s",1,&Airframe::pitchRate),
-            rate(all,own,"Roll","%.0f deg/s",1,&Airframe::rollRate)}});
+            rotor ? rate(all,own,"Acceleration","%.1f g",1/Gravity,&Airframe::thrust) :
+                rate(all,own,"Acceleration","%.1f g",1/Gravity,[](const Airframe& type){return planePull(type,0,Shelf,0,0);}),
+            rotor ? rate(all,own,"Climb","%.0f ft/s",1/MetersPerFoot,[](const Airframe& type){return skyport::climbSpeed(type);}) :
+                rate(all,own,"Pitch","%.0f deg/s",1,pitch),
+            rotor ? rate(all,own,"Roll","%.0f deg/s",1,&Airframe::rollRate) : rate(all,own,"Roll","%.0f deg/s",1,roll)}});
         return;
     }
     const Hull& own=Hulls[std::size_t(index)];
     auto weight=own.mass<20000 ? rate(Hulls,own,"Weight","%.0f lb",1/.45359237f,&Hull::mass) : rate(Hulls,own,"Weight","%.0f tons",1/907.18474f,&Hull::mass);
     weight.share=std::cbrt(weight.share); // From a jet ski to a ship, as their lengths compare.
     abilities(c,game,{{rate(Hulls,own,"Top speed","%.0f mph",mph,&Hull::top),
-        rate(Hulls,own,"Acceleration","%.1f g",1/Gravity,&Hull::thrust),
-        rate(Hulls,own,"Handling","%.0f deg/s",degrees(1.f),&Hull::turn),weight}});
+        rate(Hulls,own,"Acceleration","%.1f g",1/Gravity,&Hull::launch),
+        rate(Hulls,own,"Cruise turn","%.0f deg/s",degrees(1.f),[](const Hull& h){return boatTurn(h,.7f*h.top);}),weight}});
 }
 
 namespace {

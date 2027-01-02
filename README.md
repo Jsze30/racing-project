@@ -3,7 +3,7 @@
 [![Drive through Port Sable in The Racing Project](Site/poster.jpg)](https://the-racing-project.vercel.app/)
 
 The Racing Project is an open-world driving game for Apple silicon Macs, to play alone or [with up to seven friends](#play-together).
-Drive 36 cars and 26 motorcycles through [Port Sable, 2096](docs/design/port-sable.md), fly [26 planes, 30 drones and 24 helicopters](#flying) or head out on the water in [26 boats](#boats).
+Drive 36 cars and 26 motorcycles through [Port Sable, 2096](docs/design/port-sable.md), fly [26 planes](#flying) or head out on the water in [26 boats](#boats).
 Explore ten districts and about 168 miles of roads, from Bay Tunnel to Beacon Line, 673 feet above the harbor.
 
 **[Download for Mac](https://github.com/Jsze30/racing-project/releases/latest/download/The-Racing-Project-Mac.dmg)** · Apple silicon · macOS 14 or later.
@@ -31,11 +31,24 @@ Select **Highbank** and press **F**, **X** or **Square** for directions.
 Close the map and follow the route to the old beacon.
 
 Slow down before a tight turn.
+Car brakes respond sooner to a tap of **S** or a light squeeze of the left trigger.
+Hold **S** or squeeze all the way for full braking.
 At highway speeds full steering is the tightest line the car can hold, so too much speed runs it wide.
 Tap **A** or **D** for a small correction or hold either key to turn fully, even with **W** released.
 Lift off the gas or touch the brake to tighten your line, and add power to let it out again.
 The rear stays in line even at full lock, unless you pull the handbrake or throw the car out of a long fast bend straight into the other way.
 If it swings out, steer the way it slides to catch it.
+
+Press **C**, **RB** or **R1** to cycle to the cockpit.
+Use the hood and fenders to judge the width of the car.
+Check the center mirror for traffic behind you and the side mirrors for cars pulling alongside.
+If a hit breaks a side mirror in free drive, press **Q**, **Y** or **Triangle** to repair it.
+Braking tips you forward and [nitro](#nitro) presses you back into the seat until the boost fades.
+
+At walking speed a motorcycle steers with the bars and stays upright.
+At speed the same input leans the bike into the turn.
+Brake before the bend to load the front tire, then ease off as you lean and roll on the gas as you straighten up.
+Start the turn earlier on the Gold Wing Tour than on the Kite 900, which leans farther and changes direction faster.
 
 For a burnout, stop and hold gas and brake together with **W + S**, **RT + LT** or **R2 + L2**.
 Release the brake to shoot forward.
@@ -73,11 +86,11 @@ In solo races on **Cinder Sweep** and **Small Change**, you start sixth.
 You start from the same spot against the clock.
 Older ghosts on these two courses still start at the back.
 With **Your ghost** on, a see-through car drives your best run on that course with the same vehicle and traffic.
-Your first run with the revised car handling starts a new personal best.
-Choose **Earlier** to race a saved ghost from the previous handling.
+If you have a car ghost from the previous handling, choose **Earlier** to race it.
 The game keeps your best time on each course for every vehicle and traffic level, and each gate shows how far ahead of it or behind it you are without playing a sound.
 You face eight cars or eight motorcycles to match your vehicle.
 Computer rivals keep their own bodywork and use your vehicle’s performance.
+On bikes, they leave some grip for the turn and accelerate harder as they straighten up.
 Their pace depends on the course, the weather and their skill.
 From **Expert** up, rivals brake later for corners.
 On **Legend**, they use the full braking power available to your vehicle.
@@ -176,60 +189,23 @@ It is always race weekend there: fans camp along the shore and inside the oval, 
 
 ## Flying
 
-Choose from 26 planes, 30 drones and 24 helicopters at **Hangar 3**, on your own or in a room with friends.
+Choose from 26 planes at **Hangar 3**, on your own or in a room with friends.
 Open the [City atlas](#city-atlas) and select the cyan airplane at Skyport.
 Press **Space**, **A** on Xbox or **Cross** on PlayStation to travel there, or double-click the airplane.
 In a car or on a bike, stop on the yellow pad and press **Space**, **A** or **Cross**.
 The hangar opens on the vehicle you arrived in.
-Press **F** for planes, **U** for drones or **J** for helicopters.
+Press **F** for **Planes**.
 Use **X** on Xbox or **Square** on PlayStation to cycle through the tabs.
 Choose a class with **A / D**, the controller bumpers or a click, browse it with **W / S** and try the five liveries with **Q / E**.
-The number keys **1 to 9** select the first nine aircraft on the current tab.
-The strip below the aircraft compares its performance with others on that tab.
+The number keys **1 to 9** select the first nine planes.
+The strip below the plane compares top speed, acceleration from rest and how fast each plane pitches and rolls.
+The F-16 rolls faster than the F-15, but the F-15 has a higher top speed.
 Press **Space**, **A** or **Cross** to confirm **Fly**.
-
-### Drones and helicopters
-
-Helicopters launch from the helipad beside Hangar 3.
-Drones have a smaller pad alongside it.
-The six real-world drone designs use game scale and flight rates so you can see and race them alongside the rest of the fleet.
-At Hangar 3, press **U** for drones, use **A / D** to choose a class, then press **W** from its first entry to jump to the real-world models at the end.
-Hold **Space** to climb or **Shift** to descend.
-Use the right or left trigger on a controller.
-On a controller, push the left stick forward to fly ahead or pull back to slow down and reverse.
-Press **W** to fly forward, **S** to brake or reverse, **A / D** to move sideways and **Q / E** to turn.
-Let go to brake into a hover.
-Hold **Shift** over a clear surface to land.
-The Tanager can land on water.
-
-On a drone, hold **V** and tap **A / D** to roll left or right, **W** to flip forward or **S** to flip backward.
-On a controller, hold **A** or **Cross** and push the left stick in that direction.
-Center the stick or release the button before another trick.
-Leave room above the ground to complete the rotation.
-
-Press **C**, **Y** or **Triangle** to change cameras.
-The cockpit view puts you behind the helicopter's instruments or in the drone's front camera.
-Hold **Backspace** or **D-pad down** for one second to return to your pad.
-When stopped there, press **G** or click the **right stick** to reopen the hangar.
-
-| Drone class | Aircraft |
-| --- | --- |
-| Sprint | Redshift, Razorfish, Helior, Crossbolt, Firetail, Ionwing, DJI FPV |
-| Freestyle | Kickflip, Pinwheel, Sidewinder, Tumbler, Spinel, Jackknife, DJI Avata 2, GEPRC MARK5 |
-| Scout | Glasswing, Aperture, Nightjar, Periscope, Farsight, Echolot, DJI Mavic 3 Pro, DJI Inspire 3 |
-| Hauler | Portage, Trestle, Windlass, Cistern, Boxcar, Mammoth, DJI FlyCart 30 |
-
-| Helicopter class | Aircraft |
-| --- | --- |
-| Light | Bell 47G, MD 500E, Bell 206 JetRanger, Cabri G2, Pika, Tanager |
-| Sport | Airbus H130, A109 Power, S-97 Raider, Katana, Sailfin, Razorwing |
-| Rescue | Airbus H145, MH-65 Dolphin, MH-60T Jayhawk, AW139, Ka-32, Puffin |
-| Heavy | CH-47 Chinook, CH-53K King Stallion, S-64 Skycrane, Mi-26 Halo, Ironclad, Crossbill |
 
 ### Races and chases on water and in the air
 
-Open **City atlas** in a boat, plane, drone or helicopter.
-The map shows six races and three timed chases for your current vehicle type.
+Open **City atlas** in a plane or boat.
+Planes and boats each have six races and three timed chases.
 Select a yellow flag for a race or orange chevrons for a chase, then press **Space**, **A** or **Cross** to teleport to the start.
 Press the same button again to enter the event or just drive or fly away.
 Aircraft hold position at an airborne start until you take control.
@@ -237,7 +213,7 @@ You can also choose **Race** or **Chase** from the pause menu.
 Use left and right to change the course or rival skill.
 The eight levels work here too.
 From Rookie to Sport your rivals set a faster pace, and above Sport they take better lines, brake later and use their nitro or afterburner better.
-They never use more speed, grip or brakes than your own craft has.
+Rivals slow down for tight gates based on how quickly your plane or boat can turn.
 Choose **Time trial** to race the clock alone.
 
 Fly through the gold ring or steer between the gold buoys.
@@ -256,34 +232,34 @@ The sight follows the guns when you look around.
 Pause and adjust **Gun convergence** from 50 to 1,200 m to set where the shots from both sides meet.
 Hold **K** to fire, or use **B** on Xbox or **Circle** on PlayStation.
 While firing, tap **Q / E** or a shoulder button for a small turn, or hold it for a full turn.
-On a [transmitter](#rc-transmitter), hold the handbrake switch to fire from a drone or helicopter.
 The sight flashes on a hit and turns red when the target is disabled.
 Sustained hits can stall a car or bring down an aircraft.
 In a room, friends can hit each other while driving or flying in free roam.
-In free roam, a crash returns a plane to the runway and a drone or helicopter to its pad.
 
 ### Planes
 
 You start inside the hangar, facing its south door.
-On the ground a plane first drives like a car: **W** is gas, **S** brakes and then backs up, and **A / D** steer.
-On a controller, use the right trigger, the left trigger and the left stick.
+Taxi with **W**, steer with **A / D** and hold **S** to brake and then back up.
+On a controller, taxi with the right trigger, steer with the left stick and brake or back up with the left trigger.
 Leave through the door, roll straight on past the large yellow pad and turn right onto runway 3.
 
-Hold **Space** for takeoff power, or squeeze the right trigger most of the way on the runway.
-The afterburner gets you off the ground sooner.
-Accelerate to the **Takeoff** speed shown beside the gear indicator.
-Keep the power on and add **W**, or pull back on the left stick, shortly before that.
-The nose comes up slowly, the plane lifts off by itself and climbs gently for the first few seconds, then it answers to the whole stick.
-Release **W** or center the stick and the plane keeps climbing where it points.
-Only a gentle climb levels out by itself.
-Release **Space** or the trigger in the air and the engine holds a steady cruise by itself.
-Hold **V**, **A** or **Cross** at any time for the afterburner, which pushes harder and past the normal top speed.
+Line up with the runway and hold **Space**, **RT** on Xbox or **R2** on PlayStation for full power.
+Allow more runway for a 747-400 than for an Extra 330SC.
+As you approach the **Takeoff** speed beside the gear indicator, add **W** or pull back on the left stick.
+In the **F-22**, keep holding **Space + W** or **RT** with the stick back after liftoff.
+The climb starts gently and steepens as you gain speed.
+Release **W** or center the stick at the angle you want.
+Shallow climbs level out on their own.
+
+In normal flight, releasing **Space** or the right trigger brings most planes back to cruise power.
+The **F-22**, **Scythe**, **Wisp** and **Corona** go to idle instead.
+Hold **V**, **A** or **Cross** for the afterburner to shorten the takeoff run or fly past normal top speed.
 The four banks of amber marks show how much charge remains.
 A full burn lasts about four seconds, and the charge returns over about 16 seconds.
 
 | Control | Keyboard | Xbox | PlayStation |
 | --- | --- | --- | --- |
-| Taxi: gas, brake and back up | W / S | RT / LT | R2 / L2 |
+| Taxi forward / brake and back up | W / S | RT / LT | R2 / L2 |
 | Takeoff power | Hold Space | Hold RT on a runway | Hold R2 on a runway |
 | Thrust in the air | Hold Space | Hold RT | Hold R2 |
 | Afterburner | Hold V | Hold A | Hold Cross |
@@ -297,19 +273,39 @@ A full burn lasts about four seconds, and the charge returns over about 16 secon
 | Find Hangar 3 | G | Click right stick | Click right stick |
 
 Both **A / D** and **Q / E** steer on the ground.
-In the air, tap **A / D** to bank and hold them to roll all the way round.
-Hold **W** to fly a full loop, or **S** to fly one the other way.
-Hold **Q / E** to swing the nose left or right.
-Let go and the plane keeps the bank and the direction it has.
-Move the mouse or the right stick to look at the plane from every side, also from right above and right below.
-To turn, bank and pull up.
-Pull up and brake together for a tighter turn that costs speed.
-A loop rounds out above the ground if you keep holding **W**, and a dive levels out when you let go.
-If you see **Level wings**, ease out of the turn to avoid losing height.
-The airbrake slows the plane to a safe landing speed and the engine then holds it, however long you brake.
-On the ground the same control works the wheel brakes.
+In the air, bank with **A / D** or the left stick, then release the key or center the stick to hold a steep bank.
+At 90° the wings still turn the plane because lift points sideways, while gravity pulls you down.
+Roll back toward level to stop losing height, especially if you see **Level wings**.
+Pull back or hold **W** to tighten a turn at the cost of speed.
+Add airbrake to tighten it further.
+Use **Q / E** or the bumpers for small heading corrections.
+Look around with the mouse or right stick.
 Flight controls leave your saved road bindings unchanged.
 You can also fly with a [phone](#phone-controller) or a [RadioMaster Pocket](#rc-transmitter).
+
+For a full roll, keep holding **A** or **D**, or hold the stick to one side.
+In the Mustang or Corsair, ease off the pull to roll faster.
+For a loop, build up speed well above the ground and keep the power on.
+Hold **Space + W** or **RT** with the left stick back until you come around.
+Use **S** or push the stick forward for an outside loop.
+
+**High-angle pitch-up**
+
+Fly the F-22 nearly level at about 320 mph with the gear up, the afterburner off and plenty of room to recover.
+Release **Space** just as you press **W**, or release **RT** as you pull the left stick fully back.
+The nose swings up while the jet keeps moving forward.
+Keep pulling as speed falls, then ease off, let the nose drop and restore power with **Space** or **RT**.
+The Scythe, Wisp and Corona can pitch up too, and the F-35A has a smaller pitch-up.
+In the game the nose rises sharply, while a classic Cobra takes it past vertical.
+
+**Tail slide**
+
+Climb almost straight up in the F-22, Scythe, Wisp, Corona, Extra 330SC or Jester.
+With plenty of height, let go of **Space** or **RT** and release the afterburner if it's on.
+Wait for the climb to stop and the plane to slip backward, tail first.
+Let the nose drop, then add power and pull out.
+
+**Vertical takeoff and water landings**
 
 The **Harrow** and **Corona** take off vertically.
 Outside the hangar, tap **Space**, **A** or **Cross** for takeoff.
@@ -320,13 +316,18 @@ At speed they fly like the others, and they hover again when you slow down with 
 
 The **DHC-2 Beaver** and **Petrel** can also land on open water and take off from it.
 
+**Runway landings**
+
 Choose a destination in the atlas when you want a heading on the mini-map.
 When you see **Let go to land**, you're lined up well enough.
 Let go of everything, and the plane slows down, lowers its gear, follows the runway and touches down by itself.
 Steer, pull or push at any time to correct it, and give gas to fly on.
 To land by hand, line up, level the wings, hold the airbrake and begin a gentle descent.
 The gear comes out by itself near the ground, unless you climb away or use the afterburner.
-After touching down, the plane brakes by itself to taxi speed, and **S** or the brake stops it sooner.
+After touchdown the plane brakes to taxi speed on its own.
+Hold **S** or use the airbrake control to apply the wheel brakes and stop sooner.
+The wheel brakes gain grip as the wings stop carrying the weight of the plane.
+Leave extra room on a wet runway.
 
 A crash puts your plane at the start of the runway, ready for another takeoff.
 Airliners make way for you in the air, but in a room only for the host's plane.
@@ -367,7 +368,8 @@ Stop on the yellow pad on the quay and press **Space**, **A** or **Cross**.
 Press **F** for **Boats**, or cycle through the tabs with **X** on Xbox or **Square** on PlayStation.
 Choose a class with **A / D**, the controller bumpers or a click, browse it with **W / S** and try the five liveries with **Q / E**.
 The number keys **1 to 9** select the first nine boats.
-The strip below the boat shows its top speed, acceleration, handling and weight.
+The strip below the boat shows top speed, acceleration from rest, **Cruise turn** and weight.
+**Cruise turn** shows how many degrees the boat can turn in a second at 70% of top speed under power.
 Confirm **Launch** to start in the marked berth at the dock, with your bow toward the open water.
 To choose another boat, tap **Space**, **A** or **Cross** while you lie still in the berth.
 Held down, the same button burns nitro.
@@ -386,7 +388,13 @@ Held down, the same button burns nitro.
 | Open the garage at rest in the berth | Tap Space | Tap A | Tap Cross |
 | Find the dock | G | Click right stick | Click right stick |
 
-Fast hulls climb onto the surface as they speed up, and foilers rise clear of it.
+Use short bursts of power to steer out of the berth.
+The Sea-Doo RXP-X steers with its jet, so keep some power on through a turn or it will run wide.
+Fast hulls lift the bow as they accelerate, then level out as they climb onto the surface.
+Foilers rise clear of the water.
+Start slowing early in a heavy boat and give the engines time to reverse.
+The Damen ASD 2810 and Cormorant pull nearly as hard astern as ahead.
+
 Hold **Shift**, **LB** or **L1** in a turn to let the stern slide.
 On the keyboard, hold **E** to raise the bow for more speed or **X** to lower it for a tighter turn.
 The blue arc around the speedometer shows the [nitro](#nitro) remaining.
@@ -472,7 +480,7 @@ If you roll over or get stuck, hold **Backspace** or **D-pad down** for a second
 ## Play together
 
 Use the same build of The Racing Project on every Mac.
-If the room reports a mismatch and both Macs show 0.6.7, [download the latest build](https://github.com/Jsze30/racing-project/releases/latest/download/The-Racing-Project-Mac.dmg) again.
+If the room reports a mismatch even though the version numbers match, [download the same build](https://github.com/Jsze30/racing-project/releases/latest/download/The-Racing-Project-Mac.dmg) on both Macs.
 The game only shows an update when the version number changes.
 
 To open a room, press **N** on the road and choose **Host a game**.
@@ -640,7 +648,7 @@ On the runway, **Nose up** gives takeoff power.
 The phone has no button for the afterburner, so use **V** on the keyboard.
 Hold **Gas** and tilt or slide to steer.
 At takeoff speed, add **Nose up** to lift off.
-Release **Gas** for idle, or hold **Brake** to cut thrust and slow down.
+Release **Gas** for the same idle or cruise power as on the keyboard, or hold **Brake** to slow down.
 
 In a [boat](#boats), **Gas** goes ahead and **Brake** slows down, then goes astern.
 Hold **Slide** to let the stern go or **Nitro** for a push.
@@ -699,10 +707,6 @@ Push it forward to lower the nose.
 Move the right stick sideways to steer or bank and the left stick sideways to yaw.
 Hold the handbrake switch for the airbrake and press the nitro switch to turn the afterburner on or off.
 The USB Pocket defaults use CH5 and CH6 for these switches, and the detected stock layout uses **SE** and **SD**.
-For drones and helicopters, center the left stick to hover, raise it to climb or lower it to descend.
-Hold the handbrake switch to fire on either of them.
-On a drone, toggle the nitro switch and move the right stick to roll or flip.
-Return the stick to center for another trick.
 
 A [boat](#boats) uses your driving setup.
 Raise the left stick to go ahead and lower it to brake, then go astern.
@@ -789,7 +793,7 @@ Pick an action, press **Space**, then the new key, or **Esc** to leave it as it 
 If another action has that key, the two swap.
 With a controller in hand the same page lists its buttons.
 Xbox, PlayStation and other controllers that macOS knows work over Bluetooth and USB, and every hint names the buttons of the one in your hands.
-The left stick is fine around its middle and reaches full lock a little before its end, and half a trigger is about half the push.
+The left stick allows fine corrections near the center and reaches full lock a little before the end of its travel.
 When available, vibration follows the side where you crash, scrape along a wall, slide, land, use nitro or leave the pavement.
 Set **Vibration** on the same page from 0 to 150%.
 **Reset defaults** brings back the keys below, and every hint in the game shows the keys you have now.
@@ -860,7 +864,7 @@ You can also press **G** or click the **right stick** on the pad.
 The selector starts on your current vehicle, including at the hangar and dock.
 The garage preview hides other players' vehicles while you browse.
 Press **C** for cars or **B** for bikes.
-Only Hangar 3 has **Planes** (**F**), **Drones** (**U**) and **Helicopters** (**J**).
+Only Hangar 3 has **Planes** (**F**).
 Only the dock has **Boats** (**F**).
 Switch tabs with **X** on Xbox or **Square** on PlayStation.
 Use **A / D**, the controller bumpers or a click to choose a class.
@@ -1013,7 +1017,6 @@ Ease off the gas to tighten a bend or brake gently on the way in.
 Hard braking leaves the front tires less grip to turn.
 Zero disables damage or stability assist, while the other controls keep a minimum drivable response.
 A higher steering setting makes the wheel follow your keys sooner, but only more tire grip lets you turn harder.
-At walking speed the front fork turns and the bike stays upright.
 
 The first launch selects High on Macs with 24 GB of memory or more and Core on smaller Macs.
 Press F6 to switch and save the preset.

@@ -139,42 +139,52 @@ struct Airframe {
     float stance=0;         // Nose up on a tail wheel, degrees.
     bool hover=false,floats=false; // Lands upright on its lift, or on open water.
 
+    // Game tuning for a powered departure and a pitch-up at idle.
+    float steepClimb=0,freeAlpha=0; // Share of a vertical climb, then degrees of nose travel above the flight path.
+    bool thrustVectoring=false;
+    float rollLoss=kind==Kind::Prop ? .18f : kind==Kind::Jet ? .12f : 0.f; // Fraction lost at 3 g for props or full load for jets.
+
     // The tall fin of a transport stands well above the passenger deck.
     constexpr V3 bodyCenter() const {
         return {.5f*(nose-tail),0,(kind==Kind::Big && height>8 ? .36f : .44f)*height};
     }
 };
+constexpr float departure(const Airframe& type) {return type.steepClimb;}
+constexpr float alphaLimit(const Airframe& type) {return radians(type.freeAlpha);}
+constexpr bool vectoring(const Airframe& type) {return type.thrustVectoring;}
+constexpr bool warbird(const Airframe& type) {return type.kind==Kind::Prop && !type.original && !type.floats;}
+
 inline constexpr std::array<Airframe,std::size_t(Craft::Count)> Airframes{{
     {27,19,34,12.5f,{17.5f,-6.f,4.1f}},
     {34,28,13.5f,11.f,{22.f,-1.75f,4.3f}},
     {11.5f,10.5f,14,7.5f,{6.5f,-1.5f,1.4f}},
     {28,28,30,17,{20.f,-2.9f,2.6f}},
-    {11.4f,7.5f,6.8f,5.1f,{},"F-22 Raptor",71,385,21.f,140,64,false,Kind::Jet,Engine::Jet},
-    {11.9f,7.54f,6.5f,5.6f,{},"F-15 Eagle",75,413,20.f,120,56,false,Kind::Jet,Engine::Jet},
-    {9.5f,5.56f,4.98f,4.9f,{},"F-16 Fighting Falcon",65,350,18.7f,155,66,false,Kind::Jet,Engine::Jet},
-    {9.4f,6.3f,5.35f,4.38f,{},"F-35A Lightning II",73,325,17.8f,120,58,false,Kind::Jet,Engine::Jet},
-    {10.1f,6.5f,7.9f,3.9f,{},"Scythe",68,398,20.4f,165,68,true,Kind::Jet,Engine::Ion},
-    {7.4f,5.4f,9.4f,4.8f,{},"Nacre",55,292,16.9f,100,46,true,Kind::Jet,Engine::Ion},
-    {8.65f,6.15f,6.4f,4.5f,{},"Sundog",81,440,23.5f,130,58,true,Kind::Jet,Engine::Ion},
-    {8.3f,8.05f,8.8f,4.65f,{},"A-10 Thunderbolt II",56,215,13.5f,95,50,false,Kind::Jet,Engine::Fan,8,0.95f},
-    {22.9f,9.9f,8.47f,5.65f,{},"SR-71 Blackbird",88,560,24,65,34,false,Kind::Jet,Engine::Jet,5.5f,0.7f},
-    {10.8f,10.23f,26.2f,5.1f,{},"B-2 Spirit",62,270,11.5f,58,30,false,Kind::Big,Engine::Fan,4.5f,0.65f},
-    {2.74f,7.09f,5.64f,3.67f,{},"P-51D Mustang",42,195,14,110,58,false,Kind::Prop,Engine::Piston,8.5f,0.95f,12},
-    {2.33f,7.95f,6.25f,4.67f,{},"F4U Corsair",40,190,15,115,56,false,Kind::Prop,Engine::Piston,8,0.95f,12.6f},
-    {1.72f,4.97f,3.75f,2.57f,{},"Extra 330SC",30,118,17,190,90,false,Kind::Stunt,Engine::Piston,10,1.4f,11},
-    {4.3f,5.86f,7.32f,4.2f,{},"DHC-2 Beaver",24,72,8,62,45,false,Kind::Prop,Engine::Piston,4.5f,0.85f,0,false,true},
-    {33.35f,37.25f,32.4f,19.5f,{},"747-400",72,265,11,40,22,false,Kind::Big,Engine::Fan,4,0.5f},
-    {38.5f,23.4f,12.8f,12.3f,{},"Concorde",82,440,17,58,30,false,Kind::Big,Engine::Jet,4.5f,0.6f},
-    {13.1f,16.7f,20.35f,11.7f,{},"C-130 Hercules",48,175,11,45,26,false,Kind::Big,Engine::Turboprop,4,0.55f},
-    {5.62f,4.38f,5.42f,3.4f,{},"Shrike",45,225,17,140,64,true,Kind::Prop,Engine::Piston,8.5f,1.05f},
-    {2.02f,4.09f,3.4f,2.39f,{},"Jester",26,105,16,200,96,true,Kind::Stunt,Engine::Ion,10,1.5f,10},
-    {26,21.8f,38.1f,14.1f,{},"Cumulus",58,240,12,40,22,true,Kind::Big,Engine::Ion,4,0.5f},
-    {17.45f,11,6.6f,4.9f,{},"Umbra",85,640,28,85,40,true,Kind::Jet,Engine::Jet,6.5f,0.75f},
-    {7,7.75f,9.5f,5.12f,{},"Petrel",32,120,11,75,46,true,Kind::Prop,Engine::Turboprop,5.5f,0.9f,0,false,true},
-    {8.55f,8.02f,7.8f,5.02f,{},"Harrow",45,190,15,90,50,true,Kind::Jet,Engine::Fan,6.5f,0.85f,0,true},
-    {17.6f,8.3f,8.42f,6.15f,{},"Solace",56,360,15,90,48,true,Kind::Jet,Engine::Fan,6.5f,0.8f},
-    {4.2f,3.4f,3.52f,2.21f,{},"Wisp",48,320,26,180,84,true,Kind::Stunt,Engine::Ion,10,1.35f},
-    {5,4.42f,5,6.21f,{},"Corona",40,300,20,150,70,true,Kind::Stunt,Engine::Ion,9,1.2f,0,true},
+    {11.4f,7.5f,6.8f,5.1f,{},"F-22 Raptor",71,385,21.f,150,66,false,Kind::Jet,Engine::Jet,9,1.04f,0,false,false,1,80,true},
+    {11.9f,7.54f,6.5f,5.6f,{},"F-15 Eagle",75,413,20.f,128,56,false,Kind::Jet,Engine::Jet,9,.92f,0,false,false,.91f},
+    {9.5f,5.56f,4.98f,4.9f,{},"F-16 Fighting Falcon",65,350,18.7f,170,66,false,Kind::Jet,Engine::Jet,9,1.08f,0,false,false,.88f},
+    {9.4f,6.3f,5.35f,4.38f,{},"F-35A Lightning II",73,325,17.8f,135,60,false,Kind::Jet,Engine::Jet,9,.97f,0,false,false,.8f,42},
+    {10.1f,6.5f,7.9f,3.9f,{},"Scythe",68,398,20.4f,182,69,true,Kind::Jet,Engine::Ion,9,1.12f,0,false,false,.96f,68,true},
+    {7.4f,5.4f,9.4f,4.8f,{},"Nacre",55,292,16.9f,98,46,true,Kind::Jet,Engine::Ion,7,.88f,0,false,false,.42f},
+    {8.65f,6.15f,6.4f,4.5f,{},"Sundog",81,440,23.5f,138,58,true,Kind::Jet,Engine::Ion,9,.96f,0,false,false,.93f},
+    {8.3f,8.05f,8.8f,4.65f,{},"A-10 Thunderbolt II",56,215,13.5f,92,50,false,Kind::Jet,Engine::Fan,7.33f,.84f,0,false,false,.4f},
+    {22.9f,9.9f,8.47f,5.65f,{},"SR-71 Blackbird",88,560,24,60,32,false,Kind::Jet,Engine::Jet,4,.68f,0,false,false,.22f},
+    {10.8f,10.23f,26.2f,5.1f,{},"B-2 Spirit",62,270,11.5f,40,27,false,Kind::Big,Engine::Fan,4,.58f},
+    {2.74f,7.09f,5.64f,3.67f,{},"P-51D Mustang",42,195,14,94,52,false,Kind::Prop,Engine::Piston,8,.86f,12,false,false,.32f,0,false,.26f},
+    {2.33f,7.95f,6.25f,4.67f,{},"F4U Corsair",40,190,15,102,58,false,Kind::Prop,Engine::Piston,8,.95f,12.6f,false,false,.38f,0,false,.31f},
+    {1.72f,4.97f,3.75f,2.57f,{},"Extra 330SC",30,118,17,405,108,false,Kind::Stunt,Engine::Piston,10,1.45f,11,false,false,.94f,32},
+    {4.3f,5.86f,7.32f,4.2f,{},"DHC-2 Beaver",24,72,8,54,40,false,Kind::Prop,Engine::Piston,4.5f,.78f,0,false,true,.1f},
+    {33.35f,37.25f,32.4f,19.5f,{},"747-400",72,265,11,28,21,false,Kind::Big,Engine::Fan,3.5f,.5f},
+    {38.5f,23.4f,12.8f,12.3f,{},"Concorde",82,440,17,46,30,false,Kind::Big,Engine::Jet,4,.6f},
+    {13.1f,16.7f,20.35f,11.7f,{},"C-130 Hercules",48,175,11,38,26,false,Kind::Big,Engine::Turboprop,4,.69f},
+    {5.62f,4.38f,5.42f,3.4f,{},"Shrike",45,225,17,140,64,true,Kind::Prop,Engine::Piston,8.5f,1.05f,0,false,false,.53f},
+    {2.02f,4.09f,3.4f,2.39f,{},"Jester",26,105,16,430,116,true,Kind::Stunt,Engine::Ion,10,1.5f,10,false,false,1,50},
+    {26,21.8f,38.1f,14.1f,{},"Cumulus",58,240,12,36,25,true,Kind::Big,Engine::Ion,3.5f,.58f},
+    {17.45f,11,6.6f,4.9f,{},"Umbra",85,640,28,85,40,true,Kind::Jet,Engine::Jet,5,.75f,0,false,false,.48f},
+    {7,7.75f,9.5f,5.12f,{},"Petrel",32,120,11,75,46,true,Kind::Prop,Engine::Turboprop,5.5f,.9f,0,false,true,.17f},
+    {8.55f,8.02f,7.8f,5.02f,{},"Harrow",45,190,15,90,50,true,Kind::Jet,Engine::Fan,6.5f,.85f,0,true,false,.57f},
+    {17.6f,8.3f,8.42f,6.15f,{},"Solace",56,360,15,82,44,true,Kind::Jet,Engine::Fan,6,.8f,0,false,false,.25f},
+    {4.2f,3.4f,3.52f,2.21f,{},"Wisp",48,320,26,320,101,true,Kind::Stunt,Engine::Ion,10,1.35f,0,false,false,1,75,true},
+    {5,4.42f,5,6.21f,{},"Corona",40,300,20,260,88,true,Kind::Stunt,Engine::Ion,9,1.2f,0,true,false,.96f,60,true},
     {1.06f,1.06f,.86f,.46f,{},"Redshift",52,131,77,225,180,true,Kind::Sprint,Engine::Electric,11,1.48f,0,true},
     {.87f,1.08f,1.13f,.48f,{},"Razorfish",49,121,71,245,188,true,Kind::Sprint,Engine::Electric,10,1.55f,0,true},
     {1.39f,1.39f,.63f,.52f,{},"Helior",44,114,58,198,164,true,Kind::Sprint,Engine::Electric,10,1.32f,0,true},
@@ -260,8 +270,13 @@ inline constexpr auto Fleet=[] {
 }();
 constexpr Craft planeAt(int index) {return Fleet[std::size_t(index)];}
 constexpr int familySize(Family group) {return int(std::ranges::count(Fleet,group,family));}
+// Keep every model and its original slot. Only the leading fixed-wing slots are in play while rotors are parked.
+inline constexpr bool RotorcraftEnabled=false;
+inline constexpr int PlayablePlaneCount=RotorcraftEnabled ? PlaneCount : familySize(Family::Plane);
+static_assert(std::is_partitioned(Fleet.begin(),Fleet.end(),[](Craft craft){return !rotorcraft(craft);}));
 inline auto familyAirframes(Family group) {
-    return Fleet | std::views::filter([group](Craft craft){return family(craft)==group;})
+    return Fleet | std::views::take(PlayablePlaneCount)
+                 | std::views::filter([group](Craft craft){return family(craft)==group;})
                  | std::views::transform(airframe);
 }
 constexpr int planeIndex(Craft craft) {

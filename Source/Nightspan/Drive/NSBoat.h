@@ -30,14 +30,30 @@ struct Hull {
     float bow,stern,halfBeam;    // Metres from the origin, all positive.
     float height,draft;          // Highest solid point above the waterline, deepest one below it.
     float mass;                  // kg
-    float top,thrust;            // Level speed in m/s and standing acceleration in m/s^2.
+    float top,thrust;            // Level speed in m/s and the pull balancing drag there, m/s^2.
+    float launch,stop;           // Standing pull and extra pull when stopping, m/s^2.
     float turn;                  // Yaw rate at full helm in the hull's best range, rad/s.
+    float helmLoss;              // Share of full helm lost between docking and fast cruise.
     float grip;                  // How fast a slide dies, 1/s. Low skids, high runs on rails.
     float lean;                  // Bank into a full turn, degrees. Negative rolls outward as a ship does.
     float plane;                 // Speed at which it climbs onto the plane or its foils, m/s. Zero if it never does.
     V3 screw;                    // Where the thrust leaves the hull. With y above zero there is one on either side.
     V3 eye;                      // Of whoever stands at the helm.
     float give() const {return clamp(.30f*halfBeam,.2f,.8f);} // How deep a dent can get. The deepest are holes.
+    // Along is relative to the water. Pace is how many times the planing speed the hull is making.
+    float waterDrag(float along,float pace) const {
+        const float share=std::abs(along)/std::max(1.f,top),climb=(pace-.72f)/.26f;
+        return thrust*(.16f*share+.84f*share*share+(ride==Ride::Plane ? .14f*std::exp(-climb*climb) : 0.f));
+    }
+    float riseAt(float prior,float speed,float afloat,float dt) const {
+        if (plane<=0) return ride==Ride::Hover ? approach(prior,afloat,.8f*dt) : 0.f;
+        const float lift=smooth(.72f*plane,1.25f*plane,std::max(0.f,speed))*afloat;
+        return approach(prior,lift,dt*(ride==Ride::Foil ? (lift<prior ? .85f : 1.15f) : 1.6f));
+    }
+    float squat(float speed,float rise,float loading) const {
+        return radians(ride==Ride::Plane ? 4.f : 1.5f)*loading*std::min(1.f,3/std::sqrt(bow+stern))*
+            (plane>0 ? 1-rise : smooth(.65f*top,0,std::abs(speed)));
+    }
 };
 inline constexpr int BoatCount=int(Vessel::Count);
 extern const std::array<Hull,BoatCount> Hulls;
@@ -68,6 +84,8 @@ struct Boat {
     float flooded=0;             // The water she has taken in through her holes. At 1 it reaches the deck.
     Frame frame(double ahead=0) const {return pose(p+velocity*float(ahead),yaw,pitch,roll);}
     float speed() const {return dot(velocity.xy(),dir(yaw));} // Along the keel, negative astern.
+    void throttle(float demand,bool nitroHeld,float dt,float cost=1);
+    float brakeDelay() const; // Time lost shutting down and building reverse thrust.
 };
 
 // The holes in her hull: how much water they let in, and where they lie, from -1 to 1 along the hull and across it.
@@ -127,8 +145,9 @@ void boatLights(Mesh& out,std::vector<Lamp>& lamps,const Boat& boat,const Frame&
 // Bring the boat one step forward: engine, helm, water, air, ground and everything solid around it. Harm scales what a crash does to her.
 struct Sea;
 // What a hull does on flat water, for whoever has to plan ahead at her helm.
-float bendLimit(const Hull& h); // Sideways pull in a turn, m/s^2.
-float boatPull(const Hull& h,float speed,float boost); // Gain in speed at full gas, m/s^2, with the bottle burning this hard.
+float bendLimit(const Hull& h); // Sideways pull at fast cruise, m/s^2.
+float boatTurn(const Hull& h,float speed,float power=1,bool sliding=false); // Signed full helm rate, rad/s.
+float boatPull(Boat& boat,const Sea& sea,float speed,float request,bool nitroHeld,float dt); // Achievable acceleration along a race line.
 void helm(Boat& boat,const City& city,const Sea& sea,const Controls& input,std::span<const std::pair<Footprint,V3>> moving,float dt,float harm=1);
 
 // The dock stands south of the yacht harbour. X points out to sea, Y south along the coping, height zero on the water.

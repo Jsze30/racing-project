@@ -66,7 +66,8 @@ void finishCraft(Game& game,float time) {
 
 std::span<const Course> Game::craftCourses() const {
     if (skipper.active) return coursesFor<boatCourses>();
-    if (!pilot.active) return {};
+    if (!pilot.active || !skyport::flyable(pilot.plane.craft)) return {};
+    if (!skyport::RotorcraftEnabled && skyport::rotorcraft(pilot.plane.craft)) return {};
     if (skyport::drone(pilot.plane.craft)) return coursesFor<droneCourses>();
     if (skyport::helicopter(pilot.plane.craft)) return coursesFor<helicopterCourses>();
     return coursesFor<planeCourses>();
@@ -107,7 +108,10 @@ V3 Game::craftTarget() const {
 }
 
 void Game::positionCraft(int course,int index,bool fresh) {
-    const Course& c=craftCourses()[course];
+    const auto courses=craftCourses();
+    if (course<0 || course>=int(courses.size())) return;
+    const Course& c=courses[course];
+    if (index<0 || index>=int(c.route.line.size())-1 || index>=int(c.pace.size())) return;
     const V3 p=c.route.line[index];
     const V2 forward=unit((c.route.line[index+1]-p).xy());
     const float yaw=heading(forward);
@@ -166,6 +170,9 @@ void Game::positionCraft(int course,int index,bool fresh) {
 }
 
 void Game::startCraftRace(bool intro) {
+    // Each family numbers its courses from zero. A stale briefing can have a valid index in another family.
+    const auto courses=craftCourses();
+    if (race.course<0 || race.course>=int(courses.size()) || race.craft!=&courses[race.course]) return;
     if (!race.active) {
         returnPilot=pilot;
         returnSkipper=skipper;
@@ -196,6 +203,7 @@ void Game::leaveCraftRace() {
     race=std::move(next);
     pilot=std::exchange(returnPilot,{});
     skipper=std::exchange(returnSkipper,{});
+    if (pilot.active && !skyport::RotorcraftEnabled && skyport::rotorcraft(pilot.plane.craft)) pilot={};
     screen=Screen::Drive;
     selection=0;
     pauseSelection=eventSelection=eventParent=-1;
@@ -207,8 +215,11 @@ void Game::leaveCraftRace() {
 }
 
 void Game::recoverCraft() {
+    const auto courses=craftCourses();
+    if (race.course<0 || race.course>=int(courses.size()) || race.craft!=&courses[race.course]) return;
     const Course& c=*race.craft;
     const int count=int(c.checkpoints.size());
+    if (count<=0 || count>=int(c.route.line.size())) return;
     int index=race.player.next%count;
     if (race.tag()) {
         // Rejoin the loop near the crash, never teleport to the runner.

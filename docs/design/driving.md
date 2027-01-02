@@ -47,7 +47,8 @@ Combine aliases with OR per direction, subtract left from right and cancel oppos
 Give a tap a quick response, then build toward four fifths of the available grip and on to full steering if the key stays down.
 Carry any time left in the tick into the next range so a slowing car cannot trap a held key at the tap limit.
 Let go of it in 20 ms in town and 100 ms on the highway, and return through center before applying opposite lock.
-Ramp keyboard throttle and brake independently to full in 30 and 12 ms respectively and release both in 20 ms.
+At the default settings in drive, let the keyboard reach full gas in about 43 ms and full brake in 110 ms on cars or 73 ms on bikes.
+Release gas in about 29 ms and brakes in 33 ms.
 Turn a phone's tilt into a turn rate that stays about the same at any speed, near 11°/s at 10° and 28°/s at 20°, up to what the tires hold.
 Past 30° of tilt, wind on to full lock for corners and U-turns.
 Turn the way of a transmitter's stick into a share of the turn the car can take, with a cubic part of 0.3 for cars and 0.4 for bikes at every speed, and nothing to ramp or smooth it.
@@ -78,7 +79,7 @@ Near full travel, let the rear swing farther out.
 In a car, hold [nitro](../../README.md#nitro) during a slide to pull the path toward the nose while keeping some sideslip.
 From 25 m/s up let a car's wheels take a moment for the last 15% of the way back, up to 0.09 s at 80 m/s, because its tail swings over when a thumb lets go at once.
 At each press and release of the left stick keep the steering of 75 ms before for the next 83 ms and go on from there, up to a quarter of the way apart, because the thumb tilts the stick as it presses.
-Raise the way of each trigger to the power 1.35, so half of it is about half of the push of engine or brakes.
+Raise each trigger's rescaled travel to the power 1.35 for fine control near the start of the pull.
 Compute what a controller's two handles feel once per step from the same crash, scrape, skid and nitro values as the sound, each with a low and a high share.
 Start the fine buzz of the tires at a skid of 0.12, where they pass their grip, so a clean road is silent and the hands learn the limit.
 Rattle on curbs, grass and gravel, on the side of the wheels that touch them, but not on quays, runways and jump ramps, which are paved.
@@ -110,32 +111,52 @@ Use Q / E on the keyboard to yaw.
 
 ## Flying a plane
 
-Start on the large pad outside Hangar 3, with the plane facing along the runway.
+Start inside Hangar 3 facing the south door.
+Use W to taxi and S to brake, then back up.
 Apply each plane's thrust and roll rate consistently across input devices.
 Wait for the pilot to release the menu controls before using them as [flight controls](../../README.md#flying).
-Hold Space for full thrust or squeeze the right trigger for variable thrust.
-Return to idle when the pilot releases the throttle.
+Hold Space for takeoff power or squeeze the right trigger most of the way while lined up on the runway.
+In flight, use Space for full thrust or the trigger for variable thrust.
+When the pilot releases the throttle in normal flight, keep cruise power on most planes.
+Allow idle on planes with thrust vectoring and on any plane flown with a transmitter.
 Use Shift, the down arrow, the left trigger or the [RadioMaster handbrake switch](../radiomaster.md#take-off-and-brake) to brake.
 Hold V, A on Xbox or Cross on PlayStation for the afterburner.
-Cut engine power while any brake is held, even at full throttle.
+With the afterburner off, let the brake override the throttle and help hold approach speed on a normal landing.
 
 Steer with A / D or the left stick on the ground and bank into a coordinated turn with the same controls in flight.
 Use Q / E or the left and right shoulder buttons to yaw left or right.
 These also steer the nose wheel on the ground.
 Show the plane's takeoff speed beside the gear indicator.
-Keep the plane on the ground until it reaches takeoff speed and the pilot holds W or pulls the left stick back.
+For a runway takeoff, lift off once the plane reaches takeoff speed and the pilot holds W or pulls the left stick back.
 S or a forward push lowers the nose.
 Once the plane is flying at speed, build up to a full pitch input over about 0.29 seconds and return to neutral in about 0.15 seconds.
-Keep small corrections immediate and blend out of the takeoff response as the plane climbs.
-Level out when the pilot releases the pitch control.
+Keep small corrections immediate and let a powered climb steepen with speed according to the [plane](../../Source/Nightspan/Drive/NSSkyport.h).
+Level out shallow climbs and dives when the pilot releases the pitch control.
+Hold a steep bank when the pilot stops rolling.
+At 90° lift still turns the plane, but gravity pulls it down.
+Let a pilot who keeps pulling under power continue through a loop.
+
+With the gear up and room below, let a fresh hard pull as the pilot cuts thrust raise the nose above a nearly level flight path.
+Give the F-22, Wisp, Scythe and Corona more nose travel than the F-35A.
+In a near-vertical climb, let the four planes with thrust vectoring, the Extra 330SC and the Jester coast up and slide tail first when the pilot cuts thrust.
+Let speed, lift, drag and gravity determine the path through both maneuvers.
+Restore normal flight as the nose lines up with the direction of travel.
 
 On a [Mode 2 transmitter](../radiomaster.md#mode-2-sticks), use the left stick's vertical position for thrust and its horizontal position for yaw.
 The right stick controls bank and pitch.
-Use the handbrake switch to brake a plane or fire from a drone or helicopter.
-The nitro switch controls the afterburner or enables drone stunts.
+Use the handbrake switch to brake and the nitro switch for the afterburner.
 On a [phone](../../README.md#phone-controller), tilt or slide to steer and hold **Gas** for thrust.
-**Nose up** and **Nose down** take the places of **Nitro** and **Handbrake** and only change pitch.
-Release **Gas** for idle and use **Brake** to override thrust.
+**Nose up** and **Nose down** take the places of **Nitro** and **Handbrake**.
+**Nose up** also starts the takeoff run.
+Use **Brake** to override thrust.
+
+## Steering a boat
+
+At the dock, compare [all 26 boats](../../README.md#boats) under power at 70% of each boat's top speed with the helm hard over.
+Show that turn rate in degrees per second as **Cruise turn**.
+Reduce steering as the jet loses thrust and let heavy boats coast while the engines reverse.
+Raise the bow under acceleration and let it settle as the hull planes.
+On a foiler, keep the foils in the water as the hull rises.
 
 ## Views
 
@@ -162,7 +183,12 @@ Sweep a 0.15 m sphere from the vehicle center at seat height to the desired lens
 Ease extension over 0.35 s and hide obstructing player meshes if the camera is forced inside the body.
 In chase, let every jump that a wall gives the lens run out as a glide, no closer than 0.075 m to anything solid.
 When a rider comes off, move on from the wheels of the motorcycle to the rider within 0.4 s, and stay above the water.
-Mount the cockpit camera 30 mm above and 30 mm ahead of each [car's](../research/vehicles.md) authored eye point with 62° vertical coverage.
+Start 47 mm behind each [car's](../research/vehicles.md) eye point with 67° of vertical coverage.
+Widen the view on narrow screens to keep the side mirrors in sight.
+Show traffic behind the car in the center mirror and approaching on either side in the side mirrors.
+If a side impact breaks a mirror, stop its view until the car is repaired.
+Follow suspension travel as the driver leans forward under braking and sideways in a turn.
+Press the driver back and slightly down as nitro pushes the car, then ease back to the usual position.
 On motorcycles raise the eye by 60 mm and allow room for the grips as the bike leans.
 Keep cockpit and nose view calm while turning.
 Follow yaw through a critically damped spring at 14 rad/s that never lags more than 3.5°, and look about two thirds of the way toward the path in a slide.
@@ -209,7 +235,10 @@ Away from a pad, G or a right stick click opens the atlas at the nearest garage,
 
 Keep the seven road garages limited to cars and bikes, including Skyport Garage on Airfield Road.
 Offer **Planes** only at Hangar 3 and **Boats** only at West Quay Dock, alone and in a room.
-Open that tab first on the pad there and let keys 1 through 9 select one of the first nine planes or boats directly.
+Open the garage on the vehicle the player arrived in.
+From a car or bike, press **F** for **Planes** at the hangar or **Boats** at the dock.
+On a controller, cycle to that tab with **X** on Xbox or **Square** on PlayStation.
+Once there, use **1** through **9** to select one of the first nine planes or boats.
 Treat a plane as parked when grounded in Hangar 3 or on its pad at up to 3 m/s with no crash in progress.
 Treat a boat as parked in its berth at the dock at up to 3 m/s.
 Press G, click the right stick or choose **Garage** in the pause menu to open the garage when parked.
@@ -217,8 +246,7 @@ Elsewhere, the same controls show the aircraft's hangar or the boat's dock on th
 Closing the atlas returns to the previous screen, while traveling to its own pad puts the plane or boat back there and traveling anywhere else puts the player in their road vehicle.
 Keep the plane or boat, livery, view and route on **Back**.
 At rest in the hangar, on the plane's pad or in the boat's berth, tap Space, A or Cross to open the garage.
-In free drive, hold Backspace or D-pad down for one second to recover the aircraft with its current livery.
-Planes return to the runway and drones and helicopters return to their pads.
+In free drive, hold Backspace or D-pad down for one second to return the plane to the runway with its current livery.
 Use the same recovery after a crash.
 The same input puts a boat back in clear water where it last was.
 Offer **Leave plane** or **Leave boat** in the pause menu only when parked on the pad.

@@ -616,7 +616,7 @@ public:
             TArray<FString> fields;
             int32 slot=0,course=0;
             if (list.ParseIntoArray(fields,TEXT(","),false)!=2 ||
-                !FDefaultValueHelper::ParseInt(fields[0],slot) || slot<0 || slot>=skyport::PlaneCount ||
+                !FDefaultValueHelper::ParseInt(fields[0],slot) || slot<0 || slot>=Game::craftCount(Mode::Plane) ||
                 !FDefaultValueHelper::ParseInt(fields[1],course) || course<0 || finish>=LiveryCount) return false;
             game.parkPlane(skyport::planeAt(slot),finish);
             if (course>=int32(game.craftCourses().size())) return false;

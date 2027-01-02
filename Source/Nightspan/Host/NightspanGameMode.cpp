@@ -1629,7 +1629,9 @@ void ANightspanPawn::Tick(float DeltaSeconds) {
             for (int i = 0; i < night::Game::craftCount(Craft); ++i)
                 if (OldLiveries[Kind][i] != Game.liveries[Kind][i])
                     GConfig->SetInt(TEXT("Nightspan"), *craftKey(Craft,i), Game.liveries[Kind][i], GGameUserSettingsIni);
-            GConfig->SetString(TEXT("Nightspan"), craftSetting(Craft), *craftName(Craft,Game.craftIndex[Kind]), GGameUserSettingsIni);
+            // A boat edit must not overwrite a saved aircraft that is temporarily unavailable.
+            if (OldCraft[Kind] != Game.craftIndex[Kind])
+                GConfig->SetString(TEXT("Nightspan"), craftSetting(Craft), *craftName(Craft,Game.craftIndex[Kind]), GGameUserSettingsIni);
         }
         GConfig->Flush(false, GGameUserSettingsIni);
     }

@@ -523,7 +523,7 @@ Model quickest(const Course& course,std::span<const Model> field,const Handling&
 
 int Game::nearbyRace() const {
     if (race.active) return -1;
-    if (pilot.active) return pilot.startPad;
+    if (pilot.active) return pilot.startPad>=0 && pilot.startPad<int(craftCourses().size()) ? pilot.startPad : -1;
     if (len2(player.velocity.xy())>3.f*3.f) return -1;
     if (skipper.active) {
         if (skipper.boat.capsized) return -1;
@@ -598,9 +598,12 @@ int Game::courseBeside(int step) const {
 
 void Game::nextRace(int course,int skill) {
     if (race.craft) {
+        const auto courses=craftCourses();
+        if (course<0 || course>=int(courses.size())) return;
+        if (race.course<0 || race.course>=int(courses.size()) || race.craft!=&courses[race.course]) return;
         const bool changed=course!=race.course;
         race.course=course;
-        race.craft=&craftCourses()[course];
+        race.craft=&courses[course];
         race.skill=skill;
         return startCraftRace(changed);
     }

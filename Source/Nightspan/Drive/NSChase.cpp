@@ -973,6 +973,7 @@ void threadTraffic(Game& game,Race::Rival& rival,const Limits& limits,float skil
     const auto spare=[&](int j) {return lerp(.7f,.4f,skill)+.03f*float(j);};
     // Drive down the line at this pace, or at the present one until later, and mark what is in the way, and when.
     const float pace=std::sqrt(std::min(limit,held*held));
+    const float leanLimit=s.bike ? std::tan(s.bikeLean) : 0.f;
     const auto forecast=[&](float wanted,float later=0) {
         float run=0,v=speed;
         for (int j=0;j<=steps;++j) {
@@ -984,7 +985,7 @@ void threadTraffic(Game& game,Race::Rival& rival,const Limits& limits,float skil
             const float u=std::min(run/gap,float(Marks)-1.001f);
             const int m=int(u);
             const Mark &from=marks[m],&to=marks[m+1];
-            const float t=u-float(m),load=s.bike ? clamp(v*v*to.bend/Gravity,-2.f,2.f) : 0.f;
+            const float t=u-float(m),load=s.bike ? clamp(v*v*to.bend/Gravity,-leanLimit,leanLimit) : 0.f;
             // A bike's shoulders hang well inside its wheels in a bend.
             layers[j]={lerp(from.p,to.p,t),unit(from.along*(1-t)+to.along*t,from.along),run,v,to.bend,
                        lerp(from.low,to.low,t),lerp(from.high,to.high,t),s.height*load/std::sqrt(1+load*load)};
@@ -1290,6 +1291,13 @@ Turnabout turnabout(const Game& game,const Vehicle& car,float side,V2 back,float
     return result;
 }
 
+// A walking rider steers by fork angle. At speed the same input asks for
+// a share of the available lateral force, as in steerWheels.
+float bikeTurnRadius(const Spec& s,float speed,float grip) {
+    const float lock=radians(lerp(41.f,36.f,smooth(3.5f,7.f,speed)));
+    return std::max(s.wheelbase/std::tan(lock),speed*speed/grip);
+}
+
 // Seconds until the nose meets traffic at town speed with the wheel held here.
 // Tries the asked steering first, then easing off, and keeps the first that is clear.
 float arcClear(const Game& game,const Vehicle& car,float grip,float enough,float& steer) {
@@ -1297,10 +1305,12 @@ float arcClear(const Game& game,const Vehicle& car,float grip,float enough,float
     const Spec& s=spec(car.model);
     const Neighbours near(game,car,9.f+1.5f*car.speed(),1.5f,.3f,.2f);
     float longest=0;
-    const float asked=steer,limit=rackShare(s,game.tuning(),car.speed(),game.weather.wet,1); // Turned further, the car gives no more.
+    const float v=std::max(2.f,car.speed()),rack=rackShare(s,game.tuning(),car.speed(),game.weather.wet,1);
+    const float asked=steer,limit=s.bike ? lerp(1.f,rack,smooth(4.4f,9.f,v)) : rack;
+    const float yaw=s.bike ? v/bikeTurnRadius(s,v,grip) : std::min(grip/v,.6f*v/s.wheelbase);
     for (float share:{1.f,.6f,.2f,-.3f,-1.f}) {
         V2 p=car.p.xy(),f=dir(car.yaw);
-        const float v=std::max(2.f,car.speed()),want=clamp(asked*share/limit,-1.f,1.f)*std::min(grip/v,.6f*v/s.wheelbase);
+        const float want=clamp(asked*share/limit,-1.f,1.f)*yaw;
         float turn=car.yawRate,t=Dt;
         for (int part=0;part<1000 && t<enough;++part,t+=Dt) {
             turn+=(want-turn)*.4f;
@@ -1987,7 +1997,7 @@ void driveChase(Game& game,Race::Rival& rival,float dt) {
     // cornering force the line needs and no more.
     const float force=std::min(1.f,std::abs(curvature)*speed*speed/full);
     const float turn=rackShare(s,tuning,speed,wet,force*full/std::max(1.f,cornerLimit(s,tuning,speed,wet)));
-    float steer=s.bike ? lerp(curvature*s.wheelbase/.52f,std::copysign(turn,curvature),smooth(3,7,speed))
+    float steer=s.bike ? lerp(clamp(curvature*bikeTurnRadius(s,speed,full),-1.f,1.f),std::copysign(turn,curvature),smooth(4.4f,9.f,speed))
                        : lerp(std::atan(s.wheelbase*curvature)/.63f,std::copysign(turn,curvature),smooth(5,14,speed));
     if (dot(unit(delta),forward)<.55f) {
         limit=std::min(limit,25.f);

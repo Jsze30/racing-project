@@ -565,8 +565,8 @@ void crumple(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world
     if (!count) return;
     const std::span<const Damage::Dent> dents{active.data(),count};
     // An outside mirror snaps off when its flank is hit.
-    if (off && !s.bike) for (float side : {-1.f,1.f}) {
-        if (std::none_of(dents.begin(),dents.end(),[&](const auto& d) { return d.depth > .06f && d.center.y*side > .3f*s.width && std::abs(d.center.x) < .38f*s.length; })) continue;
+    if (off && !s.bike) for (int side : {-1,1}) {
+        if (!damage.mirrorBroken(s,side)) continue;
         std::size_t kept = 0;
         for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
             const bool gone = std::all_of(&mesh.indices[i],&mesh.indices[i]+3,[&](std::uint32_t index) {
@@ -876,7 +876,8 @@ void crumple(Mesh& mesh, const Spec& s, const Damage& damage, const Frame* world
         hinge.y = 0;
         tip(lid,hinge,pose({},0,.30f));
         mesh.append(lid);
-        lid = {};
+        // Keep the same bent panel for the view from the driver's seat.
+        // The host only spawns loose pieces after the hinge actually fails.
     }
     scratch(mesh);
     // Where a wheel is gone, the car stands on its brake disc. A loose panel has none.

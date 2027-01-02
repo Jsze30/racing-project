@@ -131,6 +131,7 @@ const auto* known(std::string_view key) {
 std::string_view keyOf(const Keys& keys,int row,int device) {return row<Keys::Count ? keys.now[device][row] : table[row].standard[device].key;}
 
 Keys::Use useOf(const Keys& keys,int row,int device) {
+    if (!skyport::RotorcraftEnabled && (table[row].action==Action::Drones || table[row].action==Action::Helicopters)) return {};
     const auto& use=table[row].standard[device];
     auto key=keyOf(keys,row,device);
     // A garage shortcut inherits the key freed by a remap, following swaps back to a free key.

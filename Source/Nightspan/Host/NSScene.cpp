@@ -132,67 +132,66 @@ public:
     }
 };
 
-// The screen is part of the cabin, so leaning and looking around move it
-// through the driver's view. Its camera stays fixed to the rear of the car.
+// The driver can look around independently of the three body-mounted cameras.
 class RearCamera {
     USceneCaptureComponent2D* camera = nullptr;
-    double next = 0;
-    bool active = false;
+    double next = -1;
 
-    void install(UProceduralMeshComponent* cabin, bool high, std::span<UProceduralMeshComponent* const> controls) {
+    void install(UProceduralMeshComponent* screen,UProceduralMeshComponent* body,bool high,int side) {
         if (!camera) {
-            camera = NewObject<USceneCaptureComponent2D>(cabin->GetOwner(),NAME_None,RF_Transient);
+            camera = NewObject<USceneCaptureComponent2D>(screen->GetOwner(),NAME_None,RF_Transient);
             camera->SetMobility(EComponentMobility::Movable);
             camera->SetAbsolute(true,true,true);
             camera->bCaptureEveryFrame = false;
             camera->bCaptureOnMovement = false;
             camera->CaptureSource = SCS_SceneColorHDRNoAlpha;
-            camera->FOVAngle = MirrorFov;
+            camera->FOVAngle = side ? SideMirrorFov : MirrorFov;
             camera->SetShowFlagSettings({
                 {TEXT("PostProcessing"),false}, {TEXT("DynamicShadows"),false},
                 {TEXT("ScreenSpaceReflections"),false}, {TEXT("VolumetricFog"),false}, {TEXT("MotionBlur"),false}
             });
-            camera->HideComponent(cabin);
-            for (auto* control : controls) camera->HideComponent(control);
+            if (!side) camera->HideComponent(body);
             camera->TextureTarget = NewObject<UTextureRenderTarget2D>(camera,NAME_None,RF_Transient);
             camera->RegisterComponent();
         }
         auto* target = camera->TextureTarget.Get();
-        const int32 width = high ? 640 : 320;
+        const int32 width = side ? (high ? 256 : 160) : (high ? 640 : 320);
+        const int32 height = side ? width*9/16 : width/int32(MirrorAspect);
         if (target->SizeX != width) {
             target->ClearColor = FLinearColor::Black;
-            target->InitCustomFormat(width,width/int32(MirrorAspect),PF_FloatRGBA,true);
+            target->InitCustomFormat(width,height,PF_FloatRGBA,true);
             target->UpdateResourceImmediate(true);
         }
-        camera->MaxViewDistanceOverride = high ? 22000.f : 13000.f;
+        camera->MaxViewDistanceOverride = side ? (high ? 15000.f : 9000.f) : (high ? 22000.f : 13000.f);
         constexpr int32 slot = int32(Surface::Display);
-        auto* display = Cast<UMaterialInstanceDynamic>(cabin->GetMaterial(slot));
-        if (!display) display = cabin->CreateDynamicMaterialInstance(slot);
-        if (display) display->SetTextureParameterValue(TEXT("DisplayImage"),target);
+        auto* display = Cast<UMaterialInstanceDynamic>(screen->GetMaterial(slot));
+        if (!display) display = screen->CreateDynamicMaterialInstance(slot);
+        if (display) {
+            display->SetTextureParameterValue(TEXT("DisplayImage"),target);
+            if (!screen->IsMeshSectionVisible(slot)) screen->SetMeshSectionVisible(slot,true);
+        }
     }
 
 public:
-    void invalidate() { next = 0; }
+    void invalidate(UProceduralMeshComponent* screen) {
+        next = -1;
+        constexpr int32 slot = int32(Surface::Display);
+        if (screen && screen->GetProcMeshSection(slot) && screen->IsMeshSectionVisible(slot))
+            screen->SetMeshSectionVisible(slot,false);
+    }
+    void refresh() { if (next>=0) next=0; }
+    bool due(double time) const { return time + 1.e-5 >= next; }
 
-    void update(UProceduralMeshComponent* cabin,std::span<UProceduralMeshComponent* const> controls,
-                const Vehicle& car,Quality quality,double time,bool rebind,bool rehearse) {
-        const Spec& s = spec(car.model);
-        const int32 slot = int32(Surface::Display);
-        if (s.bike || (!cabin->IsVisible() && !rehearse) || slot >= cabin->GetNumSections()
-            || cabin->GetProcMeshSection(slot)->ProcIndexBuffer.IsEmpty()) {
-            active = false;
-            return;
-        }
+    void capture(UProceduralMeshComponent* screen,UProceduralMeshComponent* body,
+                 const Vehicle& car,Quality quality,double time,int side) {
         const bool high = quality == Quality::High;
-        if (!active || rebind) install(cabin,high,controls);
-        else if (time + 1.e-5 < next) return;
-        active = true;
-        const Lens mirror = mirrorLens(car);
+        if (next < 0) install(screen,body,high,side);
+        const Lens mirror = side ? sideMirrorLens(car,side) : mirrorLens(car);
         const V3 eye = mirror.p;
         const FRotator rotation(degrees(mirror.pitch),degrees(mirror.yaw),degrees(mirror.roll));
         camera->SetWorldLocationAndRotation(FVector(eye.x,eye.y,eye.z)*100.,rotation);
         camera->CaptureSceneDeferred();
-        next = time + 1. / (high ? 30 : 15);
+        next = time + 1. / (side ? (high ? 15 : 10) : (high ? 30 : 15));
     }
 };
 
@@ -205,6 +204,10 @@ class StreamedScene final : public Scene {
     std::size_t skylineReserve = 0;
     StreetReflection reflection;
     RearCamera rear;
+    std::array<RearCamera,2> sideCameras;
+    std::array<UProceduralMeshComponent*,2> mirrors{};
+    bool mirrorsBuilt = false, sceneryChanged = false, openCabin = false;
+    int nextSide = 0;
     double lastSeconds = 0, lastLocalSeconds = 0;
     Weather lastWeather{};
     std::vector<SceneCell> cells;
@@ -278,7 +281,7 @@ class StreamedScene final : public Scene {
         std::array<UProceduralMeshComponent*,Damage::Parts> parts{};
         std::array<bool,Damage::Parts> made{};
     };
-    struct Wreck { Mesh shell,bare; LooseParts off; std::array<Mesh,4> wheels; }; // A car after its last hit.
+    struct Wreck { Mesh shell,bare,cockpit; LooseParts off; std::array<Mesh,4> wheels; }; // A car after its last hit.
     Pieces shed; // Of the player.
     TFuture<Wreck> wreck;
     uint32 bentRevision = 0;
@@ -502,7 +505,7 @@ class StreamedScene final : public Scene {
         for (Backdrop& block : skyline) {
             if (block.bake.IsValid() && block.bake.IsReady()) {
                 publishSkyline(block,block.bake.Consume());
-                rear.invalidate();
+                sceneryChanged = true;
             }
             if (!block.stale || block.bake.IsValid()) continue;
             block.stale = false;
@@ -618,7 +621,7 @@ class StreamedScene final : public Scene {
         entry.lights = tile.lights;
         entry.lit = tile.lit;
         if (entry.publishedRevision != entry.revision[0]) {
-            rear.invalidate();
+            sceneryChanged = true;
             reflection.invalidate();
             entry.publishedRevision = entry.revision[0];
         }
@@ -699,7 +702,7 @@ class StreamedScene final : public Scene {
             entry.lights.clear();
             entry.lit.reset();
             if (entry.needsRefresh()) {
-                rear.invalidate();
+                sceneryChanged = true;
                 reflection.invalidate();
             }
             resident -= entry.shownBytes;
@@ -1609,6 +1612,85 @@ class StreamedScene final : public Scene {
         return cars.first(drawn);
     }
 
+    void invalidateMirrors() {
+        rear.invalidate(cabin);
+        for (int i=0;i<2;++i) sideCameras[i].invalidate(mirrors[i]);
+    }
+
+    bool placeMirrors(const Vehicle& car,bool cockpit) {
+        if (!cockpit) {
+            for (auto* screen : mirrors) if (screen && screen->IsVisible()) {
+                screen->SetVisibility(false);
+                screen->SetMeshSectionVisible(int32(Surface::Display),false);
+            }
+            return false;
+        }
+        bool flank = false;
+        for (int i = 0; i < 2; ++i) {
+            const int side = 2*i-1;
+            auto*& screen = mirrors[i];
+            if (!mirrorsBuilt) {
+                if (!screen) {
+                    screen = upload->create(false);
+                    screen->SetRenderCustomDepth(true);
+                    screen->SetHiddenInSceneCapture(true);
+                }
+                upload->set(screen,sideMirror(model,finish,side));
+                // The default display samples a billboard atlas until its first capture.
+                screen->SetMeshSectionVisible(int32(Surface::Display),false);
+            }
+            const bool intact = !car.damage.mirrorBroken(spec(model),side);
+            // Inboard monitors stay in the dashboard when their camera breaks.
+            const bool inboard = side>0 || model==Model::McLarenF1;
+            screen->SetVisibility(intact || inboard);
+            if (intact || inboard) upload->place(screen,car.body());
+            flank |= intact;
+        }
+        mirrorsBuilt = true;
+        return flank;
+    }
+
+    void updateMirrors(const Game& game,const Vehicle& car,const Lens& lens) {
+        const bool cockpit = cabin->IsVisible();
+        const bool rehearse = !ready() && game.shown()==Mode::Road;
+        if (!warmed || spec(model).bike || (!cockpit && !rehearse)) {
+            invalidateMirrors();
+            return;
+        }
+        constexpr int32 slot = int32(Surface::Display);
+        const float tall = std::tan(radians(.5f*lens.fov));
+        const Sight view{{pose(lens.p,lens.yaw,lens.pitch,lens.roll),tall*game.aspect,tall,10.f}};
+        const auto visibleGlass = [&](UProceduralMeshComponent* screen,bool warmup=false) {
+            if (!screen || (!warmup && !screen->IsVisible())) return false;
+            const auto* glass=screen->GetProcMeshSection(slot);
+            if (!glass || glass->ProcIndexBuffer.IsEmpty()) return false;
+            const FBox& box = glass->SectionLocalBox;
+            const FVector local = box.GetCenter()*.01;
+            const V3 at = car.body().point({float(local.X),float(local.Y),float(local.Z)});
+            const float margin = float(box.GetExtent().Size())*.01f+.12f;
+            return warmup || view.sees(at,margin);
+        };
+        if (!visibleGlass(cabin,rehearse)) rear.invalidate(cabin);
+        else if (rear.due(game.seconds)) rear.capture(cabin,body,car,quality,game.seconds,0);
+        if (!cockpit) {
+            for (int i=0;i<2;++i) sideCameras[i].invalidate(mirrors[i]);
+            return;
+        }
+
+        // Pad the glass bounds so a quick glance starts the feed just before it enters the frame.
+        int draw = -1;
+        for (int i : {nextSide,1-nextSide}) {
+            auto* screen = mirrors[i];
+            if (car.damage.mirrorBroken(spec(model),2*i-1) || !visibleGlass(screen)) sideCameras[i].invalidate(screen);
+            else if (draw < 0 && sideCameras[i].due(game.seconds)) draw = i;
+        }
+        // At most one side per frame, even on a cut with both mirrors in view.
+        if (draw >= 0) {
+            sideCameras[draw].capture(mirrors[draw],body,car,quality,game.seconds,2*draw-1);
+            nextSide = 1-draw;
+        }
+    }
+
     void updateVehicle(const Game& game, const Vehicle& car, const Lens& lens, bool qualityChanged) {
         const bool showPlane = game.showPlane(), showBoat = game.showBoat(), away = showPlane || showBoat;
         const bool showCar = !away && !lens.hideCar;
@@ -1617,6 +1699,7 @@ class StreamedScene final : public Scene {
         const bool fromSaddle = interior && spec(car.model).seatHeight>0;
         const bool changed = !body || car.model != model || game.finish() != finish;
         const bool newShape = changed || car.damage.revision != damageRevision;
+        if (changed || qualityChanged) invalidateMirrors();
         if (changed) {
             model = car.model;
             finish = game.finish();
@@ -1627,6 +1710,8 @@ class StreamedScene final : public Scene {
                 moving = upload->create(false);
                 hardware = upload->create(true);
                 for (auto* part:{body,cabin,hardware}) part->SetRenderCustomDepth(true);
+                cabin->SetHiddenInSceneCapture(true);
+                hardware->SetHiddenInSceneCapture(true);
             }
             undamaged = std::make_shared<const Mesh>(std::move(fleet.body));
             rider = std::move(fleet.rider);
@@ -1641,11 +1726,15 @@ class StreamedScene final : public Scene {
             openBay = {};
             blown.fill(255);
             upload->set(cabin, fleet.cockpit);
+            rear.invalidate(cabin);
+            openCabin = false;
+            mirrorsBuilt = false;
             if (!spec(model).bike) {
                 const auto meshes = cabinControls(model,finish);
                 for (std::size_t i = 0; i < controls.size(); ++i) {
                     if (!controls[i]) controls[i] = upload->create(false);
                     controls[i]->SetRenderCustomDepth(true);
+                    controls[i]->SetHiddenInSceneCapture(true);
                     upload->set(controls[i],meshes[i]);
                 }
             }
@@ -1689,15 +1778,37 @@ class StreamedScene final : public Scene {
         if (bent) {
             upload->set(body,wreck.Get().shell);
             shedPieces(shed,wreck.Get().off,car.damage);
+            if (car.damage.open() && !wreck.Get().cockpit.empty()) {
+                upload->set(cabin,wreck.Get().cockpit);
+                rear.invalidate(cabin);
+                openCabin=true;
+            }
             wreck={};
         }
+        if (openCabin && !car.damage.open()) {
+            Mesh fixed;
+            Spec shape = spec(model);
+            shape.color = paintColor(model,finish);
+            night::cabin({fixed},shape);
+            upload->set(cabin,fixed);
+            rear.invalidate(cabin);
+            openCabin=false;
+        }
+        if (interior && (bent || newShape) && game.seconds == lastSeconds)
+            for (int i=0;i<2;++i) sideCameras[i].invalidate(mirrors[i]);
         if (damageRevision && !wreck.IsValid() && (newShape || bentRevision != damageRevision)) {
             bentRevision=damageRevision;
-            wreck=build([clean=undamaged,bay=openBay,id=model,damage=car.damage] {
+            wreck=build([clean=undamaged,bay=openBay,id=model,paint=finish,damage=car.damage] {
                 Wreck result;
                 result.shell = damage.open() ? bay.Get().first : *clean;
                 if (damage.open()) result.off[Damage::Hood] = bay.Get().second;
                 deform(result.shell,spec(id),damage,nullptr,&result.off);
+                if (damage.open() && !spec(id).bike) {
+                    Spec shape = spec(id);
+                    shape.color = paintColor(id,paint);
+                    night::cabin({result.cockpit},shape,true);
+                    if (!damage.detached()) result.cockpit.append(result.off[Damage::Hood]);
+                }
                 return result;
             },EQueuedWorkPriority::High);
         }
@@ -1708,8 +1819,15 @@ class StreamedScene final : public Scene {
             if (seated) upload->set(seated,rider,{},paint);
             for (auto* part:thrown) if (part) part->SetMaterial(int32(Surface::Paint),paint);
         }
-        body->SetVisibility(exterior || fromSaddle);
-        cabin->SetVisibility(interior && !fromSaddle);
+        const bool inside = interior && !fromSaddle;
+        const bool cabinChanged = cabin->IsVisible() != inside;
+        const bool flank = placeMirrors(car,interior && !spec(model).bike);
+        // The side feeds share the damaged shell. Keep it out of the driver's view.
+        body->SetVisibleInSceneCaptureOnly(flank);
+        body->SetVisibility(exterior || fromSaddle || flank);
+        if (body->IsVisible()) upload->place(body,car.body());
+        cabin->SetVisibility(inside);
+        if (inside) upload->place(cabin,car.body());
         // Keep the controls as rigid parts. Their previous transforms supply
         // the motion vectors used by temporal antialiasing and motion blur.
         if (controls.front()) {
@@ -1721,7 +1839,6 @@ class StreamedScene final : public Scene {
             }
         }
         body->SetCustomPrimitiveDataFloat(1,tailLevel(car,game.daylight()<.5f));
-        if (exterior || interior) upload->place(interior && !fromSaddle ? cabin : body, car.body());
         placeRider(thrown,car,car.rider.off() ? showCar : exterior);
         if (seated) {
             seated->SetVisibility(exterior && !car.rider.loose());
@@ -1771,7 +1888,7 @@ class StreamedScene final : public Scene {
         const auto opponents = game.screen == Screen::Garage ? 0 : game.race.opponents();
         const bool boatChanged = showBoat ? playerBoat.waiting || !playerBoat.ready || playerBoat.mounted!=std::pair{game.visibleBoat().vessel,game.visibleBoat().livery}
                                           : !playerBoat.parts.empty() && playerBoat.parts[0]->IsVisible();
-        const bool viewChanged = opponents != visibleOpponents || planeChanged || boatChanged || ((away || raining || game.photoView()) &&
+        const bool viewChanged = cabinChanged || opponents != visibleOpponents || planeChanged || boatChanged || ((away || raining || game.photoView()) &&
             (len2(lens.p - lastLens.p) != 0.f || lens.yaw != lastLens.yaw || lens.pitch != lastLens.pitch ||
              lens.roll != lastLens.roll || lens.fov != lastLens.fov));
         if (gridReady && planesReady && passingReady && walkers[0] && !dressing.IsValid() && onGrid==(game.race.opponents()>0 && !(game.race.active && game.race.craft)) && !newShape && !bent && !qualityChanged && !viewChanged && lastTime == sampleTime
@@ -1918,7 +2035,9 @@ public:
         for (const SceneCell* entry : visible)
             if (entry->component) entry->component->Focus(FVector(lens.p.x,lens.p.y,lens.p.z)*100.);
         updateBarricades(game);
-        const bool newCabin = !cabin || model != car.model || game.finish() != finish;
+        const float cutDistance = 6.f+len(car.velocity)*clamp(dt,0.f,.125f);
+        if (game.seconds < lastSeconds || (game.cockpitView() && (len2(lens.p-lastLens.p) > cutDistance*cutDistance ||
+            std::abs(wrapAngle(lens.yaw-lastLens.yaw)) > Pi*.5f))) invalidateMirrors();
         updateSea(game,lens.p);
         updateVehicle(game,car,lens,qualityChanged);
         // Ignore normal clock progression, including midnight, even if the frame was long.
@@ -1928,15 +2047,21 @@ public:
         const bool weatherEdited = game.seconds == lastSeconds && (game.weather.cloud != lastWeather.cloud ||
             game.weather.rain != lastWeather.rain || game.weather.wet != lastWeather.wet);
         if (relocated || clockEdited || weatherEdited) {
-            rear.invalidate();
+            invalidateMirrors();
             reflection.invalidate();
+        } else if (sceneryChanged && game.seconds==lastSeconds) {
+            // The city can finish streaming with the clock paused. In motion
+            // the regular capture cadence already picks up each new tile.
+            rear.refresh();
+            for (auto& camera : sideCameras) camera.refresh();
         }
+        sceneryChanged=false;
         lastSeconds = game.seconds;
         lastLocalSeconds = game.localSeconds;
         lastWeather = game.weather;
         // Deferred captures see this frame's lighting, which is set after the scene update.
-        if (warmed) rear.update(cabin,controls,car,quality,game.seconds,newCabin || qualityChanged,!ready() && game.shown()==Mode::Road);
-        reflection.update(visible,car.p,warmed && body->IsVisible() && quality == Quality::High,dt);
+        updateMirrors(game,car,lens);
+        reflection.update(visible,car.p,warmed && body->IsVisible() && !cabin->IsVisible() && quality == Quality::High,dt);
         focus = car.p;
         // The captures only start with the finished city. Draw them behind the loading screen too.
         // Fresh dents may take a few pictures to show. Only another boat is worth waiting for.

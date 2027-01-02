@@ -297,6 +297,8 @@ static float pulleyRatio(const Spec& s, float output, float rpm) {
 // Net power after the transaxle and accessories. The everyday automatics
 // and variators lose more than the racing gearboxes, especially with AWD.
 static float drivelineEfficiency(const Spec& s) {
+    // Gold Wing DCT and shaft drive: about 98 hp at the wheel from 125 at the crank.
+    if (s.model == Model::GoldWing) return .78f;
     if (!everyday(s.model)) return .93f;
     if (s.electric) return .82f;
     return s.driveFront == 1.f ? .81f : .80f;
@@ -409,11 +411,26 @@ static constexpr float TreadGrip = 1.08f;
 // Sideways bite of the car tires, set so that every car holds as many g as the real one.
 static constexpr float TireBite = 1.11f;
 
-// The rider's cornering and lean assistance rise together.
-static float keen(float speed) {return lerp(2.8f, 3.4f, smooth(20.f, 80.f, speed));}
+// Direct bar steering at walking speed, countersteering at riding speed.
+static float ridingBlend(float speed) {
+    return smooth(4.4f, 9.f, speed);
+}
 
-// A bike can only lean so far, so it is held by this much more than its weight in a turn.
-static float cling(const Spec& s, float speed) {return s.bike ? keen(speed) / 1.5f : 1.f;}
+// Add bite in mid-speed bends. Scale grip and lean support together so
+// the rider keeps the same posture.
+static float keen(float speed) {
+    const float bend = smooth(9.f, 16.f, speed) * (1.f - smooth(30.f, 46.f, speed));
+    const float assist = 1.f - .08f * smooth(9.f, 18.f, speed)
+        - .07f * smooth(18.f, 40.f, speed) - .09f * smooth(40.f, 67.f, speed);
+    return lerp(2.8f, 3.4f, smooth(20.f, 80.f, speed)) * assist * (1.f + .28f * bend);
+}
+
+// Convert assisted lateral force to chassis lean. Let the rider hang inside
+// on low bikes, up to the clearance of the pegs and the touring bodywork.
+static float cling(const Spec& s, float speed) {
+    const float support = s.model == Model::GoldWing ? .80f : lerp(.81f, 1.22f, sat((56.f - degrees(s.bikeLean)) / 16.f));
+    return keen(speed) * lerp(1.f / 1.5f, support, ridingBlend(speed));
+}
 
 // How much harder downforce presses the vehicle on the road than its weight alone.
 static float pressed(const Spec& s, float speed) {
@@ -434,8 +451,8 @@ static float fastBite(const Spec& s, float speed) {
     const float road = lerp(2.54f, 2.43f, smooth(14.f, 36.f, speed));
     return lerp(.90f, road, smooth(2.5f, 12.f, speed)) / std::sqrt(pressed(s, speed));
 }
-// Launch-warmed tires pull harder still, as test-track starts show. A motorcycle gets away before any car.
-static constexpr float DriveGrip = 1.11f, RiderDrive = 2.3f;
+// Extra traction on launch, before any tire warming.
+static constexpr float DriveGrip = 1.11f, RiderDrive = 1.12f;
 
 static float treadGrip(const Spec& s) {
     if (s.bike) return 1.f;
@@ -515,7 +532,7 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     const float bank = std::atan2(patch.normal.y, patch.normal.z);
     patch.camber = v.roll - bank;
     const bool daily = everyday(s.model);
-    const float droop = s.droop();
+    const float droop = s.droop(front);
     const float previous = w.travel;
     w.contact = false;
     w.load = 0.f;
@@ -568,7 +585,8 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     if (compression < -droop) return patch;
 
     w.contact = true;
-    w.travel = std::min(s.compression(), compression);
+    const float bump = s.compression(front);
+    w.travel = std::min(bump, compression);
     const float mass = cornerMass(s, i);
     const float frequency = Tau * (front ? s.frontRide : s.rearRide);
     const float stiffness = mass * frequency * frequency;
@@ -582,7 +600,7 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
     // step without the damper launching the sprung mass off the far side.
     if (s.bike && rate > .35f) rate = .35f + .15f * (rate - .35f);
     // The bump rubber keeps stiffening after the wheel has run out of arch.
-    const float stop = clamp(compression - (daily ? .090f : .065f), 0.f, s.bike ? .02f : .034f);
+    const float stop = clamp(compression - (s.bike ? bump - .020f : daily ? .090f : .065f), 0.f, s.bike ? .02f : .034f);
     // A top-out spring takes up the remaining preload as the fork or swingarm
     // reaches full extension. Avoid a step in wheel load at lift-off.
     const float preload = std::max(0.f, mass * Gravity - stiffness * droop);
@@ -591,7 +609,7 @@ static TirePatch suspension(Vehicle& v, const Spec& s, const City& city, int i, 
                           + damping * rate - rebound);
     // Banking and jump faces can lift a fast car harder than its springs push. The frame takes the rest of the blow and
     // gives nothing back, or the car would sink into the road and fly out again.
-    const float travelLimit = daily ? .144f : .119f;
+    const float travelLimit = s.bike ? bump : daily ? .144f : .119f;
     if (compression > travelLimit && ((contact.y > CityEdge && zoneAt(contact.xy()) == Zone::Speedway) || stuntParkAt(V3{spot,v.p.z}))) {
         const float climbing = dot(slope, v.velocity.xy() + right(contact.xy() - v.p.xy()) * v.yawRate);
         const float rising = v.velocity.z + v.heaveRate + x * std::cos(v.pitch) * v.pitchRate
@@ -658,25 +676,23 @@ float bankedLock(float level, float banked, float slope, float speed) {
     return std::min(banked, level * (1.f + lerp(1.35f, 4.f, smooth(85.f, 115.f, speed)) * std::max(0.f, slope)));
 }
 
-// Direct bar steering at walking speed, countersteering as the rider
-// transfers their weight into a faster turn. Both share the same crossover.
-static float ridingBlend(float speed) {
-    return smooth(4.4f, 9.f, speed);
-}
-
 // Both tires have to carry the turn. Fade out as either wheel lifts.
 static float bikeCornerSupport(const Vehicle& v, const Spec& s, float forwardSpeed) {
     const float load = std::min(v.wheels[0].load, v.wheels[2].load);
-    return v.gear > 0 ? smooth(16.f, 30.f, forwardSpeed) * smooth(0.f, .14f * s.mass * Gravity, load) : 0.f;
+    return v.gear > 0 ? smooth(8.f, 17.f, forwardSpeed) * smooth(0.f, .14f * s.mass * Gravity, load) : 0.f;
 }
 
 static float bikeYawRadius(const Spec& s) {
     return .33f * s.wheelbase;
 }
 
-// Tangent of the furthest lean before something touches down.
-static float riderLean(const Spec& s) {
-    return std::tan(radians(s.model == Model::GoldWing ? 44.f : 61.f));
+// The same limit for steering and route planning, in g. At town speeds
+// leave a little more of the rear contact for pulling out of the bend.
+static float bikeCorner(const Spec& s, float speed, float grip, float slope) {
+    const float level = std::min(cling(s, speed) * std::tan(s.bikeLean), .90f * grip)
+                      * lerp(.92f, 1.f, smooth(27.f, 45.f, speed));
+    if (slope == 0.f) return level;
+    return bankedLock(level * Gravity, bankedCorner(level, slope), slope, speed) / Gravity;
 }
 
 // Friction that the driver may count on when turning in, of what the weakest tire has.
@@ -685,7 +701,8 @@ static constexpr float SteadyGrip = .94f;
 // How far past the grip full lock asks for. On a fast road the whole stick is one honest line: all of it is the tightest,
 // and what spoils it is too much speed, not a thumb that went too far.
 static float overreach(float speed, bool bike) {
-    return lerp(lerp(1.18f, 1.5f, smooth(14.f, 42.f, speed)), 1.02f, bike ? 0.f : smooth(27.f, 45.f, speed));
+    if (bike) return lerp(1.18f, 1.06f, smooth(14.f, 42.f, speed));
+    return lerp(lerp(1.18f, 1.5f, smooth(14.f, 42.f, speed)), 1.02f, smooth(27.f, 45.f, speed));
 }
 
 static float wheelLock(float speed) {
@@ -791,30 +808,25 @@ static float steerWheels(Vehicle& v, const Spec& s, const Controls& c, V2 veloci
     const float directLean = .62f * balance * std::atan(directYaw * velocity.x / (firm * Gravity));
     // Build steering support once the bike has tipped into the requested
     // turn. Leave the initial countersteer and small corrections alone.
-    const float entry = smooth(radians(5), radians(15), c.steer * v.roll);
+    const float entry = smooth(0.f, radians(9.f), c.steer * v.roll);
     const float share = c.steer * overreach(speed, true);
-    const float demand = share * (1.f + .32f * entry * std::max(0.f, 1.f - std::abs(share)));
-    // Only a rider who keeps leaning past the limit risks losing the rear tire.
-    const float excess = smooth(1.1f, 1.45f, std::abs(share)) * smooth(radians(22.f), radians(38.f), std::copysign(v.roll, v.roll * c.steer))
+    // A steady full-lock arc is safe. Only build strain if the rider keeps
+    // pushing into a turn after the rear has started to slide.
+    const float excess = smooth(.85f, 1.f, std::abs(c.steer)) * smooth(1.f, 1.8f, std::abs(v.wheels[2].slide) / s.rearSlip)
+                       * smooth(radians(18.f), radians(34.f), c.steer * v.roll)
                        * (1.f - std::max(slide, hook)) * smooth(31.f, 50.f, speed);
     v.strain = sat(v.strain + (excess > 0.f ? excess / lerp(2.f, 1.f, smooth(45.f, 90.f, speed)) : -2.f) * dt);
     overlean = excess * smooth(.35f, 1.f, v.strain);
-    float hold = std::min(riderLean(s), .9f * mu / firm);
-    if (fall != 0.f) {
-        const float inward = std::copysign(fall, c.steer * fall);
-        hold = bankedLock(hold, bankedGrip(hold, inward) / Gravity, inward, speed);
-    }
-    // In town more of the rear tire goes into the drive. Only a rider who keeps asking for more leans further than the tires hold.
-    hold *= lerp(.92f, 1.f, smooth(27.f, 45.f, speed));
-    const float most = 1.f + .1f * overlean;
-    float lean = lerp(directLean, std::atan(clamp(demand, -most, most) * hold), riding);
+    const float inward = std::copysign(fall, c.steer * fall);
+    const float hold = bikeCorner(s, speed, mu, inward) / firm;
+    float lean = lerp(directLean, std::atan(clamp(share, -1.f, 1.f) * hold), riding);
     if (slide > 0.f) {
         // Lean into the bend that the sliding bike really takes. Once the tail has come far round there is no holding it.
         const float bank = std::atan(clamp((velocity.x * v.ay - velocity.y * v.ax) / (firm * Gravity * std::max(3.f, len(velocity))), -.85f, .85f));
         lean = lerp(lean, lerp(bank, std::copysign(1.4f, -velocity.y), smooth(1.f, 1.15f, std::abs(angle))), slide);
     }
     const float target = approach(v.roll, lean, radians(s.model == Model::Kite ? 9.f : 7.f));
-    const float lead = .74f * entry * (target - v.roll);
+    const float lead = .82f * entry * (target - v.roll);
     const float lateral = std::tan(v.roll + lead);
     const float limit = .91f * mu;
     const float targetYawRate = clamp(firm * Gravity * lateral, -bankedGrip(limit, -fall), bankedGrip(limit, fall)) / std::max(2.f, speed);
@@ -1018,26 +1030,26 @@ static float riderAcceleration(const Vehicle& v, const Spec& s, float target, fl
     const float cap = load * reach / groundedInertia;
     const float balance = -reaction + clamp(100.f * (target - v.roll), -cap, cap) - 16.f * v.rollRate;
     const float speed = std::abs(v.speed());
-    // Mass and spinning wheels resist the tip into a bend. At town speed the
-    // bike still falls in as fast as the rider asks.
-    const float heft = std::pow(260.f / s.mass, .6f) * lerp(1.f, .85f, smooth(20.f, 60.f, speed));
-    const float quick = streetBite(steering) * lerp(1.f, heft, smooth(10.f, 28.f, speed));
-    const float maxRate = radians(s.model == Model::Kite ? 112.f : 102.f) * std::sqrt(steering) * quick;
-    const float desired = clamp(7.f * quick * (target - v.roll), -maxRate, maxRate);
+    // Start a small correction immediately. The wheels resist a full
+    // change of direction more at speed, especially on a heavy tourer.
+    const float quick = std::sqrt(steering / Handling::ranges[Handling::SteeringRow].normal);
+    const float maxRate = s.bikeRollRate * quick * lerp(1.f, .82f, smooth(20.f, 65.f, speed));
+    const float desired = clamp(12.f * quick * (target - v.roll), -maxRate, maxRate);
+    const float response = lerp(35.f, 24.f, smooth(270.f, 470.f, s.mass));
     const float riding = ridingBlend(speed);
-    return reaction + support * lerp(balance, 15.f * quick * (desired - v.rollRate), riding);
+    return reaction + support * lerp(balance, response * (desired - v.rollRate), riding);
 }
 
 static float liftControl(const Vehicle& v, const Spec& s, const TirePatch& patch, bool front) {
     // Ease front brake or rear drive when pitching onto one wheel. Include
     // pitch velocity to catch the onset of lift after a sharp bump.
     const int other = front ? 2 : 0;
-    const float threshold = .15f * cornerMass(s, other) * Gravity;
+    const float threshold = .26f * cornerMass(s, other) * Gravity;
     const float lift = smooth(threshold, 0.f, v.wheels[other].load);
     if (lift == 0.f) return 1.f;
     const float slope = patch.grade();
     const float pitch = (front ? -1.f : 1.f) * (v.pitch - slope + .08f * v.pitchRate);
-    return 1.f - lift * smooth(radians(4), radians(10), pitch);
+    return 1.f - lift * smooth(radians(2), radians(8), pitch);
 }
 
 // The springs cap their travel, so give each axle a rigid bump stop when
@@ -1054,7 +1066,7 @@ static void supportLaunch(Vehicle& v, const Spec& s, float dt) {
             const V2 hub = v.p.xy() + axle * end;
             if (!jump.over(hub)) return 0.f;
             const float height = jump.at(dot(hub - jump.toe.xy(), jump.direction)).z;
-            return std::max(0.f, height - v.p.z - v.heave - end * .5f * s.wheelbase * pitch - s.compression());
+            return std::max(0.f, height - v.p.z - v.heave - end * .5f * s.wheelbase * pitch - s.compression(end > 0.f));
         };
         const float front = lift(1.f), rear = lift(-1.f);
         if (front + rear <= 0.f) return;
@@ -1149,7 +1161,11 @@ static void advanceBody(Vehicle& v, const Spec& s, const City& city, V2 forward,
         if (brake > 0.f) {
             const float rate = std::min(std::tan(radians(41.f)) * std::max(0.f, localSpeed.x) / s.wheelbase,
                                         1.85f * Gravity / std::max(1.f, localSpeed.x));
-            const float target = controls.steer * rate;
+            // A light squeeze still follows the requested lean. Tighten
+            // the yaw guard progressively for a full emergency stop.
+            const float trail = ridingBlend(localSpeed.x) * (1.f - smooth(.20f, .90f, v.brakeDemand));
+            const float bend = cling(s, localSpeed.x) * Gravity * std::tan(lean) / std::max(2.f, localSpeed.x);
+            const float target = lerp(controls.steer * rate, bend, trail);
             const float low = damp(previousYawRate, std::min(target, 0.f), 15.f, dt);
             const float high = damp(previousYawRate, std::max(target, 0.f), 15.f, dt);
             supported = lerp(supported, clamp(v.yawRate, low, high), brake);
@@ -1383,10 +1399,11 @@ void Damage::advance(const Spec& s,const Frame& body,V3 motion,const City& city,
 }
 
 static float brakingGain(const Spec& s, float pedal, float speed) {
+    if (s.bike) return pedal * (1.f + .21f * ridingBlend(speed));
     // Centered braking includes road-speed assistance. Higher settings add
     // progressively more stopping force on the highway.
-    return (s.bike ? 1.3f : 1.f) * (pedal + sat(pedal - 1.f) * smooth(1.f, 12.f, speed) *
-        (.62f + .92f * smooth(18.f, 62.f, speed)) * (s.bike ? .5f : 1.f));
+    return pedal + sat(pedal - 1.f) * smooth(1.f, 12.f, speed) *
+        (.62f + .92f * smooth(18.f, 62.f, speed));
 }
 
 // Friction that the whole vehicle can count on, in m/s², with downforce.
@@ -1395,8 +1412,29 @@ static float roadGrip(const Spec& s, const Handling& handling, float speed, floa
         (Gravity + .61f * speed * speed * s.downforce / s.mass);
 }
 
+// Fraction of the weight shifted rearward. Carry the full contact moment
+// through 0.7 g, then feed the assisted part through the mass center so the
+// light end keeps at least 14% of its static load on a steady, level run.
+static float bikeTransfer(const Spec& s, float acceleration) {
+    const float lever = s.cg / s.wheelbase;
+    const float shift = std::abs(acceleration) * lever / Gravity;
+    const float linear = .7f * lever;
+    if (shift <= linear) return acceleration * lever / Gravity;
+    const float room = .86f * (acceleration > 0.f ? s.frontWeight : 1.f - s.frontWeight) - linear;
+    return std::copysign(linear + room * std::tanh((shift - linear) / room), acceleration);
+}
+
 // The driven tires' share of that.
 static float traction(const Spec& s, const Handling& handling, float speed, float wet) {
+    if (s.bike) {
+        const float grip = .92f * RiderDrive * roadGrip(s, handling, speed, wet);
+        const float gain = handling.gain(Handling::AccelerationRow, s);
+        // Rear grip and weight transfer build together on launch.
+        float push = .8f * Gravity;
+        for (int i = 0; i < 3; ++i)
+            push = grip * (1.f - s.frontWeight + bikeTransfer(s, gain * push));
+        return push;
+    }
     if (everyday(s.model)) {
         const float mu = treadGrip(s)*roadGrip(s, handling, speed, wet);
         const float transfer = mu * s.cg / (Gravity * s.wheelbase);
@@ -1406,7 +1444,7 @@ static float traction(const Spec& s, const Handling& handling, float speed, floa
     }
     // Weight moves onto the rear axle as the car pulls away.
     const float driven = std::min(1.f, 1.f - s.frontWeight + s.driveFront + .8f * s.cg / s.wheelbase);
-    return (s.bike ? .92f * RiderDrive : .95f * TreadGrip * DriveGrip) * driven * roadGrip(s, handling, speed, wet);
+    return .95f * TreadGrip * DriveGrip * driven * roadGrip(s, handling, speed, wet);
 }
 
 // What engine and tires push with, in m/s².
@@ -1415,16 +1453,14 @@ static float push(const Spec& s, const Handling& handling, float speed, float we
 }
 
 float cornerLimit(const Spec& s, const Handling& handling, float speed, float wet, float slope) {
-    float grip = .89f * roadGrip(s, handling, speed, wet) * fastBite(s, speed);
     if (s.bike) {
-        // A low bike touches down before the tires let go.
-        grip = std::min(grip, cling(s, speed) * Gravity * riderLean(s)) * lerp(.9f, 1.f, smooth(27.f, 45.f, speed));
-    } else {
-        // Measured in steady turns. Tires pressed down harder give a smaller share of it, and in the wet the outer ones carry less.
-        grip *= std::pow(pressed(s, speed), LoadFade) * lerp(.96f, 1.f, smooth(9.f, 17.f, speed)) * lerp(1.f, .94f, smooth(16.f, 36.f, speed)) * lerp(1.f, 1.035f, wet);
+        const float grip = s.mu * std::min(1.f, handling.gain(Handling::GripRow) * lerp(1.f, WetGrip, wet));
+        return Gravity * bikeCorner(s, speed, grip * fastBite(s, speed), slope);
     }
+    float grip = .89f * roadGrip(s, handling, speed, wet) * fastBite(s, speed);
+    // Measured in steady turns. Tires pressed down harder give a smaller share of it, and in the wet the outer ones carry less.
+    grip *= std::pow(pressed(s, speed), LoadFade) * lerp(.96f, 1.f, smooth(9.f, 17.f, speed)) * lerp(1.f, .94f, smooth(16.f, 36.f, speed)) * lerp(1.f, 1.035f, wet);
     if (slope == 0.f) return grip;
-    if (s.bike) return bankedCorner(grip / Gravity, slope);
     // Downforce presses the tires on, but unlike weight it does not pull the car down the bank.
     const float bite = grip / (Gravity + .61f * speed * speed * s.downforce / s.mass);
     return bankedCorner(bite, slope, grip - bite * Gravity);
@@ -1614,7 +1650,7 @@ static void rideTrack(Vehicle& v,const StuntPark& park,const ParkTrack* track,co
     }
     const float load=std::max(0.f,normal);
 
-    const float gain=track && track->walls && !everyday(s.model) ? handling.gain(Handling::AccelerationRow)
+    const float gain=track && track->walls && !s.bike && !everyday(s.model) ? handling.gain(Handling::AccelerationRow)
                                                                : handling.gain(Handling::AccelerationRow,s);
     v.accelDemand=approach(v.accelDemand,controls.throttle,gain*dt/s.rise);
     v.braking=v.brakeDemand>.05f;
@@ -1672,7 +1708,7 @@ static void rideTrack(Vehicle& v,const StuntPark& park,const ParkTrack* track,co
     v.velocity=carry(velocity);
     nose=unit(carry(nose),after.x);
     const float axleLift=.125f*s.wheelbase*s.wheelbase*std::max(0.f,bend);
-    const float lean=s.bike ? std::atan(clamp(turn*std::abs(forward)/std::max(4.f,load),-1.2f,1.2f)) : 0.f;
+    const float lean=s.bike ? clamp(std::atan(turn*std::abs(forward)/std::max(4.f,load)),-s.bikeLean,s.bikeLean) : 0.f;
     Frame axes{after.origin+floor+after.z*(axleLift+v.trackGap)+after.x*(at-v.trackAt),nose,cross(after.z,nose),after.z};
     if (track) track->alignAxles(axes,after,v.trackAt,v.trackSide,s.wheelbase);
     if (s.bike) v.trackLean=damp(v.trackLean,lean,9,dt);
@@ -1768,7 +1804,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     const bool parking = s.gentleReverse(v.gear);
     const float acceleration=lerp(handling.gain(Handling::AccelerationRow,s,v.gear),handling.gain(Handling::AccelerationRow),launch);
     const float pedal = handling.gain(Handling::BrakingRow,s,v.gear);
-    const float braking = parking ? pedal : brakingGain(s, pedal, speed);
+    const float braking = parking || (s.bike && v.gear < 0) ? pedal : brakingGain(s, pedal, speed);
     const float rackGain = handling.gain(Handling::SteeringRow);
     // Unwind residual torque over the first 5% of brake travel, keeping
     // the requested throttle and its rise time when both pedals are held.
@@ -1781,7 +1817,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     // Count sideways travel in both stages of reverse speed control.
     const float driveSpeed = v.gear < 0 ? (velocity.x < 0.f ? len(velocity) : 0.f) : speed;
     const float governor = v.gear < 0 ? sat((driveSpeed - s.reverseLimit()) * 2.f) : 0.f;
-    const float squeeze = s.bike ? controls.brake : controls.brake * lerp(parking ? .55f : .70f,1.f,controls.brake);
+    // More bite at the start of the pedal without changing full brake force.
+    const float squeeze = s.bike ? controls.brake : controls.brake * lerp(parking ? .55f : .80f,1.f,controls.brake);
     v.brakeDemand = v.parking ? 1.f : squeeze;
     const int stride = s.bike ? 2 : 1;
     std::array<TirePatch, 4> patches{};
@@ -1802,12 +1839,13 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
 
     // Anti-dive and anti-squat geometry carries some of the load transfer
     // directly through the links instead of pitching the body on its springs.
-    // A rider feels the brakes most by how deep the fork goes.
-    const float pitchGain = (s.bike ? .93f + .4f * smooth(0.f, .3f, v.brakeDemand) : 1.f) / std::max(1.f, longitudinal);
-    // A telescopic fork has almost none of it, so a bike dives hard.
-    const float links = s.bike ? (v.ax < 0.f ? .06f : .30f) : daily ? .26f :
+    const float pitchGain = s.bike ? 1.f : 1.f / std::max(1.f, longitudinal);
+    // The Gold Wing's wishbones resist dive more than a telescopic fork.
+    const float antiDive = s.model == Model::GoldWing ? .60f : s.model == Model::SuperAdventure ? .23f : .06f;
+    const float links = s.bike ? (v.ax < 0.f ? antiDive : .30f) : daily ? .26f :
                         lerp(.055f,.20f,smooth(1.95f,2.5f,s.frontRide));
-    const float transfer = links * s.mass * v.ax * s.cg * pitchGain / s.wheelbase;
+    const float transfer = s.bike ? links * s.mass * Gravity * bikeTransfer(s, v.ax)
+                                 : links * s.mass * v.ax * s.cg * pitchGain / s.wheelbase;
     for (int i = 0; i < 2; i += stride) {
         Wheel& front = v.wheels[i];
         Wheel& rear = v.wheels[i + 2];
@@ -1910,7 +1948,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         v.driftTime = std::max(v.driftTime, .05f);
     }
     if (overlean > 0.f) {
-        const float lost = overlean * lerp(1.f, 1.7f, smooth(40.f, 80.f, slidingSpeed)) * clamp(2.f - handling.gain(Handling::StabilityRow), 0.f, 1.5f) * .47f;
+        const float lost = overlean * lerp(.25f, .35f, smooth(40.f, 80.f, slidingSpeed)) * clamp(2.f - handling.gain(Handling::StabilityRow), 0.f, 1.5f);
         patches[2].grip *= 1.f - sat(lost);
     }
     const float unload = smooth(4.f, 10.f, v.crashSpeed) * (1.f-smooth(.17f,.47f,v.crashAge));
@@ -1976,8 +2014,9 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     const float gearing = s.electric || s.model==Model::Vale ? 1.f : clamp(ratio / s.ratios[2], .55f, 1.6f);
     // Build lift-off braking with weight transfer, then blend it into
     // service braking. A rolling car in a tall gear keeps its momentum.
-    const float overrun = s.bike ? 1.f : lerp(regenerative ? .08f : .26f, 1.f, smooth(0.f,.8f,v.eased));
-    const float coast = acceleration * s.mass * s.lift * gearing * sat(speed / 2.f) * sat(1.f - v.accelDemand / .15f) * overrun;
+    const float overrun = s.bike ? lerp(.24f, 1.f, smooth(0.f, .65f, v.eased))
+                                 : lerp(regenerative ? .08f : .26f, 1.f, smooth(0.f,.8f,v.eased));
+    const float coast = (s.bike ? 1.f : acceleration) * s.mass * s.lift * gearing * sat(speed / 2.f) * sat(1.f - v.accelDemand / .15f) * overrun;
     // A car that rolls round a town corner loses a tenth or two of a g. The engine alone takes twice that, so in a bend it holds back less.
     // Only while the rear tires hold and it rolls forward. A spin has to use up its speed.
     const float rolls = s.bike || v.gear < 0 || velocity.x < 0.f ? 0.f : gripping * smooth(.1f, .6f, std::abs(controls.steer)) * smooth(36.f, 27.f, slidingSpeed)
@@ -1998,6 +2037,7 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     const V2 course = unit(velocity);
     force -= V3{course * (drag * (1.f - power)), 0}; // In a slide the engine only just makes up for the air.
     float skid = 0.f, regen = 0.f, brakeReserve = 0.f, wear = 0.f, scrubbed = 0.f;
+    float bikePitch = 0.f;
     for (int i = 0; i < 4; i += stride) {
         Wheel& w = v.wheels[i];
         TirePatch& patch = patches[i];
@@ -2039,12 +2079,20 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
         float reserve = front || s.bike || rearBrake ? 0.f : corner;
         // In town the brakes leave the front tires room for the turn, or the car turns twice as hard once it is slow.
         if (front && !s.bike && brake > 0.f) reserve = .85f * asked * (1.f - slide) * smooth(44.7f, 31.f, slidingSpeed);
-        if (s.bike && !front && drive > 0.f && brake == 0.f) {
-            // Leave room for cornering before the driven tire spins up.
-            // Keep easing the drive through a slide until the rear tracks again.
-            const float leaned = smooth(radians(8.f), radians(34.f), std::abs(patch.camber));
+        if (s.bike && !rearBrake && (drive > 0.f || brake > 0.f)) {
+            // Reserve the force needed at the current bank angle before
+            // feeding in drive, rear regeneration or the linked brakes.
+            const float leaned = std::abs(std::tan(clamp(patch.camber, -s.bikeLean, s.bikeLean)));
+            const float used = std::min(.94f, leaned / std::max(.1f, rollGain * mu * steering));
             const float slipping = smooth(.22f * s.rearSlip, .85f * s.rearSlip, std::abs(w.slide));
-            reserve = bikeCornerSupport(v, s, velocity.x) * (1.f - hook) * lerp(.96f * leaned, .99f, slipping);
+            reserve = bikeCornerSupport(v, s, velocity.x) * (1.f - hook) * lerp(used, .98f, front ? 0.f : slipping);
+            // In a tight turn the bars point into the bend before the bike
+            // leans. Leave weight on the front tire until the bars unwind.
+            if (drive > 0.f && v.gear > 0) {
+                const float bars = smooth(radians(6.f), radians(19.f), std::abs(v.steerAngle));
+                const float tight = smooth(0.f, 2.f, velocity.x) * (1.f - smooth(8.f, 13.f, velocity.x));
+                reserve = std::max(reserve, .82f * bars * tight * (1.f - slide));
+            }
         }
         const float spun = w.omega;
         V2 tire = wheelForce(w, s, patch, i, rolling, drive, brake, rearBrake,
@@ -2084,7 +2132,8 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
             moment.z -= cross(patch.arm, brakingForce).z * assistShare;
         }
         // Apply extra assist at CG height so it cannot tip the chassis.
-        moment.y -= patch.arm.z * traction.x * (1.f - pitchGain);
+        if (s.bike) bikePitch -= patch.arm.z * traction.x;
+        else moment.y -= patch.arm.z * traction.x * (1.f - pitchGain);
         // On a bank that height counts square to the road, or the help would leave with the load on the upper wheels.
         const float across = v.p.y > CityEdge ? patch.arm.y * traction.z : 0.f;
         moment.x += (patch.arm.z * traction.y - across) * (1.f - rollGain);
@@ -2107,6 +2156,11 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     v.skid = damp(v.skid, skid, skid > v.skid ? 35.f : 11.f, dt);
     v.regeneration = sat(regen / (s.mass * s.lift));
     v.braking = v.brakeDemand > 0.f || controls.handbrake;
+    if (s.bike) {
+        // Replace only the tire pitch moment. Normal loads, including the
+        // part carried by the links, already act through the two axles.
+        moment.y += bikePitch - s.mass * Gravity * s.wheelbase * bikeTransfer(s, bikePitch / (s.mass * s.cg));
+    }
     const float staticBrake = controls.handbrake ? (1.f - s.frontWeight) * s.mass * Gravity : service;
     bool hold = len2(velocity) < .01f && controls.throttle == 0.f &&
         std::min(staticBrake, mu * totalLoad) > len(force.xy());

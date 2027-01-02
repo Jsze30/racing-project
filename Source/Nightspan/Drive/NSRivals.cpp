@@ -694,7 +694,7 @@ struct Grip {
     float bold=1; // 1 for whoever uses all of the gas that a turn leaves, 0 for whoever lifts there.
     Grip(const Spec& s,const Handling& handling,float water,float skill,float abrupt,float foot,bool rough=false) : car(limitsOf(s,handling,water,rough)),bike(s.bike),
         air(car.air),drive(driveLimit(s,handling,0,water)/Gravity) {
-        const float base=bike ? 42.f : car.stopping(20.f);
+        const float base=car.stopping(20.f);
         const float most=lerp(base,std::max(base,std::ranges::max(car.brakes)),foot);
         const float firm=std::min(20.f,base);
         calm=lerp(lerp(std::min(12.f,firm),firm,abrupt),most,smooth(.7f,1.f,skill));
@@ -725,8 +725,14 @@ struct Grip {
         if (push>0) push*=left;
         if (bend==0) return push;
         const float speed2=speed*speed,aside=speed2*std::abs(bend),used=std::min(1.f,speed2*busy(speed,bend,slope,crest));
-        // The rear tire of a leaning bike takes only so much, however strong the engine. The turn itself costs it nothing.
-        if (bike) return lerp(push,std::min(push,4.5f+230.f/std::max(10.f,speed)),smooth(.28f,.5f,used));
+        if (bike) {
+            if (push<=0.f) return push;
+            // Full cornering asks for at most 90% of tire grip. At a minimum
+            // the tire can deliver the straight-line thrust measured here.
+            const float side=.90f*used,drag=air*speed2;
+            const float grip=std::max(push+drag,drive*(Gravity+car.lift*speed2)*left);
+            return std::min(push,std::max(0.f,grip*std::sqrt(1.f-side*side)-drag));
+        }
         // A bank helps to turn, not to pull. Near the limit the tires scrub off speed as well, and more of it in a steep turn at full speed.
         const float level=std::min(1.f,aside/(car.turning(speed)*left));
         const float dry=(push>0 ? push*std::sqrt(1.f-level*level) : push)-lerp(.1f,.22f,sat(std::abs(slope)/.3f)*smooth(70.f,90.f,speed))*aside*used*used*used*used;
@@ -2206,7 +2212,6 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
     const V2 velocity=unit(chord)*(speed*len(axis.tangent.xy()))+right(unit(chord))*lateral;
     car.velocity={velocity,dot(velocity,grade)};
     car.ax=damp(car.ax,s.bike ? clamp(acceleration,-20.f,12.f) : acceleration,11.f,dt);
-    car.ay=damp(car.ay,s.bike ? clamp(car.yawRate*speed,-19.f,19.f) : car.yawRate*speed,12.f,dt);
     car.parking=false;
     car.braking=car.ax<(car.braking ? -.45f : -1.25f)-.0002f*speed*speed || speed<.15f; // The air alone slows a fast car.
     car.brakeDemand=sat(-car.ax/14.f);
@@ -2216,13 +2221,37 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
     const float bank=std::atan(-cross(facing,grade));
     const float slope=std::atan(dot(facing,grade));
     if (s.bike) {
-        const float roll=clamp(std::atan(car.ay/Gravity),-1.f,1.f);
-        car.rollRate=(damp(car.roll,roll,9.f,dt)-car.roll)/dt;
-        car.pitchRate=(damp(car.pitch,slope+.0016f*car.ax,18.f,dt)-car.pitch)/dt;
+        // Pace belongs to the race model. Pose the visible bike against its own
+        // dry limit, without running extra pad trials for the grid.
+        const float v=std::abs(speed),full=cornerLimit(s,{},v,0.f);
+        car.ay=damp(car.ay,clamp(car.yawRate*speed,-full,full),12.f,dt);
+        const float balance=lerp(.62f*smooth(3.1f,7.5f,v),1.f,smooth(4.4f,9.f,v));
+        const float lean=balance*std::atan(car.ay*std::tan(s.bikeLean)/full);
+        const float roll=clamp(lean,bank-s.bikeLean,bank+s.bikeLean);
+        const float quick=std::sqrt(rules.gain(Handling::SteeringRow)/Handling::ranges[Handling::SteeringRow].normal);
+        const float rate=s.bikeRollRate*quick*lerp(1.f,.82f,smooth(20.f,65.f,v));
+        car.rollRate=clamp(12.f*quick*(roll-car.roll),-rate,rate);
+        // Translate load transfer into spring travel at each end. The links
+        // carry part of the moment, especially on the Gold Wing's wishbones.
+        const float antiDive=s.model==Model::GoldWing ? .60f : s.model==Model::SuperAdventure ? .23f : .06f;
+        const float transfer=clamp(car.ax*s.cg/s.wheelbase,-.86f*Gravity*(1.f-s.frontWeight),.86f*Gravity*s.frontWeight);
+        const float shift=transfer*(car.ax<0.f ? 1.f-antiDive : .70f);
+        const float front=Tau*s.frontRide,rear=Tau*s.rearRide;
+        const float fork=clamp(-shift/(s.frontWeight*front*front),-s.droop(true),s.compression(true));
+        const float shock=clamp(shift/((1.f-s.frontWeight)*rear*rear),-s.droop(false),s.compression(false));
+        // Match the axle midpoint and pitch to both tires as they roll
+        // onto their shoulders. Unequal strokes also move the midpoint.
+        const float shoulder=1.f-std::cos(car.roll-bank);
+        const float nose=s.bikeSection(true)*shoulder-fork,tail=s.bikeSection(false)*shoulder-shock;
+        const float frequency=.5f*(front+rear);
+        car.pitchRate=(damp(car.pitch,slope+std::asin((nose-tail)/s.wheelbase),frequency,dt)-car.pitch)/dt;
+        car.heaveRate=(damp(car.heave,.5f*(nose+tail),frequency,dt)-car.heave)/dt;
+        car.heave+=dt*car.heaveRate;
     } else {
         // The road carries part of the lateral load on a bank. Only the rest
         // rolls the body. The measured response already includes the roll slider.
         const Trial& body=trialOf(s,rules,false);
+        car.ay=damp(car.ay,car.yawRate*speed,12.f,dt);
         const float across=car.ay*std::cos(bank)-Gravity*std::sin(bank);
         const float lean=across*read(body.lean,std::abs(speed),Trial::Every);
         const float pitch=car.ax*(car.ax<0 ? body.dive : body.squat);
@@ -2248,8 +2277,8 @@ void move(const City& city,const Course& course,const Groove& groove,Race::Rival
         wheel.steer=front ? car.steerAngle : 0.f;
         wheel.omega=(wheelSpeed-y*car.yawRate)/(front ? s.frontRadius : s.rearRadius);
         wheel.spin=wrapAngle(wheel.spin+wheel.omega*dt);
-        const float lift=s.bike ? s.bikeSection(front)*(1.f-std::cos(camber)) : y*std::sin(camber);
-        wheel.travel=clamp(lift-x*std::sin(car.pitch-slope),-s.droop(),s.compression());
+        const float lift=s.bike ? s.bikeSection(front)*(1.f-std::cos(camber))-car.heave : y*std::sin(camber);
+        wheel.travel=clamp(lift-x*std::sin(car.pitch-slope),-s.droop(front),s.compression(front));
     }
 }
 

@@ -81,25 +81,10 @@ Cars and bikes use CH1, CH2 and CH4 for jumps even if you assigned them to other
 If you hold a remapped pedal through takeoff, return the stick to center before using it to turn in the air.
 
 On the road and in a boat, center CH3 by hand before driving and after each pause.
+In a car, ease CH3 just below center to trim speed or pull it all the way down for full braking.
+On a bike, ease off the brake as you lean into a bend and add power as you straighten up.
 On fast models, moving CH3 quickly from center to full gas at a stop can make the tires chirp.
 Leave CH2 free of other assignments in the game so it can control bike lean and a boat's bow.
-
-## Drones and helicopters
-
-Center the left stick before takeoff.
-Raise it to climb and lower it to descend.
-The center band holds height.
-Use the left stick sideways for yaw and the right stick for forward, backward and sideways flight.
-Hold the **Handbrake** switch to fire on a drone or helicopter.
-On a drone, toggle **Nitro** on for stunts and push the right stick past two thirds of its travel.
-Left or right rolls the drone, forward or back flips it.
-Center the right stick between tricks and toggle **Nitro** off to fly normally.
-
-For a matching response across devices, start with linear outputs and 100% weight in [EdgeTX Inputs](https://manual.edgetx.org/bw-radios/model-select/inputs-mixes-and-outputs/inputs).
-The game applies one [Actual Rates](https://github.com/betaflight/betaflight/blob/4.5.2/src/main/fc/rc.c#L192-L201) curve to each axis after the device dead zone.
-Pitch and roll use 30% center sensitivity and 12% expo, yaw uses 19% and 26%, and climb uses 50% and 15%.
-These are game settings for self-leveling flight.
-Adding expo on the radio softens the center a second time.
 
 ## Take off and brake
 
@@ -108,16 +93,18 @@ The game reserves CH1 through CH4 for flight without changing your road assignme
 You start inside the hangar, facing its south door.
 Lower the left stick fully to take control, then raise it a little to roll out like a car, steering with the right stick.
 On the ground, the position of CH3 sets the taxi speed.
-Turn right onto the runway and raise the left stick past the middle for takeoff power.
+Turn right onto the runway, line up and raise the left stick past 60% of its travel for takeoff power.
 From then on, the position of CH3 sets thrust.
 Keep the left stick up and pull back on the **right stick** at takeoff speed to lift off.
-Keep pulling to climb and center the stick to level out.
+With the right stick centered, a gentle climb levels out but a steep climb continues.
 Push forward to lower the nose.
+To turn at speed, bank with the right stick, then pull back gently.
+Roll the other way to level the wings and use the left stick sideways for small corrections.
 To land, line up with a runway, lower the left stick and center the right one when you see **Let go to land**.
 In the **Harrow** and **Corona**, pull back on the right stick to lift off vertically and raise the left stick to fly ahead.
 
 Hold the **Handbrake** switch to override thrust and apply the wheel brakes on the ground or the airbrake in flight.
-Held at a standstill, it backs the plane up.
+To back up after landing, stop, release the brake and hold it again.
 Toggle **Nitro** for the afterburner.
 If you remapped **Handbrake**, use its switch on CH5 or higher.
 If you have no brake switch, hold the **Down arrow** on the keyboard.
@@ -128,7 +115,8 @@ Lower the left stick before releasing the brake if you want to stay at idle.
 Choose a boat at [West Quay Dock](../README.md#boats).
 Boats use your road assignments.
 Raise the left stick to go ahead and lower it to brake, then go astern.
-Steer with the right stick.
+Steer with the right stick and use short bursts of power to turn at the dock.
+Jet boats turn more sharply under power than when coasting at the same speed.
 Hold the **Handbrake** switch to let the stern slide and toggle **Nitro** for a push.
 
 ## Optional dedicated mixes

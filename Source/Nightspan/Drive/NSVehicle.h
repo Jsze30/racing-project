@@ -31,8 +31,12 @@ struct Spec {
     float reverseRatio=0,reverseSpeed=0; // Positive reduction, optional speed limit in m/s.
     constexpr bool cvt() const {return model==Model::Civic || model==Model::Vale || model==Model::Alder;}
     constexpr bool gentleReverse(int gear) const {return gear<0 && everyday(model);}
-    constexpr float droop() const {return bike ? .037f : everyday(model) ? .115f : .090f;}
-    constexpr float compression() const {return everyday(model) ? .115f : .085f;}
+    constexpr float droop(bool front=true) const {
+        return bike ? .30f*(front ? bikeTravel.x : bikeTravel.y) : everyday(model) ? .115f : .090f;
+    }
+    constexpr float compression(bool front=true) const {
+        return bike ? .70f*(front ? bikeTravel.x : bikeTravel.y) : everyday(model) ? .115f : .085f;
+    }
     constexpr float bikeSection(bool front) const {
         if (seatHeight>0) return .5f*(front ? tireWidths.x : tireWidths.y);
         if (model==Model::GoldWing) return front ? .065f : .100f;
@@ -81,6 +85,8 @@ struct Spec {
     V3 panelCenter{}, panelHalf{}; // Optional dimensions for a separately modeled front lid.
     float seatHeight=0; // Motorcycle seat above the ground, meters.
     V2 tireWidths{.120f,.180f}; // Front and rear tire sections in meters.
+    V2 bikeTravel{}; // Total front and rear suspension stroke in meters, including 30% sag.
+    float bikeLean=0,bikeRollRate=0; // Clearance angle and roll rate at road speed, radians and rad/s.
 };
 const Spec& spec(Model model);
 float failedRadius(const Spec& s,bool front);
@@ -122,7 +128,7 @@ struct Handling {
     float gain(int i) const {return gain(i,ranges[i].normal);}
     float gain(int i, const Spec& s, int gear=1) const {
         // All cars share the road tune. Keep the gentler parking pedals in D.
-        if (s.bike) return gain(i);
+        if (s.bike && gear<0) return gain(i);
         if (i==AccelerationRow) return gain(i,s.gentleReverse(gear) ? 1.f : 1.4f);
         if (i==BrakingRow) return gain(i,s.gentleReverse(gear) ? 1.f : 1.5f);
         return gain(i);
@@ -208,6 +214,11 @@ struct Damage {
         return most;
     }
     float transmission(V2 lens) const { return 1.f-darkness(crush(lens)); }
+    bool mirrorBroken(const Spec& s,int side) const {
+        for (const Dent& dent:dents)
+            if (dent.radius>0 && dent.depth>.06f && dent.center.y*side>.3f*s.width && std::abs(dent.center.x)<.38f*s.length) return true;
+        return false;
+    }
     // How a wheel stands on a bent axle, for the eye: pushed back, toed out, with its top leaning in.
     Frame lame(V2 hub,int i) const {
         const float bend=revision ? std::max(smooth(.05f,.24f,crush(hub)),smooth(.6f,.95f,wheel[i])) : 0.f, side=hub.y>0 ? 1.f : -1.f;

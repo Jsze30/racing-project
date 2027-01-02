@@ -77,11 +77,22 @@ struct Lens {
     V3 shift{}; // How far the ride shakes the lens out of that place, only for the picture.
 };
 inline constexpr float MirrorFov=86.f, MirrorAspect=4.f;
+inline constexpr float SideMirrorFov=54.f, SideMirrorAngle=20.f;
 inline Lens mirrorLens(const Vehicle& car) {
     const Spec& s=spec(car.model);
     const float vertical=2*std::atan(std::tan(.5f*radians(MirrorFov))/MirrorAspect);
     return {car.body().point({-.48f*s.length,0,.8f*s.height}),car.yaw+Pi,-car.pitch-radians(3.f),
             -car.roll,degrees(vertical)};
+}
+// Each glass looks back along its own flank, with the car at the inboard edge.
+// Compose in the car frame to keep both horizons aligned even on a bank.
+inline Lens sideMirrorLens(const Vehicle& car,int side) {
+    const Spec& s=spec(car.model);
+    const V3 mount{s.eye.x+.12f,side*(.5f*s.width+.135f),s.eye.z-.075f};
+    const Frame lens=car.body().compose(pose(mount,Pi-side*radians(SideMirrorAngle),-radians(4)));
+    const V3 angles=frameAngles(lens);
+    const float vertical=2*std::atan(std::tan(.5f*radians(SideMirrorFov))*9.f/16.f);
+    return {lens.origin,angles.x,angles.y,angles.z,degrees(vertical)};
 }
 struct Rig {
     Lens lens{};
@@ -299,7 +310,7 @@ struct Room {
     static constexpr bool StreetCars=true; // False keeps the streets empty while friends are here.
     static constexpr std::uint8_t Everyone=255;
     static constexpr double Notice=30; // Seconds that the word of a running race stays on the road.
-    static constexpr std::uint32_t Version=26; // Match messages, roads, courses and vehicle physics across the room.
+    static constexpr std::uint32_t Version=27; // Match messages, roads, courses and vehicle physics across the room.
     static constexpr std::string_view Alphabet="346789ACDEFGHJKMNPQRTUVWXY"; // Codes leave out what is easily misread.
     static constexpr std::uint16_t Silent=65535; // The ping of a friend who has stopped answering.
     // One per seat, clear of the yellow, coral and cyan the instruments already use.
@@ -956,7 +967,7 @@ struct Game {
     static constexpr int MostCraft=std::max(skyport::PlaneCount,BoatCount);
     std::array<int,3> craftIndex{}; // The last choice of each mode, in the order of its menu.
     std::array<std::array<int,MostCraft>,3> liveries{};
-    static constexpr int craftCount(Mode mode) {return mode==Mode::Plane ? skyport::PlaneCount : mode==Mode::Boat ? BoatCount : 0;}
+    static constexpr int craftCount(Mode mode) {return mode==Mode::Plane ? skyport::PlayablePlaneCount : mode==Mode::Boat ? BoatCount : 0;}
     static constexpr int homePad(Mode mode) {return mode==Mode::Plane ? HangarPad : mode==Mode::Boat ? DockPad : -1;}
     static constexpr Mode craftAt(int pad) {return pad==HangarPad ? Mode::Plane : pad==DockPad ? Mode::Boat : Mode::Road;}
     static CraftPad craftPad(Mode mode) {return mode==Mode::Boat ? CraftPad{dock::berth(),dock::heading()} : skyport::PlanePad;}

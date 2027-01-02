@@ -907,33 +907,38 @@ V2 gaze(Rig& rig, const Vehicle& v, const City& city, float dt) {
 
 void cockpit(Rig& rig, const Vehicle& v, const City& city, float dt) {
     const Spec& s = spec(v.model);
-    // The dash and mirror are built around s.eye. Lean forward slightly as
-    // the driver sits higher to keep the header out of the road sightline.
-    // Riders have more headroom but need space for the inside grip at lean.
-    const float forward = s.bike ? (s.electric ? -.10f : -.13f) : .03f;
-    const float shift=s.bike ? clamp(v.rider.sway.x,-.20f,.24f) : 0.f;
-    V3 seat = s.eye + V3{forward+.37f*shift, 0, s.bike ? .06f-.18f*shift : .03f};
-    if (everyday(s.model)) {
-        // Keep the measured eye point at rest. A little motion in the belt
-        // follows axle compression under braking and outside travel in a turn.
-        // Reject a single sharp bump and keep the wheel clear of the readout.
+    V3 seat = s.eye;
+    if (s.bike) {
+        // Leave room for the inside grip at lean.
+        const float shift=clamp(v.rider.sway.x,-.20f,.24f);
+        seat += V3{(s.electric ? -.10f : -.13f)+.37f*shift,0,.06f-.18f*shift};
+    } else {
+        // Move in the seat with axle travel. The belt catches a forward lean,
+        // while the seat cushion gives a little farther under real boost.
         const auto& w = v.wheels;
         const float front = w[0].travel + w[1].travel, rear = w[2].travel + w[3].travel;
         const float left = w[0].travel + w[2].travel, rightSide = w[1].travel + w[3].travel;
-        const float surge = clamp(.16f * (front - rear), -.016f, .016f);
-        const float sway = clamp(.10f * (rightSide - left), -.018f, .018f);
-        if (rig.cut || v.onLoop()) {
-            rig.lag.x = rig.lag.y = rig.lagRate.x = rig.lagRate.y = 0;
+        const float load=w[0].load+w[1].load+w[2].load+w[3].load;
+        const bool supported=v.onLoop() || load>.3f*s.mass*Gravity;
+        const float boost=supported ? sat(nitroPush(v,s)/Gravity) : 0.f;
+        const float press=.058f*boost+.030f*std::max(0.f,boost-rig.rush);
+        const float surge=(v.onLoop() ? 0.f : clamp(.16f*(front-rear),-.016f,.016f))-press;
+        const float sway=v.onLoop() ? 0.f : clamp(.10f*(rightSide-left),-.018f,.018f);
+        if (rig.cut) {
+            rig.lag.x = surge;
+            rig.lag.y = sway;
+            rig.lagRate.x = rig.lagRate.y = 0;
         } else {
-            spring(rig.lag.x, rig.lagRate.x, surge, 21, dt);
+            spring(rig.lag.x, rig.lagRate.x, surge, boost>rig.rush ? 32.f : 18.f, dt);
             spring(rig.lag.y, rig.lagRate.y, sway, 21, dt);
         }
-        seat = s.eye + V3{rig.lag.x, rig.lag.y, 0};
+        seat += V3{-.047f+rig.lag.x,rig.lag.y,.13f*std::min(0.f,rig.lag.x)};
     }
     const Frame body = v.body();
     // Higher cabs still look at the road about thirteen metres ahead.
     const float down = s.bike ? radians(11) : std::max(radians(5), std::atan2(seat.z, 13.25f));
-    const float fov = 62.f + 8.f * smooth(22.f, 90.f, v.groundSpeed()) + 4.f * rig.rush;
+    const float pace = smooth(22.f, 90.f, v.groundSpeed());
+    const float fov = s.bike ? 62.f+8.f*pace+4.f*rig.rush : 67.f+5.f*pace+3.f*rig.rush;
     const V2 look = gaze(rig, v, city, dt);
     if (v.onLoop()) {
         rig.lens = loopLens(body, seat, rig.orbit, rig.tilt - down, fov);

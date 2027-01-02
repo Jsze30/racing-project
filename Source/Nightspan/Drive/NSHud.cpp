@@ -1631,12 +1631,12 @@ void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
     menuTitle(c,title,offer!=Mode::Road ? GaragePads[Game::homePad(offer)].name : "Garage");
     const V2 at=title+V2{0,42};
     const Model model=Model(game.selection);
-    const bool hangar=offer==Mode::Plane;
+    const bool twoRows=skyport::RotorcraftEnabled && offer==Mode::Plane;
     const std::pair<Action,std::string_view> tabs[]{
         {Action::Cars,"Cars"},{Action::Bikes,"Bikes"},{Action::Craft,offer==Mode::Boat ? "Boats" : skyport::familyName(skyport::Family::Plane)},
         {Action::Drones,skyport::familyName(skyport::Family::Drone)},{Action::Helicopters,skyport::familyName(skyport::Family::Helicopter)}
     };
-    const int count=hangar ? 5 : offer==Mode::Boat ? 3 : 2;
+    const int count=twoRows ? 5 : offer!=Mode::Road ? 3 : 2;
     const int current=game.planeMenu() ? 2+int(skyport::family(game.planeChoice())) :
                       game.craftMenu()==Mode::Boat ? 2 : spec(model).bike ? 1 : 0;
     // With the vehicle given, the other tabs and classes only show where it stands.
@@ -1648,8 +1648,8 @@ void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
     for (int i=0;i<count;++i) {
         const auto [command,label]=tabs[i];
         // The three aircraft share a second row. Leave the full name of the helicopter tab room.
-        const bool flying=hangar && i>=2;
-        const float tabWidth=flying ? width*(i==4 ? .42f : .29f) : width/(hangar ? 2 : count);
+        const bool flying=twoRows && i>=2;
+        const float tabWidth=flying ? width*(i==4 ? .42f : .29f) : width/(twoRows ? 2 : count);
         const V2 pos=at+(flying ? V2{width*.29f*(i-2),37} : V2{tabWidth*i,0});
         const bool active=i==current;
         const auto button=c.buttons.size(),item=c.items.size();
@@ -1674,8 +1674,8 @@ void garageHeader(Canvas& c,const Game& game,V2 title,float width) {
         c.rect(pos+V2{0,33},{tabWidth,2},active ? Cyan : Paper,active ? 1.f : hover ? .55f : .16f);
         if (given && !active) fade(button,item);
     }
-    const V2 row=at+V2{0,hangar ? 82.f : 45.f};
-    const float side=hangar ? 43.f : 50.f;
+    const V2 row=at+V2{0,twoRows ? 82.f : 45.f};
+    const float side=twoRows ? 43.f : 50.f;
     const auto classes=game.garageClasses();
     const int grade=game.garageClass(game.garagePick());
     c.note+=" / ";
@@ -1724,13 +1724,13 @@ void garage(Canvas& c, const Game& game) {
         if (i==selected) position=count;
         shown[count++]=i;
     }
-    const bool hangar=game.offers()==Mode::Plane;
-    const int capacity=hangar ? 7 : 8;
+    const bool twoRows=skyport::RotorcraftEnabled && game.offers()==Mode::Plane;
+    const int capacity=twoRows ? 7 : 8;
     const float listHeight=37.f*capacity;
     const int rows=std::min(count,capacity);
     const int first=std::clamp(position-(rows-1)/2,0,count-rows);
     const float step=listHeight/(crafts ? capacity : rows);
-    const V2 list=p+V2{0,hangar ? 188.f : 151.f};
+    const V2 list=p+V2{0,twoRows ? 188.f : 151.f};
     c.text(list+V2{0,-23},(game.gamepad ? "D-pad up/down" : pairOf(game,Action::Prev,Action::Next))+"   Browse",15,Silver);
     c.text(list+V2{width,-25},std::to_string(position+1)+" / "+std::to_string(count),17,Silver,Align::Right,1,Typeface::Display);
     for (int row=0;row<count;++row) {

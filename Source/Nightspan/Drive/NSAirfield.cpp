@@ -397,7 +397,7 @@ Plan layout() {
     plan.box({Hangars[0].center.x-Hangars[0].half.x-20,doors},{apronEnd,laneNorth},apron,2,Slab,paveLift);
     // Keep service yards and trees out of the heavy helicopter's chase view beside the hangar.
     plan.box({Hangars[2].center.x+Hangars[2].half.x,doors-20},{apronEnd,doors},apron,2,Slab,paveLift);
-    rotorPads(plan);
+    if (skyport::RotorcraftEnabled) rotorPads(plan);
     const Site shed=AirshipHangar;
     plan.box({shed.center.x-shed.half.x-10,shed.center.y+shed.half.y},{shed.center.x+shed.half.x+10,laneNorth},
              apron,2,Slab,paveLift);

@@ -161,10 +161,9 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const float easy = raw.handbrake || player.driftTime > 0 || countering ? 1.f : .8f * full;
         const float quick = steer == 0 ? lerp(.032f, .16f, fast) : lerp(.041f, .14f, fast);
         // Keep fine corrections below the limit and reach it sooner at highway speed.
-        const float highway = car.bike ? 0.f : smooth(22.f, 62.f, speed);
+        const float highway = smooth(22.f, 62.f, speed);
         const float build = lerp(lerp(.16f, .30f, smooth(30.f, 70.f, speed)), .18f, highway);
-        const float creep = car.bike ? lerp(1.8f, lerp(19.f, 8.f, smooth(45.f, 90.f, speed)), smooth(31.f, 45.f, speed))
-                                     : lerp(1.8f, .50f, highway);
+        const float creep = lerp(1.8f, .50f, highway);
         float remaining = FixedDt * game.tuning().gain(Handling::SteeringRow);
         if (steer != 0) {
             // Both thresholds move as the car slows. Spend the rest of this tick
@@ -192,8 +191,9 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         const bool parking=car.gentleReverse(player.gear);
         const float power=game.tuning().gain(Handling::AccelerationRow,car,player.gear);
         const float stop=game.tuning().gain(Handling::BrakingRow,car,player.gear);
-        // A short press trims speed. Holding the key gives the full pedal.
-        const float squeeze=car.bike ? .03f : parking ? .24f : .21f;
+        // At the default gain the road pedal reaches full in 110 ms.
+        // Give the rider time to load the fork and keep reverse easy to trim.
+        const float squeeze=car.bike ? .11f : parking ? .24f : .165f;
         const float pickup=parking ? .28f : .06f;
         input.throttle = approach(input.throttle, gas, FixedDt * power / (gas > input.throttle ? pickup : .04f));
         input.brake = approach(input.brake, brake, FixedDt * stop / (brake > input.brake ? squeeze : .05f));
@@ -347,6 +347,7 @@ void setUp(Game& game, Race::Mode mode, int course, bool chosen) {
     const Vehicle& player = game.player;
     if (game.mode()!=Mode::Road) {
         const auto courses=game.craftCourses();
+        if (course>=int(courses.size())) return;
         if (course<0) {
             const auto match=std::ranges::find_if(courses,[&](const Course& c){return (c.pursuit>0)==(mode==Race::Mode::Chase);});
             if (match==courses.end()) return;
@@ -523,9 +524,14 @@ Sight Game::sight() const {
     const float y=std::tan(.5f*radians(lens.fov));
     Sight shown{{pose(lens.p,lens.yaw,lens.pitch,lens.roll),y*aspect,y,1.e6f}};
     if (cockpitView() && !spec(player.model).bike) {
-        const Lens rear=mirrorLens(visible());
-        const float x=std::tan(.5f*radians(MirrorFov));
-        shown.mirror={pose(rear.p,rear.yaw,rear.pitch,rear.roll),x,x/MirrorAspect,quality==Quality::High ? 220.f : 130.f};
+        // Keep traffic in all three mirrors using one conservative rear view
+        // for local visibility and for the room host. Start ahead of the doors.
+        const Vehicle car=visible();
+        const Spec& s=spec(car.model);
+        const Frame rear=car.body().compose(pose({s.eye.x+.5f*s.width+.4f,0,s.eye.z-.075f},Pi,-radians(4)));
+        const float wide=std::tan(radians(SideMirrorAngle+.5f*SideMirrorFov+2.f));
+        const float tall=std::tan(.5f*radians(SideMirrorFov))*9.f/16.f;
+        shown.mirror={rear,wide,tall*1.4f,quality==Quality::High ? 226.f : 136.f};
     }
     return shown;
 }
@@ -1830,8 +1836,9 @@ bool Game::garageIncludes(int row) const {
 
 void Game::filterGarage(Action command,int index) {
     if (screen!=Screen::Garage || (choosing() && page().given())) return;
+    if (!skyport::RotorcraftEnabled && (command==Action::Drones || command==Action::Helicopters)) return;
     if (command==Action::NextType) {
-        if (planeMenu() && !skyport::helicopter(planeChoice()))
+        if (skyport::RotorcraftEnabled && planeMenu() && !skyport::helicopter(planeChoice()))
             command=skyport::drone(planeChoice()) ? Action::Helicopters : Action::Drones;
         else if (craftMenu()!=Mode::Road) command=Action::Cars;
         else if (spec(Model(selection)).bike) command=offers()!=Mode::Road ? Action::Craft : Action::Cars;
@@ -2184,12 +2191,18 @@ bool Game::raceAction(Action command) {
             if (selection>=start) selection=start+(selection-start+d+buttons)%buttons;
             else switch (settings[selection]) {
             case Race::Setup::Role: race.mode=race.mode==Race::Mode::Chase ? Race::Mode::Escape : Race::Mode::Chase; break;
-            case Race::Setup::Course:
-                race.course=courseBeside(d);
+            case Race::Setup::Course: {
+                const int next=courseBeside(d);
+                if (race.craft) {
+                    const auto courses=craftCourses();
+                    if (race.course<0 || race.course>=int(courses.size()) || race.craft!=&courses[race.course]) break;
+                    if (next<0 || next>=int(courses.size())) break;
+                    race.craft=&courses[next];
+                } else race.closed=city->courses[next].closed();
+                race.course=next;
                 race.ghost.earlier=false;
-                if (race.craft) race.craft=&craftCourses()[race.course];
-                else race.closed=city->courses[race.course].closed();
                 break;
+            }
             case Race::Setup::Vehicle: break;
             case Race::Setup::Skill:
                 if (race.craft || !race.tag() || !wanting()) race.skill=std::clamp(race.skill+d,race.lowest(),int(Race::levels.size())-1);
@@ -2821,7 +2834,9 @@ void Game::action(Action command) {
         if (mode()!=Mode::Road && offers()==Mode::Road) return action(Action::Back);
         if (tab!=Mode::Road) {
             if (craftMenu()==Mode::Road) return show(*this,Screen::Garage,selection);
-            liveries[int(tab)][craftIndex[int(tab)]]=previewFinish;
+            const int index=craftIndex[int(tab)];
+            if (index<0 || index>=craftCount(tab)) return select(0);
+            liveries[int(tab)][index]=previewFinish;
             startCraft();
             show(*this,Screen::Drive);
             return;
@@ -3293,6 +3308,9 @@ Lens Game::camera() const {
         lens.roll = lerp(lastLens.roll, lens.roll, f);
     }
     lens.fov = lerp(lastLens.fov, lens.fov, f);
+    // Keep the wing mirrors in frame on a narrow window as well.
+    if (cockpitView() && !spec(player.model).bike)
+        lens.fov=std::max(lens.fov,degrees(2.f*std::atan(std::tan(radians(44.f))/std::max(1.25f,aspect))));
     lens.p += lerp(lastLens.shift, lens.shift, f);
     return lens;
 }

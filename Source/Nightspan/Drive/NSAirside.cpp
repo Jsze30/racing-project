@@ -1150,7 +1150,7 @@ void airsideGeometry(Tile& out,const City& city,const Cell& cell,int detail) {
     apron(out,cell,detail);
     freightYard(out,cell,detail);
     for (const Board& board:Boards) if (owns(cell,board.road.xy())) roadBoard(out,city,board,detail);
-    padLights(out,cell,detail);
+    if (skyport::RotorcraftEnabled) padLights(out,cell,detail);
     runwayLights(out,cell,detail);
 }
 

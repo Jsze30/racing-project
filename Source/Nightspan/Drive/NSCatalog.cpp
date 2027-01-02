@@ -123,7 +123,8 @@ const Spec& spec(Model model) {
             .ratios = {2.62f, 2.03f, 1.67f, 1.44f, 1.29f, 1.17f},
             .eye = {0.115f, 0.f, 1.285f},
             .rise = 0.052f, .lift = 1.05f, .nose = 1.01f, .bumpers = {},
-            .caliper = 0xbc8646, .head = {0.909f, 0.114f, 0.798f}, .stop = {-1.069f, 0.051f, 0.902f}, .registration = "NL 9"
+            .caliper = 0xbc8646, .head = {0.909f, 0.114f, 0.798f}, .stop = {-1.069f, 0.051f, 0.902f}, .registration = "NL 9",
+            .bikeTravel = {.120f, .125f}, .bikeLean = radians(55), .bikeRollRate = radians(115)
         }, 190, 10400),
         drivetrain({
             .model = Model::Wraith, .name = "Wraith",
@@ -139,7 +140,8 @@ const Spec& spec(Model model) {
             .ratios = {1.f},
             .eye = {0.045f, 0.f, 1.305f},
             .rise = 0.05f, .lift = 1.4f, .nose = 1.125f, .bumpers = {},
-            .caliper = 0x686c73, .head = {0.96f, 0.026f, 0.783f}, .stop = {-1.095f, 0.f, 0.773f}, .registration = "HX 7"
+            .caliper = 0x686c73, .head = {0.96f, 0.026f, 0.783f}, .stop = {-1.095f, 0.f, 0.773f}, .registration = "HX 7",
+            .bikeTravel = {.120f, .135f}, .bikeLean = radians(47), .bikeRollRate = radians(82)
         }, 440, 5600),
         drivetrain({
             .model = Model::P1, .name = "McLaren P1",
@@ -356,7 +358,8 @@ const Spec& spec(Model model) {
             .eye = {0.065f, 0.f, 1.293f},
             .rise = 0.038f, .lift = 1.54f, .nose = 1.125f, .bumpers = {},
             .caliper = 0xF08921, .head = {0.91f, 0.052f, 0.863f}, .stop = {-1.067f, 0.062f, 0.786f},
-            .plate = {-1.101f, 0.f, 0.674f}, .registration = "W 68"
+            .plate = {-1.101f, 0.f, 0.674f}, .registration = "W 68",
+            .bikeTravel = {.120f, .130f}, .bikeLean = radians(52), .bikeRollRate = radians(107)
         }, 480, 6990),
         drivetrain({
             .model = Model::Aster, .name = "Aster VX",
@@ -373,7 +376,8 @@ const Spec& spec(Model model) {
             .eye = {0.057f, 0.f, 1.31f},
             .rise = 0.043f, .lift = 1.65f, .nose = 1.13f, .bumpers = {},
             .caliper = 0x21CAB2, .head = {0.975f, 0.091f, 0.793f}, .stop = {-1.067f, 0.06f, 0.842f},
-            .plate = {-1.086f, 0.f, 0.651f}, .registration = "H 41"
+            .plate = {-1.086f, 0.f, 0.651f}, .registration = "H 41",
+            .bikeTravel = {.120f, .130f}, .bikeLean = radians(51), .bikeRollRate = radians(102)
         }, 500, 7200),
         drivetrain({
             .model = Model::Brontide, .name = "Brontide R12",
@@ -390,7 +394,8 @@ const Spec& spec(Model model) {
             .eye = {0.073f, 0.f, 1.314f},
             .rise = 0.049f, .lift = 1.25f, .nose = 1.076f, .bumpers = {},
             .caliper = 0xDF9F25, .head = {0.847f, 0.083f, 0.869f}, .stop = {-1.056f, 0.063f, 0.811f},
-            .plate = {-1.068f, 0.f, 0.707f}, .tailpipe = {-0.873f, 0.182f, 0.424f}, .outlet = 0.043f, .registration = "H 12"
+            .plate = {-1.068f, 0.f, 0.707f}, .tailpipe = {-0.873f, 0.182f, 0.424f}, .outlet = 0.043f, .registration = "H 12",
+            .bikeTravel = {.125f, .140f}, .bikeLean = radians(51), .bikeRollRate = radians(109)
         }, 280, 8270),
         // Both DCTs have cruising overdrives. Match effective drag to the road
         // speed target in sixth at unity drive gain. Mass includes a 78 kg driver.
@@ -427,11 +432,13 @@ const Spec& spec(Model model) {
             .drag = 1.f, .downforce = 0.f,
             .driveFront = 0.f, .finalDrive = 1.795f * 2.615f, .redline = 6000, .idle = 750, .maxSpeed = 180.f / 3.6f,
             .ratios = {2.166f, 1.695f, 1.304f, 1.038f, 0.820f, 0.666f, 0.522f},
-            .torque = {190, 274, 310, 323, 282},
+            // Flat six: 170 Nm at 4500 rpm and 93 kW at 5500 rpm.
+            .torque = {130, 163, 167, 170, 157},
             .eye = {-0.078f, 0.f, 1.398f},
             .rise = 0.073f, .lift = 0.75f, .nose = 1.170f, .bumpers = {0.1375f, -0.1375f, 0.065f, 0.215f},
             .caliper = 0x898B8E, .head = {0.949f, 0.178f, 0.878f}, .stop = {-1.404f, 0.215f, 0.977f},
-            .plate = {-1.384f, 0.f, 0.637f}, .tailpipe = {-1.192f, 0.322f, 0.340f}, .outlet = 0.049f, .registration = "W 18"
+            .plate = {-1.384f, 0.f, 0.637f}, .tailpipe = {-1.192f, 0.322f, 0.340f}, .outlet = 0.049f, .registration = "W 18",
+            .bikeTravel = {.109f, .104f}, .bikeLean = radians(39), .bikeRollRate = radians(68)
         },
         Spec{
             .model = Model::Chiron, .name = "Bugatti Chiron Super Sport",
@@ -735,7 +742,8 @@ const Spec& spec(Model model) {
             .rise = .061f, .lift = 1.22f, .nose = 1.025f, .bumpers = {.010f, -.015f, 0.f, 0.f},
             .caliper = 0x999794, .head = {.845f, .130f, .815f}, .stop = {-.817f, .048f, .949f},
             .plate = {-.823f, 0.f, .813f}, .tailpipe = {-.548f, .235f, .409f}, .outlet = .052f, .registration = "K 30",
-            .seatHeight = .830f, .tireWidths = {.120f, .190f}
+            .seatHeight = .830f, .tireWidths = {.120f, .190f},
+            .bikeTravel = {.120f, .135f}, .bikeLean = radians(56), .bikeRollRate = radians(105)
         },
         Spec{
             .model = Model::Panigale, .name = "Ducati Panigale V4 R",
@@ -754,7 +762,8 @@ const Spec& spec(Model model) {
             .rise = 0.052f, .lift = 1.42f, .nose = 1.036f, .bumpers = {},
             .caliper = 0x908F8A, .head = {0.841f, 0.099f, 0.889f}, .stop = {-0.800f, 0.066f, 0.985f},
             .plate = {-1.043f, 0.f, 0.741f}, .tailpipe = {-0.390f, 0.147f, 0.243f}, .outlet = 0.032f,
-            .registration = "D 99", .seatHeight = 0.850f, .tireWidths = {0.120f, 0.200f}
+            .registration = "D 99", .seatHeight = 0.850f, .tireWidths = {0.120f, 0.200f},
+            .bikeTravel = {.125f, .130f}, .bikeLean = radians(56), .bikeRollRate = radians(112)
         },
         Spec{
             .model = Model::M1000RR, .name = "BMW M 1000 RR",
@@ -773,7 +782,8 @@ const Spec& spec(Model model) {
             .rise = 0.054f, .lift = 1.08f, .nose = 1.029f, .bumpers = {0.0135f, -0.0135f, 0.060f, 0.100f},
             .caliper = 0x2254A3, .head = {0.778f, 0.119f, 0.780f}, .stop = {-0.902f, 0.136f, 0.945f},
             .plate = {-0.976f, 0.f, 0.748f}, .tailpipe = {-0.803f, 0.238f, 0.594f}, .outlet = 0.032f, .registration = "M 10",
-            .seatHeight = 0.865f, .tireWidths = {0.120f, 0.200f}
+            .seatHeight = 0.865f, .tireWidths = {0.120f, 0.200f},
+            .bikeTravel = {.120f, .118f}, .bikeLean = radians(55), .bikeRollRate = radians(114)
         },
         Spec{
             .model = Model::R1M, .name = "Yamaha YZF-R1M",
@@ -792,7 +802,8 @@ const Spec& spec(Model model) {
             .rise = 0.081f, .lift = 1.23f, .nose = 1.0024f, .bumpers = {0.0251f, -0.0251f, 0.060f, 0.100f},
             .caliper = 0x434347, .head = {0.778f, 0.133f, 0.732f}, .stop = {-0.898f, 0.021f, 0.979f},
             .plate = {-1.039f, 0.f, 0.704f}, .tailpipe = {-0.697f, 0.222f, 0.537f}, .outlet = 0.037f, .registration = "Y 01",
-            .seatHeight = 0.860f, .tireWidths = {0.120f, 0.200f}
+            .seatHeight = 0.860f, .tireWidths = {0.120f, 0.200f},
+            .bikeTravel = {.120f, .120f}, .bikeLean = radians(54), .bikeRollRate = radians(110)
         },
         Spec{
             .model = Model::Fireblade, .name = "Honda CBR1000RR-R Fireblade SP",
@@ -811,7 +822,8 @@ const Spec& spec(Model model) {
             .rise = 0.064f, .lift = 1.18f, .nose = 1.028f, .bumpers = {0.025f, -0.025f, 0.060f, 0.100f},
             .caliper = 0x88847D, .head = {0.798f, 0.106f, 0.765f}, .stop = {-0.814f, 0.f, 0.961f},
             .plate = {-1.063f, 0.f, 0.721f}, .tailpipe = {-0.865f, 0.231f, 0.706f}, .outlet = 0.034f,
-            .registration = "H 93", .seatHeight = 0.830f, .tireWidths = {0.120f, 0.200f}
+            .registration = "H 93", .seatHeight = 0.830f, .tireWidths = {0.120f, 0.200f},
+            .bikeTravel = {.125f, .143f}, .bikeLean = radians(55), .bikeRollRate = radians(111)
         },
         Spec{
             .model = Model::RSV4, .name = "Aprilia RSV4 Factory",
@@ -830,7 +842,8 @@ const Spec& spec(Model model) {
             .rise = .055f, .lift = 1.21f, .nose = 1.0178f, .bumpers = {.0097f, -.0097f, .053f, .093f},
             .caliper = 0x999797, .head = {.861f, .123f, .913f}, .stop = {-.827f, .08f, .981f},
             .plate = {-.978f, 0.f, .747f}, .tailpipe = {-.874f, .224f, .707f}, .outlet = .032f,
-            .registration = "A 54", .seatHeight = .845f, .tireWidths = {.120f, .200f}
+            .registration = "A 54", .seatHeight = .845f, .tireWidths = {.120f, .200f},
+            .bikeTravel = {.125f, .115f}, .bikeLean = radians(54), .bikeRollRate = radians(105)
         },
         Spec{
             .model = Model::GSXR, .name = "Suzuki GSX-R1000R",
@@ -849,7 +862,8 @@ const Spec& spec(Model model) {
             .rise = .053f, .lift = 1.31f, .nose = 1.010f, .bumpers = {.0275f, -.0275f, .060f, .095f},
             .caliper = 0x34363A, .head = {.805f, 0.f, .773f}, .stop = {-.863f, 0.f, .963f},
             .plate = {-1.045f, 0.f, .718f}, .tailpipe = {-.886f, .211f, .616f}, .outlet = .035f,
-            .registration = "S 01", .seatHeight = .825f, .tireWidths = {.120f, .190f}
+            .registration = "S 01", .seatHeight = .825f, .tireWidths = {.120f, .190f},
+            .bikeTravel = {.120f, .135f}, .bikeLean = radians(54), .bikeRollRate = radians(109)
         },
         Spec{
             .model = Model::Hayabusa, .name = "Suzuki Hayabusa",
@@ -868,7 +882,8 @@ const Spec& spec(Model model) {
             .rise = 0.083f, .lift = 1.06f, .nose = 1.040f, .bumpers = {0.050f, -0.050f, 0.060f, 0.095f},
             .caliper = 0x838481, .head = {0.901f, 0.f, 0.787f}, .stop = {-1.034f, 0.084f, 0.780f},
             .plate = {-1.124f, 0.f, 0.609f}, .tailpipe = {-0.931f, 0.237f, 0.527f}, .outlet = 0.034f,
-            .registration = "S 13", .seatHeight = 0.800f, .tireWidths = {0.120f, 0.190f}
+            .registration = "S 13", .seatHeight = 0.800f, .tireWidths = {0.120f, 0.190f},
+            .bikeTravel = {.120f, .140f}, .bikeLean = radians(48), .bikeRollRate = radians(84)
         },
         Spec{
             .model = Model::ZX14, .name = "Kawasaki Ninja ZX-14R",
@@ -887,7 +902,8 @@ const Spec& spec(Model model) {
             .rise = 0.061f, .lift = 1.13f, .nose = 1.040f, .bumpers = {0.045f, -0.045f, 0.080f, 0.120f},
             .caliper = 0x969692, .head = {0.918f, 0.119f, 0.852f}, .stop = {-1.068f, 0.061f, 0.890f},
             .plate = {-1.114f, 0.f, 0.616f}, .tailpipe = {-1.066f, 0.251f, 0.555f}, .outlet = 0.030f,
-            .registration = "K 14", .seatHeight = 0.800f, .tireWidths = {0.120f, 0.190f}
+            .registration = "K 14", .seatHeight = 0.800f, .tireWidths = {0.120f, 0.190f},
+            .bikeTravel = {.117f, .124f}, .bikeLean = radians(47), .bikeRollRate = radians(81)
         },
         Spec{
             .model = Model::SuperDuke, .name = "KTM 1390 Super Duke R",
@@ -906,7 +922,8 @@ const Spec& spec(Model model) {
             .rise = 0.068f, .lift = 1.25f, .nose = 1.0454f, .bumpers = {0.0131f, -0.0129f, 0.060f, 0.185f},
             .caliper = 0xAFAFAD, .head = {0.687f, 0.074f, 0.857f}, .stop = {-0.940f, 0.047f, 0.890f},
             .plate = {-0.979f, 0.f, 0.747f}, .tailpipe = {-0.679f, 0.210f, 0.461f}, .outlet = 0.032f, .registration = "K 39",
-            .seatHeight = 0.834f, .tireWidths = {0.120f, 0.200f}
+            .seatHeight = 0.834f, .tireWidths = {0.120f, 0.200f},
+            .bikeTravel = {.125f, .140f}, .bikeLean = radians(51), .bikeRollRate = radians(110)
         },
         Spec{
             .model = Model::Streetfighter, .name = "Ducati Streetfighter V4 S",
@@ -925,7 +942,8 @@ const Spec& spec(Model model) {
             .rise = 0.061f, .lift = 1.12f, .nose = 1.044f, .bumpers = {0.018f, -0.018f, 0.060f, 0.100f},
             .caliper = 0xB6B5AE, .head = {0.744f, 0.066f, 0.744f}, .stop = {-0.776f, 0.070f, 0.963f},
             .plate = {-0.969f, 0.f, 0.800f}, .tailpipe = {-0.342f, 0.172f, 0.197f}, .outlet = 0.031f,
-            .registration = "D 11", .seatHeight = 0.845f, .tireWidths = {0.120f, 0.200f}
+            .registration = "D 11", .seatHeight = 0.845f, .tireWidths = {0.120f, 0.200f},
+            .bikeTravel = {.120f, .130f}, .bikeLean = radians(52), .bikeRollRate = radians(109)
         },
         Spec{
             .model = Model::SpeedTriple, .name = "Triumph Speed Triple 1200 RS",
@@ -944,7 +962,8 @@ const Spec& spec(Model model) {
             .rise = 0.078f, .lift = 1.22f, .nose = 1.022f, .bumpers = {0.023f, -0.023f, 0.060f, 0.095f},
             .caliper = 0x908E86, .head = {0.727f, 0.099f, 0.819f}, .stop = {-0.803f, 0.053f, 0.934f},
             .plate = {-1.048f, 0.f, 0.666f}, .tailpipe = {-0.751f, 0.233f, 0.546f}, .outlet = 0.025f,
-            .registration = "T 12", .seatHeight = 0.830f, .tireWidths = {0.120f, 0.190f}
+            .registration = "T 12", .seatHeight = 0.830f, .tireWidths = {0.120f, 0.190f},
+            .bikeTravel = {.120f, .120f}, .bikeLean = radians(50), .bikeRollRate = radians(107)
         },
         Spec{
             .model = Model::Brutale, .name = "MV Agusta Brutale 1000 RR",
@@ -963,7 +982,8 @@ const Spec& spec(Model model) {
             .rise = 0.054f, .lift = 1.17f, .nose = 1.0074f, .bumpers = {0.0326f, 0.0066f, 0.060f, 0.184f},
             .caliper = 0xAAABA8, .head = {0.722f, 0.f, 0.929f}, .stop = {-0.786f, 0.057f, 0.906f},
             .plate = {-1.027f, 0.f, 0.656f}, .tailpipe = {-0.694f, 0.177f, 0.742f}, .outlet = 0.028f, .registration = "M 04",
-            .seatHeight = 0.845f, .tireWidths = {0.120f, 0.200f}
+            .seatHeight = 0.845f, .tireWidths = {0.120f, 0.200f},
+            .bikeTravel = {.120f, .120f}, .bikeLean = radians(51), .bikeRollRate = radians(105)
         },
         Spec{
             .model = Model::Ego, .name = "Energica Ego+",
@@ -982,7 +1002,8 @@ const Spec& spec(Model model) {
             .rise = 0.064f, .lift = 1.92f, .nose = 1.0324f, .bumpers = {0.0376f, -0.0376f, 0.060f, 0.090f},
             .caliper = 0x8B8173, .head = {0.896f, 0.119f, 0.840f}, .stop = {-0.916f, 0.058f, 0.913f},
             .plate = {-1.098f, 0.f, 0.682f}, .tailpipe = {}, .outlet = 0.f, .registration = "E 21",
-            .seatHeight = 0.810f, .tireWidths = {0.120f, 0.180f}
+            .seatHeight = 0.810f, .tireWidths = {0.120f, 0.180f},
+            .bikeTravel = {.120f, .130f}, .bikeLean = radians(49), .bikeRollRate = radians(87)
         },
         Spec{
             .model = Model::Lightning, .name = "Lightning LS-218",
@@ -1000,7 +1021,8 @@ const Spec& spec(Model model) {
             .rise = 0.066f, .lift = 1.36f, .nose = 1.0099f, .bumpers = {0.01025f, -0.01025f, 0.060f, 0.095f},
             .caliper = 0xB5A589, .head = {0.814f, 0.114f, 0.739f}, .stop = {-0.843f, 0.047f, 0.950f},
             .plate = {-0.922f, 0.f, 0.763f}, .tailpipe = {}, .outlet = 0.f, .registration = "E 18",
-            .seatHeight = 0.813f, .tireWidths = {0.120f, 0.190f}
+            .seatHeight = 0.813f, .tireWidths = {0.120f, 0.190f},
+            .bikeTravel = {.120f, .130f}, .bikeLean = radians(52), .bikeRollRate = radians(99)
         },
         Spec{
             .model = Model::H2SX, .name = "Kawasaki Ninja H2 SX SE",
@@ -1019,7 +1041,8 @@ const Spec& spec(Model model) {
             .rise = .085f, .lift = 1.06f, .nose = 1.040f, .bumpers = {.0475f, -.0475f, .060f, .115f},
             .caliper = 0xA5A29B, .head = {.912f, 0.f, .795f}, .stop = {-.943f, 0.f, .969f},
             .plate = {-1.117f, 0.f, .684f}, .tailpipe = {-.988f, .243f, .496f}, .outlet = .036f,
-            .registration = "K 22", .seatHeight = .835f, .tireWidths = {.120f, .190f}
+            .registration = "K 22", .seatHeight = .835f, .tireWidths = {.120f, .190f},
+            .bikeTravel = {.120f, .139f}, .bikeLean = radians(49), .bikeRollRate = radians(86)
         },
         Spec{
             .model = Model::Diavel, .name = "Ducati Diavel V4",
@@ -1038,7 +1061,8 @@ const Spec& spec(Model model) {
             .rise = 0.071f, .lift = 1.06f, .nose = 1.0964f, .bumpers = {0.0561f, -0.0561f, 0.060f, 0.120f},
             .caliper = 0xAC8957, .head = {0.678f, 0.064f, 0.802f}, .stop = {-0.791f, 0.086f, 0.838f},
             .plate = {-1.194f, 0.f, 0.470f}, .tailpipe = {-0.540f, 0.172f, 0.400f}, .outlet = 0.023f,
-            .registration = "D 44", .seatHeight = 0.790f, .tireWidths = {0.120f, 0.240f}
+            .registration = "D 44", .seatHeight = 0.790f, .tireWidths = {0.120f, 0.240f},
+            .bikeTravel = {.120f, .145f}, .bikeLean = radians(42), .bikeRollRate = radians(87)
         },
         Spec{
             .model = Model::Rocket, .name = "Triumph Rocket 3 Storm R",
@@ -1057,7 +1081,8 @@ const Spec& spec(Model model) {
             .rise = 0.079f, .lift = 0.93f, .nose = 1.1744f, .bumpers = {0.0081f, -0.0081f, 0.075f, 0.120f},
             .caliper = 0xAAACA9, .head = {0.766f, 0.085f, 0.873f}, .stop = {-0.855f, 0.072f, 0.814f},
             .plate = {-1.1906f, 0.f, 0.503f}, .tailpipe = {-0.531f, 0.192f, 0.267f}, .outlet = 0.026f, .registration = "T 25",
-            .seatHeight = 0.773f, .tireWidths = {0.150f, 0.240f}
+            .seatHeight = 0.773f, .tireWidths = {0.150f, 0.240f},
+            .bikeTravel = {.120f, .107f}, .bikeLean = radians(38), .bikeRollRate = radians(72)
         },
         Spec{
             .model = Model::S1000XR, .name = "BMW S 1000 XR",
@@ -1076,7 +1101,8 @@ const Spec& spec(Model model) {
             .rise = 0.069f, .lift = 0.94f, .nose = 1.076f, .bumpers = {0.002f, -0.002f, 0.060f, 0.095f},
             .caliper = 0x383C41, .head = {0.746f, 0.119f, 0.904f}, .stop = {-0.994f, 0.146f, 0.842f},
             .plate = {-1.041f, 0.f, 0.747f}, .tailpipe = {-0.843f, 0.242f, 0.495f}, .outlet = 0.032f, .registration = "B 10",
-            .seatHeight = 0.850f, .tireWidths = {0.120f, 0.190f}
+            .seatHeight = 0.850f, .tireWidths = {0.120f, 0.190f},
+            .bikeTravel = {.150f, .150f}, .bikeLean = radians(48), .bikeRollRate = radians(93)
         },
         Spec{
             .model = Model::SuperAdventure, .name = "KTM 1290 Super Adventure S",
@@ -1095,7 +1121,8 @@ const Spec& spec(Model model) {
             .rise = 0.084f, .lift = 0.96f, .nose = 1.104f, .bumpers = {0.0135f, -0.0135f, 0.060f, 0.178f},
             .caliper = 0x383B40, .head = {0.800f, 0.073f, 1.049f}, .stop = {-0.995f, 0.062f, 0.946f},
             .plate = {-1.114f, 0.f, 0.766f}, .tailpipe = {-0.957f, 0.215f, 0.696f}, .outlet = 0.025f, .registration = "K 29",
-            .seatHeight = 0.849f, .tireWidths = {0.120f, 0.170f}
+            .seatHeight = 0.849f, .tireWidths = {0.120f, 0.170f},
+            .bikeTravel = {.200f, .200f}, .bikeLean = radians(46), .bikeRollRate = radians(87)
         },
         Spec{
             .model = Model::Civic, .name = "Honda Civic Sport 2.0",

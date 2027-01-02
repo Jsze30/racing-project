@@ -37,13 +37,13 @@ The last column gives maximum lift-off retardation in m/s² at closed throttle.
 | Alba GT | Electric | .48 | 850 | 5400 / 17200 | 1 | 9.10 | .20 | 2.20 |
 | Vesper 12 | V12 hybrid | .28 | 940 | 6500 / 9500 | 3.05, 2.14, 1.64, 1.33, 1.10, .93, .81 | 3.80 | .09 | 1.25 |
 | Halcyon | Electric | .40 | 1080 | 6100 / 19400 | 1 | 8.25 | .13 | 1.65 |
-| Kite 900 | Inline four | 0 | 108 | 10400 / 14500 | 2.62, 2.03, 1.67, 1.44, 1.29, 1.17 | 4.75 | .10 | 1.05 |
-| Wraith | Electric | 0 | 250 | 5600 / 15800 | 1 | 7.20 | .18 | 1.40 |
+| Kite 900 | Inline four | 0 | 190 | 10400 / 14500 | 2.62, 2.03, 1.67, 1.44, 1.29, 1.17 | 4.75 | .052 | 1.05 |
+| Wraith | Electric | 0 | 440 | 5600 / 15800 | 1 | 7.20 | .05 | 1.40 |
 
 Include Kite's primary reduction in the final factor and compute shaft rpm from mean driven wheel speed per axle weighted by drive share.
 Interpolate the five torque samples from the vehicle catalog over normalized shaft speed.
 While the clutch slips, raise the shaft speed from idle toward 46% of redline with throttle demand.
-Use a driveline efficiency of 0.93 for performance cars and bikes.
+Use a driveline efficiency of 0.93 for performance cars and bikes except the Gold Wing Tour DCT, which uses 0.78.
 Everyday cars use 0.81 for front drive, 0.80 for all-wheel drive and 0.82 for the single-motor EV.
 A full pedal shifts a stepped gearbox up at 96% of redline.
 At light load, shift earlier for quiet cruising and change down for passing when there is room below the rev ceiling.
@@ -70,13 +70,16 @@ On any bike the rider can shift weight over the fork or rear tire and adjust pit
 Sweep each suspension axis against resident roads, reject normals over 60° from road up and clear all contact forces on a miss.
 For corner mass M from static load, use k = M(2πf)² and c = 2ζ√(kM).
 Use compression and rebound damping ratios of 0.43 and 0.72 on performance cars, 0.46 and 0.78 on everyday cars, and 0.68 in both directions for bikes.
-From static ride height, allow 90 mm of droop and 85 mm of bump on performance cars, 115 mm in both directions on everyday cars and 37 mm of droop on bikes.
-Bring in the progressive bump stops at 90 mm of compression on everyday cars and 65 mm on the others.
+From static ride height, allow 90 mm of droop and 85 mm of bump on performance cars and 115 mm in both directions on everyday cars.
+Bring in the progressive bump stops at 90 mm of compression on everyday cars and 65 mm on performance cars.
+For each of the [26 motorcycles](../../Source/Nightspan/Drive/NSCatalog.cpp), split front and rear travel separately into 30% droop and 70% bump.
+Use the last 20 mm of compression for the bump stop.
 Reduce preload toward full extension to let the tire unload smoothly.
 On the Speedway, once a wheel has used up its travel and the bump stop, let the frame carry the rest of the climb, without giving the tire more grip.
 On any bank outside the city, count the height of the mass square to the road when the game takes away part of a car's tipping, so full steering lock cannot roll it over.
 Carry 26% of longitudinal load transfer through the links on everyday cars and 5.5% to 20% on performance cars depending on front ride frequency.
-Use 6% on a braking bike so its fork dives.
+Under braking use 6% on most bikes, 23% on the KTM 1290 Super Adventure S and 60% on the Gold Wing Tour DCT to limit dive.
+Let weight shift freely up to 0.7 g, then taper the shift to keep at least 14% of the lighter wheel's static load on a steady, level run.
 For grounded car pairs add `clamp(Kbar(xL−xR), −FzL, FzR)` to left load and subtract it from right load.
 Apply each full patch force at its contact position and sum `τ = Σ(r × force)` about the mass center.
 Advance body angular velocity by `dt I⁻¹(τ − ω × Iω)`, then integrate and normalize orientation, with positive X rotation rolling left and positive Y pitching nose down.
@@ -107,8 +110,10 @@ At 80 mph a cone then costs a car about 2 mph, a sign 3 and a street lamp 8.
 ## Steering and assists
 
 Keep 100 at the center of the saved handling controls.
-At that setting use drive and brake gains of 1.4 and 1.5 on all cars in drive and 2.0 and 2.5 on bikes.
+At that setting use drive and brake gains of 1.4 and 1.5 on cars and bikes in drive.
 The brake gain sets the base pressure before speed assistance.
+For cars in drive, multiply brake input by a factor that rises from 0.8 at first contact to 1 at full travel.
+On bikes, increase brake gain by up to 15% as speed rises from 4.4 to 9 m/s.
 Match the throttle and brake response of class D to the other cars on both keys and triggers.
 In reverse keep the gentler pedal response and 1.0 drive and brake gains for class D.
 Class D has no launch boost, burnout or nitro.
@@ -157,7 +162,7 @@ Between 19 and 42 m/s, progressively reserve rear cornering force by comparing t
 As front slip rises from 60% to 100% of its peak, reduce front lateral force by up to 28% to keep the rear planted, especially under power.
 Easing off the steering restores grip as the front tires roll back toward their peak.
 The handbrake and its release still allow the rear axle to slide and recover.
-Only motorcycle overlean and a fast car thrown out of a hard bend lose rear grip over time.
+Reduce rear grip over time when a rider keeps steering into a slide or a fast car snaps out of a hard bend.
 
 Multiply available wheel torque by front share for the front axle and its complement for the rear, splitting each axle equally between its driven wheels before assist corrections.
 Split service demand `1.2 mg × brake` by measured front and rear normal loads, then by wheel load within each axle, skipping unloaded wheels.
@@ -166,7 +171,8 @@ At the wheels it would turn every ripple, bent wheel or patch of poor grip into 
 Blend lift-off linearly to zero by 15% throttle and below 2 m/s, and fade it out in proportion to brake pressure so the first touch of the pedal still slows the car.
 Give performance tires 1.08 times their dry μ along the tread, and another 1.11 under drive.
 For everyday cars, set longitudinal grip from each model's braking distance and lateral grip from its skidpad result before applying the shared assists.
-Give motorcycle tires 2.3 times their μ under drive, so that they get away before any car.
+Give motorcycle tires 1.12 times their μ under drive before tire warming.
+Let rear grip build as weight moves back during launch.
 On a normal launch from 1 to 9 m/s, target peak grip with enough torque left to accelerate the wheels and drivetrain.
 On fast models, a rapid pull from idle to full throttle on a trigger or transmitter stick briefly allows extra wheel slip in first gear.
 For a burnout near a stop, hold first gear, bias torque toward the primary drive axle and ease its brakes while both pedals are held.
@@ -192,12 +198,14 @@ Fade the pull near a spin and stop it when the driver releases nitro or applies 
 
 ## Assisted rider
 
-Sweep rounded shoulders with 0.060/0.090 m front/rear section radii and move the patch with [bike lean](../research/bikes.md#steering-and-balance).
+Use half each tire's width for its rounded shoulder radius and move the contact patch with [bike lean](../research/bikes.md#steering-and-balance).
 At walking speed turn the fork directly while the rider keeps the bike upright.
 At speed, a right input makes the rider briefly turn the fork left to lean the bike right, then steer right to hold the turn.
-Let the rider lean as far as the tires hold and no farther, about 1.1 g on a sport bike and 0.8 g on a touring bike that touches down first.
-Past that the rear slides, and a rider who keeps pulling into the bend beyond 34° of slide goes down.
-Under power, reserve more rear tire grip for cornering as the bike leans.
+Limit lean by tire grip and each bike's ground clearance.
+The Kite 900 can lean to 55° and roll at 115°/s, while the Gold Wing Tour DCT reaches 39° and 68°/s.
+Slow the change of lean at high speed.
+Use the same cornering limit for steering and for rivals planning their turns.
+As the bike leans, reserve grip on both tires for turning before applying drive, regeneration or the linked brakes.
 If the rear slips, ease the drive further until the wheel tracks again.
 
 Throw the rider off once a crash takes more than 19.4 m/s, scaled by the square root of Crash damage, or once a drift has brought the tail so far round that the motorcycle lies on its side.

@@ -177,6 +177,22 @@ struct Airfield {
         static constexpr float Radius=11200,Ceiling=3600,Grace=5;
         static constexpr V2 Center{600,700};
         static float turnBank(const skyport::Airframe& type); // Steepest a full turn holds without a pull.
+        static constexpr float PitchShare=.62f, BrakeGrab=5.2f, BrakeDrag=.00049f;
+        static constexpr float ApproachPace=1.3f;
+        static float airbrake(const skyport::Airframe& type,float ratio) {
+            return type.hover ? 1.f : std::sqrt(type.agility)*smooth(ApproachPace,1.2f*ApproachPace,ratio);
+        }
+        static float pitchLimit(const skyport::Airframe& type,float ratio) {
+            return radians(type.pitchRate)*smooth(.4f,1.f,ratio)*lerp(1.f,.8f,smooth(2.5f,5.5f,ratio));
+        }
+        // Full stick in normal flight. Recovery can draw on the remaining pitch authority.
+        static float flightPitch(const skyport::Airframe& type,float ratio) {
+            return PitchShare*pitchLimit(type,ratio);
+        }
+        static float rollLimit(const skyport::Airframe& type,float ratio,float load) {
+            const float loaded=smooth(1,type.kind==skyport::Kind::Prop ? 3.f : type.pull,std::abs(load));
+            return radians(type.rollRate)*smooth(.20f,.78f,ratio)*(1-type.rollLoss*loaded);
+        }
         // On the ground the player's plane drives like a car in Taxi, runs up in LineUp, and rolls out in Away.
         bool taxiing() const {return grounded && plane.stage==Stage::Taxi;}
         bool wrecked(const City& city) const; // Hit something so hard that it burst into flames.
@@ -185,7 +201,8 @@ struct Airfield {
         Flight shown(float f) const; // This far from the last step to the newest.
         V2 stuntAxis{}; // Signed roll or pitch for a single drone rotation.
         float stuntTime=0; // Fraction completed, zero in level flight.
-        bool stuntLatched=false; // Release the modifier or centre the cyclic for another.
+        bool stuntLatched=false; // Release the modifier or centre the stick for another.
+        bool highAlpha=false; // The nose is free to pitch away from the flight path.
     };
     static Flight atStand(const skyport::Stand& stand);
     std::vector<Flight> flights,parked; // Scheduled traffic and the aircraft that stay at their gates.
