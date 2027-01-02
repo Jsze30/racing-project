@@ -3378,6 +3378,26 @@ void fullFace(Geo g,const Spec& s) {
     sewn(g,shape,stripe,0,.23f,[](float) {return .072f;},[](float) {return .1495f;},.005f);
 }
 
+// Round the last few millimetres of fabric under the chin. Carry two
+// curved flat-felled seams over the shoulders, clear of the moving arms.
+void cockpitCollar(Geo torso,Limb& body) {
+    const auto [z,x,depth,width]=body.rows.back();
+    body.rows.push_back({z+.0019f,x,depth*.74f,width*.76f});
+    body.rows.push_back({z+.0031f,x,depth*.41f,width*.43f});
+    body.rows.push_back({z+.0035f,x,.0006f,.0009f});
+    for (float side : {-1.f,1.f}) {
+        auto seam=[&](float t) {
+            const float a=lerp(.49f,Pi-.49f,t);
+            return body.off(side*a,z-.024f+.018f*std::sin(a),.0006f);
+        };
+        for (int i=0;i<24;++i) {
+            const V3 a=seam(i/24.f),b=seam((i+1)/24.f);
+            torso.tube(a,b,.0014f,gloveGrip,6,false);
+            torso.tube(a+Up*.0013f,lerp(a,b,.63f)+Up*.0013f,.0004f,gloveEdge,5,false);
+        }
+    }
+}
+
 void jacket(Geo torso,const Spec& s,bool cockpit=false) {
     const float h=len(riderShoulders(s)-riderHip(s));
     if (cockpit) torso.frame.z*=len(riderShoulders(s,true)-riderHip(s))/h;
@@ -3392,6 +3412,7 @@ void jacket(Geo torso,const Spec& s,bool cockpit=false) {
         // or an exposed neck when the rider checks either side.
         trunk.rows[trunk.rows.size()-2]={h+.058f,-.005f,.052f,.095f};
         trunk.rows.back()={h+.062f,-.005f,.023f,.052f};
+        cockpitCollar(torso,trunk);
     }
     leather(torso,trunk,suit,24);
     for (int i=0;i<4;++i) // The back stretches in ribs above the belt.
@@ -3425,11 +3446,12 @@ V3 driverShoulder(float side) { return {-.119f,.161f*side,-.237f}; }
 void driverTorso(Geo driver,bool cockpit) {
     // Recline from the hips into the backrest. The outer collar falls away
     // to the sleeve heads instead of presenting a shelf under the chin.
-    static const Limb chest{{{-.62f,-.02f,.13f,.17f},{-.50f,-.052f,.121f,.171f},
+    Limb chest{{{-.62f,-.02f,.13f,.17f},{-.50f,-.052f,.121f,.171f},
         {-.37f,-.075f,.106f,.168f},{-.289f,-.094f,.103f,.17f},
         {-.23f,-.112f,.086f,.174f},{-.202f,-.119f,.073f,.152f},
         {-.179f,-.119f,.062f,.104f},{-.166f,-.13f,.052f,.073f},
         {-.16f,-.137f,.032f,.054f}},.11f};
+    if (cockpit) cockpitCollar(driver,chest);
     leather(driver,chest,suit,24);
     if (!cockpit)
         padded(driver,suede,{{-.184f,-.119f,.062f,.073f},{-.139f,-.11f,.061f,.064f},

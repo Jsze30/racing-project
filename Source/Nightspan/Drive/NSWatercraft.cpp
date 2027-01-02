@@ -1,5 +1,5 @@
 #include "NSAircraft.h"
-#include "NSBoat.h"
+#include "NSOutboard.h"
 
 namespace night {
 
@@ -61,6 +61,11 @@ Frame partFrame(const Watercraft::Part& part,const Boat& boat,double time,bool h
 void boatLights(Mesh& out,std::vector<Lamp>& lamps,const Boat& boat,const Frame& eye,double time,float dark) {
     const Hull& h=hullOf(boat.vessel);
     const Frame body=boat.frame();
+    if ((boat.vessel==Vessel::RXPX || boat.vessel==Vessel::Midge) && len2(eye.origin-body.point(h.eye))<16.f) {
+        const auto mph=std::to_string(std::lround(len(boat.velocity.xy())*(3600.f/MetersPerMile)));
+        if (boat.vessel==Vessel::RXPX) rxpXDisplay({out,body},boat,mph);
+        else midgeDisplay({out,body},boat,mph);
+    }
     const float length=h.bow+h.stern,rail=std::max(.35f,std::min(.35f*h.height,.11f*length));
     if (dark>.05f) {
         // Enough light ahead to read the next wave.

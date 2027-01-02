@@ -5,6 +5,9 @@
 // What the small boats share: ways to loft a hull or a cushion, their deck gear, and one outboard engine.
 namespace night {
 
+void rxpXDisplay(Geo g,const Boat& boat,std::string_view mph);
+void midgeDisplay(Geo g,const Boat& boat,std::string_view mph);
+
 struct Sweep {V3 p; float wide,high;}; // A station of a swept body and its half width across and up.
 // A body along a smooth curve through its stations. Square runs from 0 for an ellipse to 1 for nearly a box. Both ends are closed.
 void sweep(Geo g,std::span<const Sweep> path,Mat m,int sides,int steps,float square=0,V3 up=Up);

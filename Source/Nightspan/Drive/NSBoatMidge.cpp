@@ -18,6 +18,8 @@ constexpr std::array<V3,7> Chine{{{-1.18f,.060f,-.005f},{-.80f,.135f,-.015f},{-.
 constexpr std::array<V3,7> Brim{{{-1.20f,.045f,.095f},{-.80f,.108f,.125f},{-.25f,.140f,.135f},{.35f,.130f,.140f},{.90f,.084f,.160f},{1.30f,.034f,.180f},{1.55f,0,.185f}}};
 
 constexpr float PegX=-.40f,PegZ=.165f;
+constexpr V3 MidgePod{.425f,0,.842f},MidgeLook{-.8f,0,.6f};
+constexpr Frame MidgeFace{MidgePod+MidgeLook*.036f,{0,1,0},{-.6f,0,-.8f},MidgeLook};
 
 // A foil with a round nose, its tips swept and turned down. X counts from its middle.
 void foil(Geo g,float half,float chord,float sweepBack,float droop,Mat m,int detail) {
@@ -30,6 +32,18 @@ void foil(Geo g,float half,float chord,float sweepBack,float droop,Mat m,int det
 }
 
 } // namespace
+
+void midgeDisplay(Geo g,const Boat& boat,std::string_view mph) {
+    Geo s=g.local(MidgeFace);
+    s.text({-.010f,-.004f,.009f},{1,0,0},{0,-1,0},mph,.030f,lit(0xe9fdff,2.6f),.62f);
+    s.text({.033f,-.007f,.009f},{1,0,0},{0,-1,0},"MPH",.011f,lit(0x9fd6ff,2),.62f);
+    const int filled=int(std::lround(7*sat(std::abs(boat.power))));
+    const Mat active=boat.power<0 ? lit(0xffb567,2.2f) : edge;
+    for (int i=0;i<7;++i) {
+        const float x=-.047f+.014f*i;
+        s.quad({x,.014f,.009f},{x+.010f,.014f,.009f},{x+.010f,.018f,.009f},{x,.018f,.009f},i<filled ? active : faint);
+    }
+}
 
 void midge(Watercraft& out,Mat paint,int detail) {
     Geo g{out.body};
@@ -141,7 +155,7 @@ void midge(Watercraft& out,Mat paint,int detail) {
         sweep(g,seam,edge,5,1);
     }
 
-    // Clip-ons, a small screen with the charge, and a fly screen.
+    // Clip-ons, a small speed and power display, and a fly screen.
     bothSides(g,[&](Geo h) {
         pipe(h,{{.40f,.03f,.800f},{.40f,.13f,.842f},{.36f,.23f,.850f},{.31f,.345f,.838f}},.0125f,alloy,sides-2,detail ? 1 : 3);
         pipe(h,{{.338f,.265f,.848f},{.302f,.375f,.836f}},.0185f,pad,sides-2,1);
@@ -152,14 +166,8 @@ void midge(Watercraft& out,Mat paint,int detail) {
         }
     });
     if (detail<2) {
-        cushion(g,{.425f,0,.842f},{.040f,.130f,.060f},.012f,black,detail ? 1 : 2);
-        const V3 look=unit(V3{-.8f,0,.6f}),across{0,1,0},high=unit(cross(look,across));
-        const V3 mid=V3{.425f,0,.842f}+look*.036f,up=high.z>0 ? high : -high;
-        g.quad(mid-across*.052f+up*.022f,mid+across*.052f+up*.022f,mid+across*.052f-up*.022f,mid-across*.052f-up*.022f,Mat{0x07222a,.2f,0,.7f});
-        if (detail==0) {
-            g.text(mid+look*.009f+up*.004f-across*.010f,across,up,"34",.030f,lit(0xe9fdff,2.6f),.62f);
-            for (int i=0;i<7;++i) {const V3 c=mid+look*.009f-up*.016f+across*(-.042f+.014f*float(i)); g.quad(c-across*.005f+up*.002f,c+across*.005f+up*.002f,c+across*.005f-up*.002f,c-across*.005f-up*.002f,i<5 ? edge : faint);}
-        }
+        cushion(g,MidgePod,{.040f,.130f,.060f},.012f,black,detail ? 1 : 2);
+        g.local(MidgeFace).quad({-.052f,-.022f,0},{.052f,-.022f,0},{.052f,.022f,0},{-.052f,.022f,0},Mat{0x07222a,.2f,0,.7f});
         patch(g,clear(70),detail ? 4 : 10,detail ? 2 : 5,[](float u,float v) {
             const float a=lerp(-1.25f,1.25f,u);
             return V3{lerp(.62f,.47f,v)+.070f*std::cos(a),(.125f-.035f*v)*std::sin(a)/.95f,lerp(.745f,.945f,v)-.050f*(1-std::cos(a))};

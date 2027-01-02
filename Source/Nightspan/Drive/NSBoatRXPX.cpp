@@ -235,21 +235,17 @@ void mirror(Geo g,int detail) {
     if (detail==0) sweep(g,{{{.6995f,.352f,.634f},.058f,.026f},{{.690f,.352f,.634f},.056f,.024f}},glass(0x7f95a3,.85f),14,1,.35f);
 }
 
+constexpr Frame ScreenFace{{.372f,0,.800f},{0,1,0},{-.8f,0,-.6f},{-.6f,0,.8f}};
+
 void controls(Geo g,Mat accent,int detail) {
     const int sides=detail==0 ? 12 : detail==1 ? 6 : 4;
     // Neck, clamp and the screen in its pod.
     sweep(g,{{{.52f,0,.655f},.062f,.050f},{{.46f,0,.715f},.050f,.042f},{{.405f,0,.765f},.046f,.030f}},black,sides,detail ? 1 : 3,.4f);
     if (detail<2) {
         cushion(g,{.425f,0,.790f},{.10f,.20f,.038f},.014f,trim,detail ? 1 : 2);
-        const Frame screen{{.372f,0,.800f},{0,1,0},unit(V3{-.8f,0,-.6f}),unit(V3{-.6f,0,.8f})};
-        Geo s=g.local(screen);
+        Geo s=g.local(ScreenFace);
         cushion(s,{0,0,-.004f},{.176f,.074f,.020f},.007f,gloss,detail ? 1 : 2);
         s.quad({-.078f,-.028f,.0145f},{.078f,-.028f,.0145f},{.078f,.028f,.0145f},{-.078f,.028f,.0145f},{0x0b1c26,.2f,0,.6f});
-        if (detail==0) {
-            s.text({-.012f,-.004f,.024f},{1,0,0},{0,-1,0},"68",.044f,lit(0xeaf6ff,2.4f),.62f);
-            s.text({.052f,-.012f,.024f},{1,0,0},{0,-1,0},"MPH",.013f,lit(0x9fd6ff,2),.62f);
-            for (int i=0;i<9;++i) s.quad({-.072f+.016f*float(i),.019f,.0225f},{-.060f+.016f*float(i),.019f,.0225f},{-.060f+.016f*float(i),.025f,.0225f},{-.072f+.016f*float(i),.025f,.0225f},lit(i<6 ? accent.color : 0x31424c,i<6 ? 2.2f : .4f));
-        }
     }
     bothSides(g,[&](Geo h) {
         pipe(h,{{.395f,0,.778f},{.385f,.10f,.790f},{.355f,.20f,.800f},{.320f,.29f,.792f},{.290f,.405f,.776f}},.0135f,trim,detail==0 ? 8 : 5,detail==0 ? 4 : 1);
@@ -316,6 +312,19 @@ void stern(Geo g,int detail) {
 }
 
 } // namespace
+
+void rxpXDisplay(Geo g,const Boat& boat,std::string_view mph) {
+    Geo s=g.local(ScreenFace);
+    s.text({-.012f,-.004f,.024f},{1,0,0},{0,-1,0},mph,.044f,lit(0xeaf6ff,2.4f),.62f);
+    s.text({.052f,-.012f,.024f},{1,0,0},{0,-1,0},"MPH",.013f,lit(0x9fd6ff,2),.62f);
+    const RGB color=boat.power<0 ? 0xffb567 : accentOf(boatColor(boat.vessel,boat.livery));
+    const int filled=int(std::lround(9*sat(std::abs(boat.power))));
+    for (int i=0;i<9;++i) {
+        const float x=-.072f+.016f*i;
+        s.quad({x,.019f,.0225f},{x+.012f,.019f,.0225f},{x+.012f,.025f,.0225f},{x,.025f,.0225f},
+               i<filled ? lit(color,2.2f) : lit(0x31424c,.4f));
+    }
+}
 
 void rxpX(Watercraft& out,Mat paint,int detail) {
     Geo g{out.body};

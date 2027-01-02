@@ -99,7 +99,7 @@ void deck(Geo g,Mat paint,int detail) {
 void shockSeat(Geo g,int detail) {
     const int soft=detail<2;
     cushion(g,{0,0,-.05f},{.46f,.44f,.12f},.045f,hide,soft);
-    Geo back=g.local({-.23f,0,0},0,-.16f);
+    Geo back=g.local({-.23f,0,0},0,.16f);
     cushion(back,{0,0,.34f},{.11f,.44f,.64f},.045f,hide,soft);
     cushion(back,{.01f,0,.74f},{.10f,.26f,.16f},.04f,hide,soft);
     if (detail) return;

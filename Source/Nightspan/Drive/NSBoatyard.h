@@ -76,7 +76,7 @@ inline void screw(Geo g,float radius,int blades,Mat m,int detail) {
 inline void bucket(Geo g,Mat shell,Mat hide,Mat accent,int detail) {
     const int soft=2-detail;
     cushion(g,{0,0,-.05f},{.48f,.46f,.12f},.045f,hide,soft);
-    Geo back=g.local({-.24f,0,0},0,-.20f);
+    Geo back=g.local({-.24f,0,0},0,.14f);
     cushion(back,{0,0,.32f},{.11f,.46f,.62f},.045f,hide,soft);
     if (detail>1) return;
     cushion(back,{-.055f,0,.34f},{.07f,.52f,.74f},.03f,shell,1);
