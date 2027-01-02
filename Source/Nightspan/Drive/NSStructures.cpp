@@ -907,45 +907,57 @@ void pylon(Geo g,const Road& road,float s,int detail) {
 
 // The old railway piles set the rhythm of the three freight trusses.
 // Each pair of panels shares one overhead tie, clear of the road lamps.
-void freightTruss(Geo g,const Road& r,float s,bool last,int detail) {
-    Geo span=g.local(r.at(s),heading(r.tangent(s).xy()));
+void freightTruss(Geo g,const Road& r,float start,int span,int detail) {
     constexpr Mat oxide{0xc36138,.54f,.43f,.58f,Surface::Metal};
     constexpr Mat web{0xe6a263,.47f,.39f,.65f,Surface::Metal};
     const float edge=r.halfWidth+1.5f;
-    auto height=[](float x) {return 10.8f+.14f*std::min(x,64-x);};
-    for (float side:{-1.f,1.f}) {
-        const float y=side*edge;
-        for (int i=0;i<4;++i) {
-            const float x=16.f*i;
-            V3 a{x,y,height(x)}, b{x+16,y,height(x+16)}, bottom{x+8,y,detail==2 ? -.25f : .1f};
+    // Sample shared ends from the same station, even when adjacent spans belong to different tiles.
+    const auto station=[&](float x) {return start+(64.f*span+x);};
+    const auto row=[&](float s) {return pose(r.at(s),heading(r.tangent(s).xy()));};
+    const auto height=[](float x) {return 10.8f+.14f*std::min(x,64-x);};
+    for (float x:{0.f,16.f,32.f,48.f}) {
+        const float s=station(x+8);
+        const Frame from=row(station(x)),mid=row(s),to=row(station(x+16));
+        for (float side:{-1.f,1.f}) {
+            const float y=side*edge;
+            const V3 a=from.point({0,y,height(x)}),b=to.point({0,y,height(x+16)});
+            // The flange continues horizontally from the rim of the crowned pavement.
+            const float rim=r.surface(s,side*r.halfWidth).z-mid.origin.z;
+            const V3 bottom=mid.point({0,y,rim+(detail==2 ? -.25f : .1f)});
             if (detail==2) {
-                // The top chord has one straight run on each side of the crest.
-                if (i%2==0) span.tube(a,{x+32,y,height(x+32)},.47f,oxide,4,false);
-                span.tube(a,bottom,.33f,web,4,false);
-                span.tube(bottom,b,.33f,web,4,false);
+                // Keep every web joint on the top chord through bends.
+                g.tube(a,b,.47f,oxide,4,false);
+                g.tube(a,bottom,.33f,web,4,false);
+                g.tube(bottom,b,.33f,web,4,false);
                 continue;
             }
-            span.beam(a,b,.74f,.79f,oxide);
-            span.beam(a,bottom,.48f,.55f,web);
-            span.beam(bottom,b,.48f,.55f,web);
-            span.box({x+8,y,.11f},{1.63f,.94f,.94f},bearing);
+            g.beam(a,b,.74f,.79f,oxide);
+            g.beam(a,bottom,.48f,.55f,web);
+            g.beam(bottom,b,.48f,.55f,web);
+            Geo shoe=g.local(mid);
+            shoe.box({0,y,rim+.11f},{1.63f,.80f,.94f},bearing);
             if (!detail) {
-                span.beam(bottom,(a+b)*.5f,.19f,.25f,oxide);
-                span.box({x+8,y,.63f},{.78f,.62f,.12f},lit(kilnAmber,3));
+                g.beam(bottom,(a+b)*.5f,.19f,.25f,oxide);
+                shoe.box({0,y,rim+.63f},{.78f,.62f,.12f},lit(kilnAmber,3));
             }
         }
     }
     for (float x:{0.f,32.f,64.f}) {
-        if (x==64 && !last) continue;
-        const float z=height(x);
-        span.box({x,0,z},{.63f,2*edge,.74f},oxide);
+        if (x==64 && span!=2) continue;
+        const float s=station(x),z=height(x);
+        const Frame at=row(s);
+        Geo tie=g.local(at);
+        tie.box({0,0,z},{.63f,2*edge,.74f},oxide);
         for (float side:{-1.f,1.f}) {
-            span.box({x,side*edge,z*.5f-.12f},{.87f,.8f,z+.38f},web);
+            const float rim=r.surface(s,side*r.halfWidth).z-at.origin.z;
+            const float base=rim-.31f,top=z+.07f;
+            tie.box({0,side*edge,(base+top)*.5f},{.87f,.8f,top-base},web);
             if (detail==2) continue;
-            span.beam({x,side*7,-1.9f},{x,side*edge,-.7f},1.34f,.84f,oxide);
-            span.beam({x,side*edge,z-2.05f},{x,side*(edge-3.25f),z},.42f,.42f,oxide);
-            span.box({x,side*edge,z},{1.14f,.98f,1.1f},bearing);
-            span.box({x,side*5.6f,z-.44f},{.41f,4.1f,.19f},lit(0xffcd88,3.5f));
+            // Seat the brace in the outer girder and lap the foot of the upright.
+            tie.beam({0,side*(r.halfWidth-.99f),rim-.84f},{0,side*edge,rim-.48f},1.34f,.84f,oxide);
+            tie.beam({0,side*edge,z-2.05f},{0,side*(edge-3.25f),z},.42f,.42f,oxide);
+            tie.box({0,side*edge,z},{1.14f,.98f,1.1f},bearing);
+            tie.box({0,side*5.6f,z-.44f},{.41f,4.1f,.19f},lit(0xffcd88,3.5f));
         }
     }
 }
@@ -1008,7 +1020,7 @@ void supports(Geo g,const City& city,const Road& r,int first,int last,int detail
             const float start=r.length()*.5f-96;
             for (int i=0;i<3;++i) {
                 float s=start+64*i;
-                if (s>=a && s<b) freightTruss(g,r,s,i==2,detail);
+                if (s>=a && s<b) freightTruss(g,r,start,i,detail);
             }
         }
     }
