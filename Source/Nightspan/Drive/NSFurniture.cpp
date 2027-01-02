@@ -1,4 +1,3 @@
-#include "NSSpeedway.h"
 #include "NSMesh.h"
 #include "NSSkyport.h"
 
@@ -519,8 +518,8 @@ bool foundryExit(const Junction& j) {
 std::string_view islandName(const City& city,const Road& to,int node) {
     const V3 p=city.nodes[node].p;
     if (to.name=="Halyard Bridge" || to.name=="Lodestar Bridge") return p.y<CityEdge ? "Skyport" : "City";
-    if (to.name=="Gantline Bridge") return p.y<speedway::Low.y ? "Speedway" : "City";
-    if (to.name=="Fairlead Causeway") return p.x<speedway::Low.x ? "Speedway" : "Skyport";
+    if (to.name=="Gantline Bridge") return to.outwardAxis(node).y>0 ? "Speedway" : "City";
+    if (to.name=="Fairlead Causeway") return to.outwardAxis(node).x>0 ? "Speedway" : "Skyport";
     if (to.name=="Grandstand Road") return "Grandstands";
     if (to.name=="Bowsprit Tunnel" || to.name=="Paddock Road") return "Paddock";
     if (to.name=="Departures" || to.name=="Arrivals" || to.name=="Perimeter Road") return to.name;
