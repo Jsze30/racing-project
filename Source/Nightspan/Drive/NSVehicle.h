@@ -30,6 +30,7 @@ struct Spec {
     float driveFront=0,finalDrive=0,redline=0,idle=0,maxSpeed=0;
     float reverseRatio=0,reverseSpeed=0; // Positive reduction, optional speed limit in m/s.
     constexpr bool cvt() const {return model==Model::Civic || model==Model::Vale || model==Model::Alder;}
+    constexpr bool gentleReverse(int gear) const {return gear<0 && everyday(model);}
     constexpr float droop() const {return bike ? .037f : everyday(model) ? .115f : .090f;}
     constexpr float compression() const {return everyday(model) ? .115f : .085f;}
     constexpr float bikeSection(bool front) const {
@@ -119,11 +120,11 @@ struct Handling {
         return (t<=1 ? lerp(r.low,center,t) : lerp(center,r.high,t-1))*(i==GripRow ? tread : 1.f);
     }
     float gain(int i) const {return gain(i,ranges[i].normal);}
-    float gain(int i, const Spec& s) const {
-        // Saved values are driver preferences. Only the center of each pedal
-        // changes between a motorcycle, a performance car and a daily driver.
-        if (!s.bike && i==AccelerationRow) return gain(i,everyday(s.model) ? 1.f : 1.4f);
-        if (!s.bike && i==BrakingRow) return gain(i,everyday(s.model) ? 1.f : 1.5f);
+    float gain(int i, const Spec& s, int gear=1) const {
+        // All cars share the road tune. Keep the gentler parking pedals in D.
+        if (s.bike) return gain(i);
+        if (i==AccelerationRow) return gain(i,s.gentleReverse(gear) ? 1.f : 1.4f);
+        if (i==BrakingRow) return gain(i,s.gentleReverse(gear) ? 1.f : 1.5f);
         return gain(i);
     }
     bool operator==(const Handling&) const = default;

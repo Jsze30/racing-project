@@ -48,6 +48,9 @@ Everyday cars use 0.81 for front drive, 0.80 for all-wheel drive and 0.82 for th
 A full pedal shifts a stepped gearbox up at 96% of redline.
 At light load, shift earlier for quiet cruising and change down for passing when there is room below the rev ceiling.
 The Civic, Vale and Alder adjust a continuous ratio between their lowest and tallest reductions.
+Let engine speed rise by up to 28% of redline per second on a passing request, or 31% on the Vale.
+For everyday cars, taper engine torque over the last 0.22 m/s before the rated top speed so drag does not cut the run short.
+Use the same taper in the race planner and the garage estimate.
 Require the rpm guard on every downshift and hold gear during ABS intervention or driven wheelspin.
 While a car leans on another one, shift by rpm alone and bring every driven wheel exactly to its slip peak instead of letting it spin on the spot.
 Use the [direction interlock](driving.md#controls) below 0.5 m/s with brake held and throttle released.
@@ -104,13 +107,15 @@ At 80 mph a cone then costs a car about 2 mph, a sign 3 and a street lamp 8.
 ## Steering and assists
 
 Keep 100 at the center of the saved handling controls.
-At that setting use drive and brake gains of 1.0 and 1.0 on everyday cars, 1.4 and 1.5 on performance cars and 2.0 and 2.5 on bikes.
-The brake gain sets the base pressure before speed assistance on performance cars and bikes.
-Class D has no extra launch, highway cornering, burnout or nitro assistance.
+At that setting use drive and brake gains of 1.4 and 1.5 on all cars in drive and 2.0 and 2.5 on bikes.
+The brake gain sets the base pressure before speed assistance.
+Match the throttle and brake response of class D to the other cars on both keys and triggers.
+In reverse keep the gentler pedal response and 1.0 drive and brake gains for class D.
+Class D has no launch boost, burnout or nitro.
 Use the same [cornering function](../../Source/Nightspan/Drive/NSDynamics.cpp) for the tires and the computer driver's estimate.
-For performance cars, blend the parking factor of 0.90 into a road factor that goes from 2.54 to 2.43 between 14 and 36 m/s.
+For all cars in drive, blend the parking factor of 0.90 into a road factor that goes from 2.54 to 2.43 between 14 and 36 m/s.
 Divide this by the square root of the ratio of loaded to static weight so the benefit of each car's own downforce grows progressively.
-Bring the grip factor up to at least 2.4 in reverse or with the handbrake fully applied on performance cars.
+Bring the grip factor up to at least 2.4 with the handbrake fully applied in drive, and in reverse on performance cars.
 In stunt parks, give the short approaches to the walled tracks their original drive gain and the tracks extra surface grip.
 Keep tire grip and stability assist at the driver's chosen settings.
 Below 30 m/s shorten the car's yaw radius of gyration toward 0.21 × length at 8 m/s, so the nose turns in at once in town.
@@ -124,9 +129,10 @@ So on a fast road full steering is the tightest line, and too much speed is what
 A tap makes a small correction and a held key brings the front tires up to peak grip.
 Under power, compensate for the load leaving the front axle when steering, while keeping the tires' straight-line grip unchanged.
 When the front tires run wide, keep limiting torque according to the turn requested so a drop in yaw rate cannot make the problem worse.
-When a performance car coasts, blend in up to 28% more lateral grip over 0.3 seconds and ease it back out on the gas.
+When a car coasts, blend in up to 28% more lateral grip over 0.3 seconds and ease it back out on the gas.
 Reduce that extra margin under braking as the tires take on the work of slowing the car.
 To keep the rear planted as the weight moves forward, give the rear tires up to 14% more lateral grip between 15 and 33 m/s while preserving their longitudinal grip.
+Under light braking, add up to 15 percentage points on taller everyday cars, based on the height of the center of gravity relative to the wheelbase.
 Fade it out in a slide, in reverse, or as the brake pedal goes from half to full travel.
 When coasting around a bend, take up to 40% off engine braking and limit the speed lost to lateral tire scrub to .08 g at full assistance.
 Fade that out between 27 and 36 m/s, when the rear slides or as either pedal is pressed.
@@ -158,7 +164,8 @@ Split service demand `1.2 mg × brake` by measured front and rear normal loads, 
 At speed, let the part of a car's braking that the game adds act at its mass center along its course, as it does for bikes.
 At the wheels it would turn every ripple, bent wheel or patch of poor grip into a twist, which made cars wobble under braking at 200 mph.
 Blend lift-off linearly to zero by 15% throttle and below 2 m/s, and fade it out in proportion to brake pressure so the first touch of the pedal still slows the car.
-Give car tires 1.08 times their dry μ along the tread, and another 1.11 under drive.
+Give performance tires 1.08 times their dry μ along the tread, and another 1.11 under drive.
+For everyday cars, set longitudinal grip from each model's braking distance and lateral grip from its skidpad result before applying the shared assists.
 Give motorcycle tires 2.3 times their μ under drive, so that they get away before any car.
 On a normal launch from 1 to 9 m/s, target peak grip with enough torque left to accelerate the wheels and drivetrain.
 On fast models, a rapid pull from idle to full throttle on a trigger or transmitter stick briefly allows extra wheel slip in first gear.

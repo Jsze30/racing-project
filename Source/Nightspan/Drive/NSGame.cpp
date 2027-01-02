@@ -189,11 +189,12 @@ void sampleControls(Game& game, Controls raw, bool brakeTap) {
         input.brake = brake;
     } else {
         const Spec& car=spec(player.model);
-        const float power=game.tuning().gain(Handling::AccelerationRow,car);
-        const float stop=game.tuning().gain(Handling::BrakingRow,car);
+        const bool parking=car.gentleReverse(player.gear);
+        const float power=game.tuning().gain(Handling::AccelerationRow,car,player.gear);
+        const float stop=game.tuning().gain(Handling::BrakingRow,car,player.gear);
         // A short press trims speed. Holding the key gives the full pedal.
-        const float squeeze=car.bike ? .03f : everyday(car.model) ? .24f : .21f;
-        const float pickup=everyday(car.model) ? .28f : .06f;
+        const float squeeze=car.bike ? .03f : parking ? .24f : .21f;
+        const float pickup=parking ? .28f : .06f;
         input.throttle = approach(input.throttle, gas, FixedDt * power / (gas > input.throttle ? pickup : .04f));
         input.brake = approach(input.brake, brake, FixedDt * stop / (brake > input.brake ? squeeze : .05f));
     }

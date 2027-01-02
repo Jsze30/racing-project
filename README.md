@@ -868,7 +868,7 @@ Choose **D** for six everyday cars, or **C**, **B**, **A** and **S** for the per
 The [planes](#flying) have **Jets**, **Stunt**, **Props** and **Big**, and [boats](#boats) have **Sport**, **Race**, **Yacht** and **Work**.
 The garage grades performance cars and bikes separately on top speed, acceleration, braking and cornering.
 Class **D** includes the Honda Civic Sport, Toyota RAV4 Adventure, Tesla Model 3 RWD, Vale Hybrid, Alder AWD and Headland V6.
-These cars use ordinary road tires, softer suspension and their own power without nitro.
+They get the same acceleration, braking and cornering help as the faster classes, with softer suspension, gentler reverse and no nitro.
 Pick one for free drive, street races, Speedway or Chase.
 The three jump races require a vehicle in **C** through **S**.
 A small **R** marks vehicles designed for The Racing Project.

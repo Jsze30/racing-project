@@ -302,6 +302,14 @@ static float drivelineEfficiency(const Spec& s) {
     return s.driveFront == 1.f ? .81f : .80f;
 }
 
+// Apply the same road-speed governor to the driven wheels and the race
+// planner. On lower-powered cars an early taper costs several mph to drag.
+static float speedGovernor(const Spec& s, float speed) {
+    if (s.maxSpeed <= 0.f) return 1.f;
+    const float fade = everyday(s.model) ? .22f : 1.15f;
+    return 1.f - smooth(s.maxSpeed - fade, s.maxSpeed, speed);
+}
+
 // What the engine gives in its best gear at this speed, in m/s².
 static float thrustLimit(const Spec& s, float speed) {
     float thrust = 0.f;
@@ -316,8 +324,7 @@ static float thrustLimit(const Spec& s, float speed) {
         thrust = std::max(thrust, force / (s.mass + rotorInertia(s) * ratio * ratio * rate * rate));
         if (s.cvt()) break;
     }
-    if (s.maxSpeed > 0.f) thrust *= 1.f - smooth(s.maxSpeed - 1.15f, s.maxSpeed, speed);
-    return thrust;
+    return thrust * speedGovernor(s, speed);
 }
 
 static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt, float* engaged=nullptr) {
@@ -343,7 +350,7 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt, float*
         const float target = lerp(s.idle + 380.f, .93f*s.redline, v.accelDemand);
         // At a cruise the belt takes time to get back to its shortest
         // ratio. The Vale's electric motor fills in while the engine rises.
-        const float kickdown = s.model==Model::Vale ? .145f : .13f;
+        const float kickdown = s.model==Model::Vale ? .31f : .28f;
         const float shaft = approach(v.rpm, target, dt*s.redline*(v.rpm<target ? kickdown : .85f));
         v.gear = 1;
         ratio = pulleyRatio(s,output,shaft);
@@ -393,7 +400,7 @@ static float axleTorque(Vehicle& v, const Spec& s, float speed, float dt, float*
         torque = -std::min(torque,force)*sat((limit-speed)/std::min(.5f,.16f*limit));
     }
     // Fade drive at the rated road speed. Downhill momentum stays physical.
-    if (!reverse && s.maxSpeed>0.f) torque *= 1.f-smooth(s.maxSpeed-1.15f,s.maxSpeed,speed);
+    if (!reverse) torque *= speedGovernor(s, speed);
     return limiter*torque;
 }
 
@@ -421,7 +428,6 @@ static float fastBite(const Spec& s, float speed) {
         const float wings = std::min(1400.f, 1000.f * speed * speed / (76.4f * 76.4f)) / 1480.f;
         return keen(speed) * ((1.f + std::hypot(own, wings)) / (1.f + own));
     }
-    if (everyday(s.model)) return 1.f;
     // Keep parking lock, then approach a nearly constant lateral force.
     // Each car supplies its own downforce. Reduce assistance as it takes
     // over so a high-downforce car still has to brake for a fast corner.
@@ -1377,7 +1383,6 @@ void Damage::advance(const Spec& s,const Frame& body,V3 motion,const City& city,
 }
 
 static float brakingGain(const Spec& s, float pedal, float speed) {
-    if (everyday(s.model)) return pedal;
     // Centered braking includes road-speed assistance. Higher settings add
     // progressively more stopping force on the highway.
     return (s.bike ? 1.3f : 1.f) * (pedal + sat(pedal - 1.f) * smooth(1.f, 12.f, speed) *
@@ -1760,9 +1765,10 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     if (controls.throttle > 0.f) v.parking = false;
     // Preserve the reverse gearing of the performance cars.
     const float launch=daily || s.bike ? 0.f : v.gear<0 ? 1.f : park ? runUp(*park,v.p.xy(),forward) : 0.f;
-    const float acceleration=lerp(handling.gain(Handling::AccelerationRow,s),handling.gain(Handling::AccelerationRow),launch);
-    const float pedal = handling.gain(Handling::BrakingRow,s);
-    const float braking = brakingGain(s, pedal, speed);
+    const bool parking = s.gentleReverse(v.gear);
+    const float acceleration=lerp(handling.gain(Handling::AccelerationRow,s,v.gear),handling.gain(Handling::AccelerationRow),launch);
+    const float pedal = handling.gain(Handling::BrakingRow,s,v.gear);
+    const float braking = parking ? pedal : brakingGain(s, pedal, speed);
     const float rackGain = handling.gain(Handling::SteeringRow);
     // Unwind residual torque over the first 5% of brake travel, keeping
     // the requested throttle and its rise time when both pedals are held.
@@ -1770,12 +1776,12 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     const float release = lerp(step, 1.f, smooth(0.f, .05f, controls.brake));
     const float priorLoad = v.accelDemand;
     const int priorGear = v.gear;
-    const float throttle = daily ? controls.throttle * lerp(.54f,1.f,controls.throttle) : controls.throttle;
+    const float throttle = parking ? controls.throttle * lerp(.54f,1.f,controls.throttle) : controls.throttle;
     v.accelDemand += clamp(throttle - v.accelDemand, -release, step);
     // Count sideways travel in both stages of reverse speed control.
     const float driveSpeed = v.gear < 0 ? (velocity.x < 0.f ? len(velocity) : 0.f) : speed;
     const float governor = v.gear < 0 ? sat((driveSpeed - s.reverseLimit()) * 2.f) : 0.f;
-    const float squeeze = s.bike ? controls.brake : controls.brake * lerp(daily ? .55f : .70f,1.f,controls.brake);
+    const float squeeze = s.bike ? controls.brake : controls.brake * lerp(parking ? .55f : .70f,1.f,controls.brake);
     v.brakeDemand = v.parking ? 1.f : squeeze;
     const int stride = s.bike ? 2 : 1;
     std::array<TirePatch, 4> patches{};
@@ -1838,13 +1844,13 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     v.eased = approach(v.eased, off, dt / (off > v.eased ? .3f : .2f));
     const float lift = v.gear < 0 ? 0.f : gripping * smooth(0.f, 1.f, v.eased);
     const float lifted = 1.f + lift * (.28f - .046f * smooth(.02f, .25f, v.brakeDemand));
-    const float steering = s.bike ? fastBite(s, speed) : daily ? TireBite :
+    const float steering = s.bike ? fastBite(s, speed) : parking ? TireBite :
         TireBite * std::max(lifted * fastBite(s, slidingSpeed), 2.4f * (v.gear < 0 ? 1.f : slide));
     const float aspect = tread * longitudinal / steering;
     const float rollGain = s.bike ? 1.f / cling(s, speed) : handling.gain(Handling::RollRow) / std::max(1.f, steering);
     // Power takes weight off the front wheels. In a bend they grip as if it had stayed, or a car on the gas runs wide in town.
     float nose = 1.f;
-    if (!s.bike && !daily && v.gear > 0) {
+    if (!s.bike && v.gear > 0) {
         const float front = v.wheels[0].load + v.wheels[1].load, all = front + v.wheels[2].load + v.wheels[3].load;
         nose = std::pow(lerp(1.f, clamp(s.frontWeight * all / std::max(1.f, front), 1.f, 1.4f),
                              gripping * smooth(0.f, .15f, v.accelDemand) * smooth(0.f, .1f, std::abs(controls.steer))), 1.f + LoadFade);
@@ -1863,11 +1869,14 @@ void integrateVehicle(Vehicle& v, const Controls& controls, const City& city, fl
     }
     // When the weight comes forward, keep the rear tires below peak slip.
     // Cancel this extra grip along the wheels so the brakes still have the same limit.
-    const float rearHold = s.bike || daily ? 1.f : 1.f + .14f * lift * smooth(15.f, 33.f, speed);
+    // Taller road cars unload the rear more as they brake into a bend.
+    const float rearSupport = daily ? .15f * smooth(.19f, .24f, s.cg / s.wheelbase)
+        * smooth(0.f, .25f, v.brakeDemand) * smooth(8.f, 22.f, speed) : 0.f;
+    const float rearHold = s.bike ? 1.f : 1.f + .14f * lift * smooth(15.f, 33.f, speed) + rearSupport * lift;
     patches[2].grip *= rearHold;
     patches[3].grip *= rearHold;
     // On the brakes the front tires hold a little more along the road at speed, until the tail swings out.
-    const float braced = s.bike || daily ? 1.f : 1.f + .12f * smooth(27.f, 45.f, speed) * gripping * smooth(0.f, .15f, v.brakeDemand) * smooth(.10f, .03f, std::abs(tail));
+    const float braced = s.bike || parking ? 1.f : 1.f + .12f * smooth(27.f, 45.f, speed) * gripping * smooth(0.f, .15f, v.brakeDemand) * smooth(.10f, .03f, std::abs(tail));
     // At the limit a little rear cornering reserve keeps the car stable.
     // Use the loaded axles so weight transfer and different front/rear tires
     // change how hard the front can pull without swinging the tail out.
